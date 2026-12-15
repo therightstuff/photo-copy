@@ -41,16 +41,18 @@ type Job struct {
 
 // App coordinates serialized mutations and a durable local catalog.
 type App struct {
-	store  *Store
-	root   *os.Root
-	cloud  Cloud
-	opts   Options
-	ctx    context.Context
-	cancel context.CancelFunc
-	gate   sync.Mutex
-	jobMu  sync.Mutex
-	job    Job
-	wg     sync.WaitGroup
+	stateMu sync.RWMutex
+	storage *StorageManager
+	store   *Store
+	root    *os.Root
+	cloud   Cloud
+	opts    Options
+	ctx     context.Context
+	cancel  context.CancelFunc
+	gate    sync.Mutex
+	jobMu   sync.Mutex
+	job     Job
+	wg      sync.WaitGroup
 }
 
 // Open creates a local application. Cloud can be nil for offline organization.
@@ -58,10 +60,7 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 	if opts.Library == "" || len(opts.Library) > 100 || strings.ContainsAny(opts.Library, "\r\n/") {
 		return nil, fmt.Errorf("library must be 1–100 bytes without slashes or newlines")
 	}
-	opts.Prefix = strings.Trim(opts.Prefix, "/")
-	if opts.Prefix == "" {
-		opts.Prefix = "photo-copy"
-	}
+	opts.Prefix = normalizedPrefix(opts.Prefix)
 	dest := destination(opts)
 	store, err := OpenStore(opts.Workspace, dest)
 	if err != nil {
@@ -241,7 +240,7 @@ func (a *App) Edit(ids []string, category string, tags []string) error {
 
 // Migrate uploads only selected items and saves their metadata after verification.
 func (a *App) Migrate(ids []string) error {
-	if a.cloud == nil {
+	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured; restart with --bucket, --table and --region")
 	}
 	return a.start("Migrate selection", func(ctx context.Context) error {
@@ -301,12 +300,12 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 	if f != nil {
 		defer func() { _ = f.Close() }()
 	}
-	if err := a.cloud.Ensure(ctx, item.Asset, f); err != nil {
+	if err := a.cloudClient().Ensure(ctx, item.Asset, f); err != nil {
 		item.Migrated = false
 		return err
 	}
 	// This is intentionally after S3 verification. A failed catalog write is retryable.
-	if err := a.cloud.Save(ctx, item.Asset, item.CloudRevision); err != nil {
+	if err := a.cloudClient().Save(ctx, item.Asset, item.CloudRevision); err != nil {
 		item.Migrated = false
 		return fmt.Errorf("S3 verified, DynamoDB save failed (refresh cloud to check for conflicts): %w", err)
 	}
@@ -320,12 +319,12 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 
 // Refresh reconciles the cloud catalog and object presence while preserving local edits.
 func (a *App) Refresh() error {
-	if a.cloud == nil {
+	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured")
 	}
 	return a.start("Refresh cloud", func(ctx context.Context) error {
 		remote := map[string]Asset{}
-		if err := a.cloud.List(ctx, func(asset Asset) error {
+		if err := a.cloudClient().List(ctx, func(asset Asset) error {
 			if !a.validAsset(asset) {
 				return fmt.Errorf("invalid cloud catalog record")
 			}
@@ -383,7 +382,7 @@ func (a *App) Refresh() error {
 				item.Error = ""
 			}
 			// Full byte verification also detects an object replaced outside this application.
-			if err = a.cloud.Verify(ctx, asset); err != nil {
+			if err = a.cloudClient().Verify(ctx, asset); err != nil {
 				item.Migrated = false
 				item.Error = "Cloud object verification failed: " + err.Error()
 				failed++
@@ -405,7 +404,7 @@ func (a *App) Refresh() error {
 
 // Resolve explicitly keeps local labels or replaces them with the latest cloud labels.
 func (a *App) Resolve(id string, keepLocal bool) error {
-	if a.cloud == nil {
+	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured")
 	}
 	return a.start("Resolve metadata conflict", func(ctx context.Context) error {
@@ -414,7 +413,7 @@ func (a *App) Resolve(id string, keepLocal bool) error {
 			return err
 		}
 		found := false
-		err = a.cloud.List(ctx, func(asset Asset) error {
+		err = a.cloudClient().List(ctx, func(asset Asset) error {
 			if asset.ID != id {
 				return nil
 			}
@@ -457,4 +456,21 @@ func (a *App) validAsset(asset Asset) bool {
 	}
 	_, err := normalizeTags(asset.Tags)
 	return err == nil
+}
+
+func (a *App) cloudClient() Cloud       { a.stateMu.RLock(); defer a.stateMu.RUnlock(); return a.cloud }
+func (a *App) optionsSnapshot() Options { a.stateMu.RLock(); defer a.stateMu.RUnlock(); return a.opts }
+
+func normalizedPrefix(prefix string) string {
+	prefix = strings.Trim(prefix, "/")
+	if prefix == "" {
+		return "photo-copy"
+	}
+	return prefix
+}
+
+func (a *App) storageSnapshot() (Options, Cloud) {
+	a.stateMu.RLock()
+	defer a.stateMu.RUnlock()
+	return a.opts, a.cloud
 }

@@ -1,0 +1,42 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateAndConfigureNewMediaBuckets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPolicy"
+      ],
+      "Resource": "arn:aws:s3:::YOUR-CREATION-PREFIX-*"
+    },
+    {
+      "Sid": "InspectSelectedBuckets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketVersioning",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetBucketPolicy"
+      ],
+      "Resource": [
+        "arn:aws:s3:::YOUR-CREATION-PREFIX-*",
+        "arn:aws:s3:::YOUR-EXISTING-BUCKET"
+      ]
+    },
+    {
+      "Sid": "InspectExistingCatalog",
+      "Effect": "Allow",
+      "Action": "dynamodb:DescribeTable",
+      "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
+    }
+  ]
+}

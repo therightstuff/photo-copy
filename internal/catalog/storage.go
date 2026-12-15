@@ -1,0 +1,167 @@
+package catalog
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// StorageRequest describes the destination reviewed in the UI.
+type StorageRequest struct {
+	Create bool   `json:"create"`
+	Name   string `json:"name"`
+	Region string `json:"region"`
+	Table  string `json:"table"`
+}
+
+type reviewedStorage struct {
+	id          string
+	expires     time.Time
+	request     StorageRequest
+	bucket      BucketPlan
+	provisioner BucketProvisioner
+}
+
+// StorageManager owns reviewed, expiring setup proposals. Only Apply changes AWS/configuration.
+type StorageManager struct {
+	app     *App
+	factory BucketFactory
+	save    func(Options, string) error
+	mu      sync.Mutex
+	pending *reviewedStorage
+	cloud   func(context.Context, Options) (Cloud, error)
+}
+
+// EnableStorageSetup enables the authenticated web setup flow before serving requests.
+func (a *App) EnableStorageSetup(save func(Options, string) error) {
+	a.storage = &StorageManager{app: a, factory: NewBucketSetup, save: save, cloud: func(ctx context.Context, o Options) (Cloud, error) {
+		return NewAWSCloud(ctx, o.Region, o.Bucket, o.Table, o.Library, "default")
+	}}
+}
+
+// Review identifies the default profile and validates the local binding without creating resources.
+func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[string]any, error) {
+	if r.Region == "" || r.Name == "" || r.Table == "" {
+		return nil, fmt.Errorf("bucket name/prefix, region and existing DynamoDB table are required")
+	}
+	p, err := s.factory(ctx, r.Region)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := p.Plan(ctx, r.Name, r.Create)
+	if err != nil {
+		return nil, err
+	}
+	opts := s.app.optionsSnapshot()
+	opts.Region = r.Region
+	opts.Bucket = plan.Name
+	opts.Table = r.Table
+	if err = s.app.store.CanBindDestination(destination(opts)); err != nil {
+		return nil, err
+	}
+	id := rand.Text()
+	s.mu.Lock()
+	s.pending = &reviewedStorage{id: id, expires: time.Now().Add(10 * time.Minute), request: r, bucket: plan, provisioner: p}
+	s.mu.Unlock()
+	policy, err := httpsBucketPolicy(plan)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
+}
+
+// Apply consumes one reviewed proposal and schedules provisioning/validation, then connects the catalog.
+func (s *StorageManager) Apply(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pending
+	if p == nil || p.id != id || time.Now().After(p.expires) {
+		return fmt.Errorf("storage proposal expired or was replaced; review the settings again")
+	}
+	err := s.app.start("Configure storage", func(ctx context.Context) error {
+		opts := s.app.optionsSnapshot()
+		opts.Region = p.bucket.Region
+		opts.Bucket = p.bucket.Name
+		opts.Table = p.request.Table
+		if err := s.app.store.CanBindDestination(destination(opts)); err != nil {
+			return err
+		}
+		cloud, err := s.cloud(ctx, opts)
+		if err != nil {
+			return fmt.Errorf("prepare access to bucket %s and its catalog: %w", p.bucket.Name, err)
+		}
+		if err = cloud.ValidateCatalog(ctx); err != nil {
+			return err
+		}
+
+		if p.request.Create {
+			if err := p.provisioner.Create(ctx, p.bucket); err != nil {
+				return err
+			}
+		}
+		if err := p.provisioner.Check(ctx, p.bucket); err != nil {
+			return fmt.Errorf("bucket %s has not been selected; finish the required properties and retry the existing-bucket flow: %w", p.bucket.Name, err)
+		}
+
+		if err = s.save(opts, "default"); err != nil {
+			return fmt.Errorf("bucket %s is ready but saving startup choices failed; retry with this existing bucket: %w", p.bucket.Name, err)
+		}
+		if err = s.app.store.BindDestination(destination(opts)); err != nil {
+			return fmt.Errorf("settings were saved; restart the app to finish binding the workspace: %w", err)
+		}
+		s.app.stateMu.Lock()
+		s.app.opts.Region = opts.Region
+		s.app.opts.Bucket = opts.Bucket
+		s.app.opts.Table = opts.Table
+		s.app.cloud = cloud
+		s.app.stateMu.Unlock()
+		return nil
+	})
+	if err == nil {
+		s.pending = nil
+	}
+	return err
+}
+
+func (a *App) storageRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"enabled": a.storage != nil, "options": a.optionsSnapshot(), "requirements": BucketRequirements})
+	})
+	mux.HandleFunc("POST /api/storage/plan", func(w http.ResponseWriter, r *http.Request) {
+		if a.storage == nil {
+			http.Error(w, "Storage setup is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var body StorageRequest
+		if !decode(w, r, &body) {
+			return
+		}
+		plan, err := a.storage.Review(r.Context(), body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, plan)
+	})
+	mux.HandleFunc("POST /api/storage/apply", func(w http.ResponseWriter, r *http.Request) {
+		if a.storage == nil {
+			http.Error(w, "Storage setup is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var body struct {
+			ID        string `json:"id"`
+			Confirmed bool   `json:"confirmed"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if !body.Confirmed {
+			http.Error(w, "Review and confirm the storage proposal before applying it", http.StatusBadRequest)
+			return
+		}
+		accepted(w, a.storage.Apply(body.ID))
+	})
+}

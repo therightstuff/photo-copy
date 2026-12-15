@@ -187,7 +187,10 @@ configuration, and `serve --configure` reviews it later. See
 labels, conflict resolution, selected batches, cancellation, and mocked AWS
 requests. `scripts/verify.sh` also exercises guided startup, editable input,
 remembered settings, reconfiguration, cancellation, and build-target selection
-through actual pseudo-terminals with synthetic configuration. `go test -race ./internal/catalog` checks the coordinator's concurrency.
+through actual pseudo-terminals with synthetic configuration. Bucket creation
+uses the synthetic STS/S3 server in `scripts/mock_aws.py`; tests never need a real
+AWS profile. SDK tests cover regional creation, ownership controls, default-profile
+selection, read-only checks, ambiguous responses and partial failure. `go test -race ./internal/catalog` checks the coordinator's concurrency.
 
 An optional DOM integration check exercises the shipped HTML/JavaScript against
 a real local server and synthetic Takeout ZIP. With a trusted Node 24+ installed

@@ -169,6 +169,10 @@ async function status() {
     sourceInitialized = true;
   }
   busy = s.job.running;
+  $("review-storage").disabled = busy;
+  $("storage-binding").textContent = s.cloud
+    ? "This workspace is bound to its current bucket and catalog. Start with a separate workspace to select a different destination."
+    : "This local workspace can be connected to S3 and DynamoDB here without restarting.";
   $("destination").textContent = s.cloud
     ? `${s.library} · ${s.bucket} / ${s.table}`
     : s.library + " · Offline organization";
@@ -291,6 +295,103 @@ action(async () => {
     history.replaceState(null, "", "/");
   }
   await status();
+  await loadStorage();
   await load(0);
   schedule();
+});
+
+let storageProposal;
+async function loadStorage() {
+  const setup = await api("storage");
+  $("storage-panel").hidden = !setup.enabled;
+  if (!setup.enabled) return;
+  $("bucket-requirements").replaceChildren(
+    ...setup.requirements.map((text) => node("li", text)),
+  );
+  $("storage-region").value = setup.options.Region || "";
+  $("storage-table").value = setup.options.Table || "";
+  $("storage-name").value = setup.options.Bucket || "";
+}
+function storageFeedback(text, error = false) {
+  $("storage-feedback").textContent = text;
+  $("storage-feedback").classList.toggle("error", error);
+}
+let bucketMode = "existing";
+let existingBucketName = "";
+let createBucketPrefix = "photo-copy-media";
+$("bucket-source").onchange = () => {
+  if (bucketMode === "existing") existingBucketName = $("storage-name").value;
+  else createBucketPrefix = $("storage-name").value;
+  bucketMode = $("bucket-source").value;
+  const create = bucketMode === "create";
+  $("bucket-name-label").textContent = create
+    ? "New bucket name prefix"
+    : "Existing bucket name";
+  $("storage-name").placeholder = create
+    ? "photo-copy-media"
+    : "my-private-media-bucket";
+  $("storage-name").value = create ? createBucketPrefix : existingBucketName;
+};
+$("storage-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("review-storage").disabled = true;
+  try {
+    storageFeedback(
+      "Identifying the default AWS profile and preparing a proposal…",
+    );
+    const plan = await api("storage/plan", {
+      create: $("bucket-source").value === "create",
+      name: $("storage-name").value,
+      region: $("storage-region").value,
+      table: $("storage-table").value,
+    });
+    storageProposal = plan;
+    $("storage-proposal").textContent =
+      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. Catalog table: ${plan.table}.`;
+    $("storage-cost").textContent = plan.cost;
+    $("storage-policy").textContent = JSON.stringify(
+      JSON.parse(plan.httpsPolicy),
+      null,
+      2,
+    );
+    $("apply-storage").textContent = plan.create
+      ? "Create & configure bucket"
+      : "Check & use existing bucket";
+    $("storage-confirm-error").textContent = "";
+    $("storage-confirm").showModal();
+    storageFeedback(
+      "Review the proposal before confirming. No bucket has been created yet.",
+    );
+  } catch (error) {
+    storageFeedback(error.message, true);
+  } finally {
+    $("review-storage").disabled = busy;
+  }
+});
+$("cancel-storage").onclick = () => {
+  $("storage-confirm").close();
+  storageProposal = null;
+  storageFeedback("Storage setup canceled. No bucket was created.");
+};
+$("apply-storage").onclick = async () => {
+  if (!storageProposal) return;
+  $("apply-storage").disabled = true;
+  try {
+    await api("storage/apply", { id: storageProposal.id, confirmed: true });
+    $("storage-confirm").close();
+    storageProposal = null;
+    storageFeedback(
+      "Storage setup started. Follow Activity for completion or recovery instructions.",
+    );
+    await status();
+  } catch (error) {
+    $("storage-confirm-error").textContent = error.message;
+  } finally {
+    $("apply-storage").disabled = false;
+  }
+};
+
+$("storage-confirm").addEventListener("cancel", () => {
+  storageProposal = null;
+  storageFeedback("Storage setup canceled. No bucket was created.");
 });

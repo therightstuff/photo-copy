@@ -31,3 +31,20 @@ func TestSaveAndLoadLibraryConfig(t *testing.T) {
 		t.Fatalf("reconfigured settings differ: %+v", loaded)
 	}
 }
+
+func TestBucketCreationIntentIsNotPersisted(t *testing.T) {
+	dir := t.TempDir()
+	cfg := DefaultLibraryConfig()
+	cfg.NewBucket = true
+	cfg.Profile = "default"
+	if err := SaveLibraryConfig(dir, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := LoadLibraryConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.NewBucket || saved.Profile != "default" {
+		t.Fatal("creation would repeat, or default-profile selection was lost")
+	}
+}

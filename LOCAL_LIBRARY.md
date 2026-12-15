@@ -42,9 +42,10 @@ On first use, startup explains and asks for a **workspace**: a new directory or
 an existing app workspace containing extracted media, labels, and migration
 checkpoints. It is separate from the directory of original Takeout ZIPs and needs
 space for the extracted library. Accept the suggested path or enter another one.
-Then enter an existing private S3 bucket, or leave it blank for local organization.
+Then enter an existing private S3 bucket, type `new` to create one using the host's `default` AWS profile, or leave it blank for local organization.
 If using AWS, startup asks for the missing region and DynamoDB table name, explaining
-what each value means. No cloud resources are created or media uploaded at startup.
+what each value means. Creating a bucket requires a separate account/name/settings review and confirmation.
+Normal startup and existing-bucket selection never create resources or upload media.
 
 Startup choices are saved on the host in `~/.config/photo-copy/library.json`
 (or `PHOTO_COPY_CONFIG_DIR/library.json`). Later bare launches reuse them without
@@ -93,13 +94,14 @@ to an unintended destination.
 
 ## Prepare AWS
 
-Use an existing private, general-purpose S3 bucket and an existing DynamoDB table
-in the same region. The table must have **string `PK` partition key and string
+Use a dedicated private, general-purpose S3 bucket (create one through the app
+or supply your own) and an existing DynamoDB table in the same region. The table must have **string `PK` partition key and string
 `SK` sort key**, without a TTL on these records. No GSI is required. The optional
 [CloudFormation template](infra/catalog.yaml) creates only a retained, encrypted,
 on-demand DynamoDB table; it does not create or modify your bucket. Deploy it
 through your normal AWS infrastructure process, then pass its table-name output.
-The application never provisions resources.
+The app can provision an S3 bucket after confirmation; it does not create the
+DynamoDB table.
 
 Use `serve --configure` to add the bucket, region, and table to an offline
 workspace after creating the resources; its existing labels remain intact.
@@ -123,6 +125,117 @@ and table on subsequent launches and other devices. Objects use keys such as
 `photo-copy/personal/media/<sha256>`. Existing objects from the legacy `s3 upload`
 command are **not** automatically adopted into this catalog.
 
+### Create a bucket through the app
+
+Both entry points support this:
+
+- **Guided startup:** run the app bare, or `serve --configure`, and type `new` at
+  the bucket prompt. Enter a name prefix, region and existing catalog table. Review
+  the generated bucket name and AWS account, then type `create` to confirm.
+- **Web interface:** open **Storage setup**, choose **Create a new bucket**, enter
+  the prefix, region and existing catalog table, and choose **Review storage setup**.
+  Review the account, name and costs, then choose **Create & configure bucket**.
+  An offline workspace connects without a restart after setup succeeds.
+  Expand **Storage setup** to reveal its controls; a configured library keeps
+  this optional workflow collapsed.
+
+Creation explicitly selects the host's shared AWS profile named `default`, rather than an alternate `AWS_PROFILE` or ambient access-key fallback.
+The selected profile's own credential-source and role settings are honored. Static keys,
+SSO and role-based default profiles use the SDK's supported profile mechanisms;
+log in to the default profile on the host first. Creation never imports or stores
+credentials in the app. Account identity is checked and displayed before writes.
+The resulting `profile: default` preference is saved so later transfers use the
+same profile. Plain existing-bucket CLI startup retains its existing credential
+chain when no profile preference was saved.
+
+The prefix must be 3–38 lowercase letters/digits/hyphens, starting and ending with
+an alphanumeric character. The app appends a random suffix for a unique final
+name and remembers that final name. It refuses to adopt an existing bucket during
+creation, never retries CreateBucket automatically, and never deletes a bucket.
+These guards also avoid the us-east-1 behavior where repeating CreateBucket for
+an owned bucket can reset its ACLs.
+
+For unattended creation, supply all values and explicit confirmation:
+
+```bash
+./dist/photo-copy-darwin-arm64 serve --workspace "$HOME/PhotoCopyCloudLibrary" \
+  --create-bucket --bucket photo-copy-media --region YOUR-REGION \
+  --table YOUR-TABLE --yes
+```
+
+`--create-bucket` and `--yes` are one-time actions, never remembered instructions
+to create another bucket on the next launch. The existing DynamoDB table is checked before creation, avoiding an unusable
+workspace binding when its name or schema is wrong. A failed step reports the
+bucket's name and whether creation was confirmed. Partially configured buckets remain in
+AWS and are not selected for migration. Finish their settings manually, then use
+the existing-bucket flow; retrying creation proposes a new random name.
+If the app stops before reporting a result, inspect buckets matching your chosen
+prefix in the default account's S3 console, then check their properties before
+using the existing-bucket flow. Creation is never resumed automatically.
+
+### Properties required when creating a bucket yourself
+
+The same checklist appears in the terminal and web interface. Configure:
+
+| Property | Required setting |
+| --- | --- |
+| Type, ownership and location | Dedicated **general-purpose** bucket, in the chosen region and default profile's account |
+| Block Public Access | All four options enabled |
+| Object Ownership | **Bucket owner enforced**, ACLs disabled |
+| Default encryption | **SSE-S3 / AES-256** |
+| Versioning | **Enabled** |
+| Transport policy | Deny non-HTTPS requests to the bucket and every object; AWS service principals may be exempted |
+| Sharing | No public or cross-account Allow grants; explicit same-account principals are supported |
+| Multipart lifecycle | Enabled **all-objects** rule aborting incomplete multipart uploads after **7 days** |
+| Completed media and versions | No enabled expiration or storage-class transition rules anywhere in this dedicated bucket |
+| Object storage | Keep media readable in **STANDARD** for previews and verification |
+
+The browser talks to the local app, which accesses S3 on the server side. S3
+website hosting, public ACLs, and CORS changes are not needed.
+
+Versioning retains older copies and increases storage usage. No application fee
+is added for bucket setup; normal AWS storage, requests, versions and data-transfer
+charges apply. There is no automatic expiry of completed media or old versions.
+See [S3 pricing](https://aws.amazon.com/s3/pricing/).
+
+For an existing bucket in the web UI, choose **Use an existing bucket**, enter its
+name/region/table and choose **Review storage setup**, then **Check & use existing
+bucket**. This first verifies that the selected DynamoDB table is ACTIVE and has string
+keys PK/SK, then reads bucket ownership, region, public-access controls, encryption,
+versioning, lifecycle and policy. It does not rewrite anything. The proposal also
+shows an HTTPS-only policy example for the selected bucket; merge its Deny
+statement into an existing policy after reviewing other grants. A general example:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "DenyInsecureTransport",
+    "Effect": "Deny",
+    "Principal": "*",
+    "Action": "s3:*",
+    "Resource": ["arn:aws:s3:::YOUR-BUCKET", "arn:aws:s3:::YOUR-BUCKET/*"],
+    "Condition": {"Bool": {"aws:SecureTransport": "false", "aws:PrincipalIsAWSService": "false"}}
+  }]
+}
+```
+
+The web checker accepts an unconditional transport deny (optionally exempting
+AWS services), rather than attempting to prove arbitrary policies with additional
+conditions. Startup with an existing `--bucket` prints the checklist when the
+bucket is supplied or reconfigured; it does not inspect bucket controls. Use the
+web flow to validate them. Choose another workspace before changing an already
+bound destination; the app rejects that change before creating a new bucket.
+
+### Setup permissions versus transfer permissions
+
+The default profile needs the bucket-level create/configuration and inspection
+permissions plus `dynamodb:DescribeTable` in [the setup policy example](infra/bucket-setup-policy.example.json).
+Replace placeholders and scope creation rights to your chosen name prefix. For
+existing-bucket validation, only its bucket and catalog inspection statements are needed. These are
+in addition to the runtime permissions below. IAM ownership/policy boundaries may
+still deny operations; local mock tests cannot establish live IAM access.
+
 Runtime permissions, restricted to your table and dedicated object prefix:
 
 - S3: `s3:PutObject`, `s3:GetObject`, `s3:AbortMultipartUpload`. HeadObject uses
@@ -131,18 +244,17 @@ Runtime permissions, restricted to your table and dedicated object prefix:
   and verifies the result. Existing objects cannot be overwritten.
 - DynamoDB: `dynamodb:Query`, `dynamodb:GetItem`, `dynamodb:PutItem`. Restrict
   `dynamodb:LeadingKeys` to `LIBRARY#personal` where practical.
-- Buckets using a customer-managed KMS key additionally need the applicable key
-  policy/IAM grants (`kms:GenerateDataKey`, `kms:Decrypt`).
+The setup preset uses SSE-S3; its checker does not accept a customer-managed
+KMS encryption configuration.
 
 See [the parameterized IAM example](infra/catalog-policy.example.json); replace
 all placeholders before using it. Resource creation needs separate administrative
-permissions. The app has no deletion operations. Configure an S3 lifecycle rule
-to abort abandoned multipart uploads after a suitable interval, since a process
-crash can prevent cleanup.
+permissions. The app never deletes buckets or completed media. The required seven-day
+multipart lifecycle removes abandoned upload parts after a crash.
 
 ## Migrate and reconcile
 
-1. Launch with cloud flags, then import and categorize your export.
+1. Configure storage through startup or the web interface, then import and categorize your export.
 2. Select a small batch and choose **Migrate selection**. Uploads use **STANDARD**
    storage regardless of the legacy CLI's Deep Archive default.
 3. Each item is content-addressed using SHA-256. The app rehashes its local source,
@@ -179,7 +291,9 @@ vocabulary, and per-item migration state. DynamoDB stores portable metadata only
 SHA-256, display filename, byte size, date, category, tags, object key, and opaque
 revision. Private host paths and AWS credentials are never sent in these records.
 
-DynamoDB keys are `PK = LIBRARY#<library>` and `SK = MEDIA#<sha256>`. Cloud refresh
+DynamoDB keys are `PK = LIBRARY#<library>` and `SK = MEDIA#<sha256>`.
+A library name within a table identifies one bucket/prefix destination; use a
+fresh table or a different library name when setting up another bucket. Cloud refresh
 uses a strongly consistent, paginated base-table Query for one library; it never
 scans unrelated libraries. Browsing/filtering is performed against the local
 mirror. It loads no media bytes for list results, but reads local catalog records

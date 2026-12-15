@@ -19,6 +19,8 @@ type fakeCloud struct {
 	started chan struct{}
 }
 
+func (c *fakeCloud) ValidateCatalog(ctx context.Context) error { return ctx.Err() }
+
 func newFake() *fakeCloud {
 	return &fakeCloud{objects: map[string][]byte{}, records: map[string]Asset{}}
 }

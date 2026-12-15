@@ -18,6 +18,8 @@ type LibraryConfig struct {
 	Bucket    string `json:"bucket"`
 	Table     string `json:"table"`
 	Port      int    `json:"port"`
+	Profile   string `json:"profile,omitempty"`
+	NewBucket bool   `json:"-"`
 }
 
 // DefaultLibraryConfig provides defaults without silently choosing a workspace.

@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -133,5 +134,26 @@ func TestAWSDynamoPaginationAndConditionalSave(t *testing.T) {
 	}
 	if err := c.Save(context.Background(), asset, "previous"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAWSValidateCatalogRejectsWrongKeySchema(t *testing.T) {
+	for _, scalar := range []string{"S", "N"} {
+		t.Run(scalar, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Amz-Target") != "DynamoDB_20120810.DescribeTable" {
+					t.Error("unexpected metadata operation")
+				}
+				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+				_, _ = fmt.Fprintf(w, `{"Table":{"TableStatus":"ACTIVE","KeySchema":[{"AttributeName":"PK","KeyType":"HASH"},{"AttributeName":"SK","KeyType":"RANGE"}],"AttributeDefinitions":[{"AttributeName":"PK","AttributeType":"%s"},{"AttributeName":"SK","AttributeType":"S"}]}}`, scalar)
+			}))
+			defer server.Close()
+			client := dynamodb.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(o *dynamodb.Options) { o.BaseEndpoint = aws.String(server.URL) })
+			c := &AWSCloud{ddb: client, table: "synthetic"}
+			err := c.ValidateCatalog(context.Background())
+			if (err == nil) != (scalar == "S") {
+				t.Fatalf("schema validation returned %v for PK type %s", err, scalar)
+			}
+		})
 	}
 }

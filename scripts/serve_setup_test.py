@@ -17,6 +17,8 @@ import time
 import termios
 import unittest
 
+from mock_aws import MockAWS
+
 
 BINARY = None
 REPO = Path(__file__).resolve().parent.parent
@@ -147,6 +149,28 @@ class SetupTests(unittest.TestCase):
         self.assertNotEqual(configure.process.wait(timeout=5), 0)
         self.assertEqual((self.config / "library.json").read_bytes(), before)
         self.assertFalse((self.root / "not-created").exists())
+
+    def test_bucket_creation_is_reviewed_uses_default_profile_and_is_remembered(self):
+        with MockAWS(self.root / "mock-aws") as mock:
+            self.env.update(mock.env)
+            process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"),
+                                     "--create-bucket", "--bucket", "photo-copy-test", "--region", "us-east-1",
+                                     "--table", "synthetic-catalog", "--port", "0"])
+            process.until("Type create to confirm")
+            self.assertEqual(mock.state['creates'], [])
+            self.assertIn(b'123456789012', process.output)
+            self.assertIn(b'Block Public Access', process.output)
+            process.send("create\r")
+            process.until("Open this private launch URL")
+            settings = self.settings()
+            self.assertTrue(settings['bucket'].startswith('photo-copy-test-'))
+            self.assertEqual(settings['profile'], 'default')
+            self.assertEqual(mock.state['creates'], [settings['bucket']])
+            self.assertEqual(len(mock.state['writes']), 6)
+            self.assertFalse(mock.state['wrong_profile'])
+            self.assertNotIn('NewBucket', settings)
+            process.process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.process.wait(timeout=15), 0)
 
     def test_partial_cloud_flags_are_preserved_and_missing_values_are_prompted(self):
         process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"),

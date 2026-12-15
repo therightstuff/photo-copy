@@ -2,7 +2,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
-const { mkdtempSync, rmSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync } = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
@@ -19,6 +19,7 @@ const help =
 const binary = args[0];
 let root;
 let child;
+let mockChild;
 let dom;
 async function until(predicate, description) {
   const deadline = Date.now() + 15000;
@@ -39,6 +40,33 @@ async function until(predicate, description) {
   }
   root = mkdtempSync(path.join(os.tmpdir(), "photo-copy-ui-"));
   try {
+    mockChild = spawn(
+      "python3",
+      [path.join(__dirname, "mock_aws.py"), path.join(root, "mock-aws")],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const mock = await new Promise((resolve, reject) => {
+      let output = "";
+      const timeout = setTimeout(
+        () => reject(new Error("Mock AWS did not start")),
+        15000,
+      );
+      mockChild.on("error", (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+      mockChild.stdout.on("data", (chunk) => {
+        output += chunk;
+        if (output.includes("\n")) {
+          clearTimeout(timeout);
+          try {
+            resolve(JSON.parse(output.trim()));
+          } catch (error) {
+            reject(error);
+          }
+        }
+      });
+    });
     execFileSync("python3", [
       "-c",
       `import base64,json,pathlib,sys,zipfile
@@ -56,6 +84,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         env: {
           ...process.env,
           PHOTO_COPY_CONFIG_DIR: path.join(root, "config"),
+          ...mock.env,
         },
       },
     );
@@ -211,9 +240,45 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "removed categories must remain suggestions",
     );
     assert.equal($("migrate").disabled, true, "offline mode cannot upload");
+
+    assert.equal($("storage-panel").hidden, false);
+    $("storage-disclosure").querySelector("summary").click();
+    assert.equal($("storage-disclosure").open, true);
+    assert($("bucket-requirements").textContent.includes("ACLs disabled"));
+    $("bucket-source").value = "create";
+    $("bucket-source").dispatchEvent(new window.Event("change"));
+    $("storage-name").value = "photo-copy-ui";
+    $("storage-region").value = "us-east-1";
+    $("storage-table").value = "synthetic-catalog";
+    submit("storage-form");
+    await until(() => $("storage-confirm").open, "review storage proposal");
+    assert($("storage-proposal").textContent.includes("123456789012"));
+    assert.equal(
+      JSON.parse(readFileSync(mock.state)).creates.length,
+      0,
+      "review must not create resources",
+    );
+    $("cancel-storage").click();
+    assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
+    submit("storage-form");
+    await until(() => $("storage-confirm").open, "review replacement proposal");
+    $("apply-storage").click();
+    await until(async () => {
+      const status = await (await window.fetch("/api/status")).json();
+      return status.cloud;
+    }, "connect newly configured storage");
+    const awsState = JSON.parse(readFileSync(mock.state));
+    assert.equal(awsState.creates.length, 1);
+    assert.equal(awsState.writes.length, 6);
+    assert.equal(awsState.wrong_profile, false);
+    const settings = JSON.parse(
+      readFileSync(path.join(root, "config/library.json")),
+    );
+    assert.equal(settings.profile, "default");
+    assert.equal(settings.bucket, awsState.creates[0]);
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
-      "UI DOM integration passed: login, import, preview controls, remembered labels, filters, and offline guard.",
+      "UI DOM integration passed: library workflows, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",
     );
   } finally {
     if (dom) dom.window.close();
@@ -225,6 +290,16 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     ) {
       const stopped = once(child, "exit");
       child.kill("SIGTERM");
+      await stopped;
+    }
+    if (
+      mockChild &&
+      mockChild.pid &&
+      mockChild.exitCode === null &&
+      mockChild.signalCode === null
+    ) {
+      const stopped = once(mockChild, "exit");
+      mockChild.kill("SIGTERM");
       await stopped;
     }
     rmSync(root, { recursive: true, force: true });

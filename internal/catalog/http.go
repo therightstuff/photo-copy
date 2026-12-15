@@ -17,6 +17,7 @@ var web embed.FS
 // Handler serves a token-authenticated UI for exactly the listener's loopback host.
 func (a *App) Handler(host, token string) http.Handler {
 	mux := http.NewServeMux()
+	a.storageRoutes(mux)
 	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(token)) != 1 {
 			http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
@@ -32,7 +33,8 @@ func (a *App) Handler(host, token string) http.Handler {
 			http.Error(w, "Cannot read workspace settings", http.StatusInternalServerError)
 			return
 		}
-		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": a.cloud != nil, "library": a.opts.Library, "bucket": a.opts.Bucket, "table": a.opts.Table})
+		opts, cloud := a.storageSnapshot()
+		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "table": opts.Table})
 	})
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -303,11 +305,12 @@ func (a *App) preview(w http.ResponseWriter, r *http.Request) {
 		_ = f.Close()
 		return
 	}
-	if a.cloud == nil || !item.Migrated {
+	cloud := a.cloudClient()
+	if cloud == nil || !item.Migrated {
 		http.Error(w, "Local media unavailable; refresh cloud to check its remote copy", http.StatusNotFound)
 		return
 	}
-	out, err := a.cloud.Read(r.Context(), item.Asset, r.Header.Get("Range"))
+	out, err := cloud.Read(r.Context(), item.Asset, r.Header.Get("Range"))
 	if err != nil {
 		http.Error(w, "Cloud media unavailable", http.StatusBadGateway)
 		return

@@ -65,6 +65,8 @@ manual tags/categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
 Bare builds and app launches guide setup and remember your choices; use
 `--configure` on the build script or `serve` command to review them later.
+Startup and the web UI can create a private S3 bucket using the default AWS
+profile, or explain/check the required properties of a bucket you provide.
 See [the local library guide](LOCAL_LIBRARY.md) for builds, setup, cloud schema,
 verification costs, and recovery.
 

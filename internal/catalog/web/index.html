@@ -17,6 +17,87 @@
       <span id="destination" class="destination">Connecting…</span>
     </header>
     <main>
+      <section class="panel" id="storage-panel" hidden>
+        <details id="storage-disclosure">
+          <summary>Storage setup — create or connect a bucket</summary>
+          <p>
+            Create a private S3 bucket or check one you already own. Setup uses
+            your host's <strong>default AWS profile</strong>; credentials stay
+            outside the browser.
+          </p>
+          <p class="note" id="storage-binding"></p>
+          <details open>
+            <summary>Required bucket properties</summary>
+            <ul id="bucket-requirements"></ul>
+          </details>
+          <p class="note">
+            Creating a bucket adds no app fee. AWS storage, requests and
+            verification downloads are billable; versioning retains older copies
+            and increases storage use. No completed media is automatically
+            deleted or archived.
+          </p>
+          <form id="storage-form" class="filters">
+            <label
+              >Bucket source<select id="bucket-source">
+                <option value="existing">Use an existing bucket</option>
+                <option value="create">Create a new bucket</option>
+              </select></label
+            >
+            <label
+              ><span id="bucket-name-label">Existing bucket name</span
+              ><input
+                id="storage-name"
+                required
+                placeholder="my-private-media-bucket"
+            /></label>
+            <label
+              >AWS region<input
+                id="storage-region"
+                required
+                placeholder="us-east-1"
+            /></label>
+            <label
+              >Existing DynamoDB table<input
+                id="storage-table"
+                required
+                placeholder="photo-catalog"
+            /></label>
+            <button id="review-storage">Review storage setup</button>
+          </form>
+          <p class="note">
+            The DynamoDB table must already exist in this region with string
+            keys PK and SK. Existing buckets are inspected without changing
+            their policies or lifecycle rules.
+          </p>
+          <p id="storage-feedback" role="status"></p>
+        </details>
+      </section>
+      <dialog id="storage-confirm">
+        <h2>Review storage setup</h2>
+        <p id="storage-proposal"></p>
+        <p id="storage-cost" class="note"></p>
+        <details>
+          <summary>HTTPS-only policy example for this bucket</summary>
+          <p>
+            When configuring a bucket yourself, merge this Deny statement into
+            its policy. Review existing grants; do not overwrite a policy
+            blindly.
+          </p>
+          <pre id="storage-policy" class="policy-example"></pre>
+        </details>
+        <p>
+          Only confirm if this is the AWS account, region and destination you
+          intend to use.
+        </p>
+        <div class="inline">
+          <button id="apply-storage" type="button">Confirm</button
+          ><button id="cancel-storage" type="button" class="secondary">
+            Cancel
+          </button>
+        </div>
+        <p id="storage-confirm-error" role="alert" class="error"></p>
+      </dialog>
+
       <section class="panel intake">
         <div>
           <h2>Bring in your media</h2>

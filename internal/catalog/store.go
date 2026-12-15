@@ -209,3 +209,46 @@ func (s *Store) rememberTakeoutDirectory(dir string) error {
 		return tx.Bucket([]byte("meta")).Put([]byte("takeout-directory"), []byte(dir))
 	})
 }
+
+// CanBindDestination checks whether a destination can be selected without retargeting a bound workspace.
+func (s *Store) CanBindDestination(next string) error {
+	return s.db.View(func(tx *bolt.Tx) error { return checkDestination(tx, next) })
+}
+
+// BindDestination atomically records the first cloud destination, or the existing one.
+func (s *Store) BindDestination(next string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		if err := checkDestination(tx, next); err != nil {
+			return err
+		}
+		return tx.Bucket([]byte("meta")).Put([]byte("destination"), []byte(next))
+	})
+}
+func checkDestination(tx *bolt.Tx, next string) error {
+	meta := tx.Bucket([]byte("meta"))
+	if meta == nil {
+		return fmt.Errorf("catalog.db is not a photo-copy workspace")
+	}
+	old := meta.Get([]byte("destination"))
+	if string(old) != next && !canBindCloud(tx, old, []byte(next)) {
+		return fmt.Errorf("workspace belongs to a different cloud destination; launch with a separate --workspace for a new bucket or catalog")
+	}
+	return nil
+}
+
+// CheckWorkspaceDestination rejects retargeting before terminal setup creates a bucket.
+func CheckWorkspaceDestination(opts Options) error {
+	path := filepath.Join(opts.Workspace, "catalog.db")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	db, err := bolt.Open(path, 0600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	if err != nil {
+		return fmt.Errorf("inspect workspace (stop any running instance first): %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	opts.Prefix = normalizedPrefix(opts.Prefix)
+	return db.View(func(tx *bolt.Tx) error { return checkDestination(tx, destination(opts)) })
+}

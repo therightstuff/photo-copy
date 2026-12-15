@@ -36,6 +36,7 @@ type RemoteMedia struct {
 
 // Cloud is the migration boundary; implementations must verify bytes before indexing.
 type Cloud interface {
+	ValidateCatalog(context.Context) error
 	Ensure(context.Context, Asset, *os.File) error
 	Verify(context.Context, Asset) error
 	Save(context.Context, Asset, string) error
@@ -52,12 +53,8 @@ type AWSCloud struct {
 }
 
 // NewAWSCloud configures clients without accessing or creating cloud resources.
-func NewAWSCloud(ctx context.Context, region, bucket, table, library string) (*AWSCloud, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
-	transport.TLSHandshakeTimeout = 15 * time.Second
-	transport.ResponseHeaderTimeout = 60 * time.Second
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region), awsconfig.WithHTTPClient(&http.Client{Transport: transport}))
+func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile string) (*AWSCloud, error) {
+	cfg, err := loadAWSConfig(ctx, region, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -239,4 +236,48 @@ const metadataTimeout = 30 * time.Second
 func isDenied(err error) bool {
 	var api smithy.APIError
 	return errors.As(err, &api) && (api.ErrorCode() == "Forbidden" || api.ErrorCode() == "AccessDenied" || api.ErrorCode() == "403")
+}
+
+func loadAWSConfig(ctx context.Context, region, profile string) (aws.Config, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
+	transport.TLSHandshakeTimeout = 15 * time.Second
+	transport.ResponseHeaderTimeout = 60 * time.Second
+	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithRegion(region), awsconfig.WithHTTPClient(&http.Client{Transport: transport})}
+	if profile != "" {
+		options = append(options, awsconfig.WithSharedConfigProfile(profile))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
+	if err != nil {
+		return aws.Config{}, err
+	}
+	return cfg, nil
+}
+
+// ValidateCatalog verifies the existing table before storage setup can create a bucket or bind a workspace.
+func (c *AWSCloud) ValidateCatalog(ctx context.Context) error {
+	callCtx, cancel := context.WithTimeout(ctx, metadataTimeout)
+	defer cancel()
+	out, err := c.ddb.DescribeTable(callCtx, &dynamodb.DescribeTableInput{TableName: aws.String(c.table)})
+	if err != nil {
+		return fmt.Errorf("inspect existing DynamoDB table (setup needs dynamodb:DescribeTable): %w", err)
+	}
+	if out.Table == nil || out.Table.TableStatus != dt.TableStatusActive {
+		return fmt.Errorf("wait for the DynamoDB table to become ACTIVE")
+	}
+	if len(out.Table.KeySchema) != 2 {
+		return fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
+	}
+	keys := map[string]dt.KeyType{}
+	for _, key := range out.Table.KeySchema {
+		keys[aws.ToString(key.AttributeName)] = key.KeyType
+	}
+	attributes := map[string]dt.ScalarAttributeType{}
+	for _, attribute := range out.Table.AttributeDefinitions {
+		attributes[aws.ToString(attribute.AttributeName)] = attribute.AttributeType
+	}
+	if keys["PK"] != dt.KeyTypeHash || keys["SK"] != dt.KeyTypeRange || attributes["PK"] != dt.ScalarAttributeTypeS || attributes["SK"] != dt.ScalarAttributeTypeS {
+		return fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
+	}
+	return nil
 }

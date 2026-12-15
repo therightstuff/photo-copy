@@ -348,3 +348,10 @@ footer {
     flex-direction: column;
   }
 }
+
+.policy-example {
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  max-height: 250px;
+  overflow: auto;
+}

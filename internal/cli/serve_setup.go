@@ -150,6 +150,7 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 			return nil
 		}
 	}
+	cfg.NewBucket = provided.NewBucket
 	firstRun := cfg.Workspace == ""
 	if firstRun && !cmd.Flags().Changed("workspace") {
 		// A default is offered for confirmation, never silently selected for first use.
@@ -168,7 +169,7 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 	} else if e := ask("workspace", "Workspace directory", "The workspace contains extracted media, saved labels and migration checkpoints. Changing this opens another local library; it does not move your existing files.", &cfg.Workspace, true); e != nil {
 		return cfg, e
 	}
-	if reconfigure || (firstRun && cfg.Bucket == "" && cfg.Table == "" && cfg.Region == "") {
+	if !cfg.NewBucket && (reconfigure || (firstRun && cfg.Bucket == "" && cfg.Table == "" && cfg.Region == "")) {
 		// A blank bucket explicitly selects offline organization; no AWS access follows.
 		if !cmd.Flags().Changed("bucket") {
 			if session == nil {
@@ -177,12 +178,34 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 					return cfg, err
 				}
 			}
-			cfg.Bucket, err = session.ask("S3 bucket (blank for local-only)", "To migrate media, enter an existing private S3 bucket name, without s3://. Leave blank on first setup to organize locally; enter '-' to disable a saved cloud destination. AWS credentials stay in your host AWS profile.", cfg.Bucket)
+			cfg.Bucket, err = session.ask("S3 bucket (blank for local-only)", "To migrate media, enter an existing private S3 bucket name (without s3://), or type new to create a private bucket using your default AWS profile. Leave blank on first setup to organize locally; enter '-' to disable a saved cloud destination. AWS credentials stay in your host AWS profile.", cfg.Bucket)
 			if err != nil {
 				return cfg, err
 			}
 		}
 	}
+	if !cmd.Flags().Changed("bucket") && cfg.Bucket == "new" {
+		cfg.NewBucket = true
+		cfg.Bucket = ""
+	}
+	if cfg.NewBucket {
+		if !cmd.Flags().Changed("bucket") {
+			if session == nil {
+				session, err = newSetupTerminal(cmd)
+				if err != nil {
+					return cfg, fmt.Errorf("supply --bucket PREFIX when using --create-bucket without a terminal: %w", err)
+				}
+			}
+			cfg.Bucket, err = session.ask("New bucket name prefix", "Use 3–38 lowercase letters, digits or hyphens. A random suffix prevents collisions with existing buckets.", "photo-copy-media")
+			if err != nil {
+				return cfg, err
+			}
+		}
+		if cfg.Bucket == "" || cfg.Bucket == "-" {
+			return cfg, fmt.Errorf("--create-bucket requires a non-empty --bucket name prefix")
+		}
+	}
+
 	if cfg.Bucket == "-" || (cfg.Bucket == "" && cmd.Flags().Changed("bucket")) {
 		if cmd.Flags().Changed("region") || cmd.Flags().Changed("table") {
 			return cfg, fmt.Errorf("local-only mode cannot combine with explicit --region or --table")
