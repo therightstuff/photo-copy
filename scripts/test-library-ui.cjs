@@ -273,10 +273,12 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       "second source saved and selected",
     );
     assert.notEqual($("takeout-source").value, personalSource);
+    const previousImport = (await (await window.fetch("/api/status")).json())
+      .job.id;
     $("import-selected").click();
     await until(async () => {
       const s = await (await window.fetch("/api/status")).json();
-      return s.job.kind && !s.job.running;
+      return s.job.id && s.job.id !== previousImport && !s.job.running;
     }, "second account extraction");
     $("reload").click();
     await until(
