@@ -11,9 +11,30 @@ See [CLAUDE.md](CLAUDE.md#architecture) for architecture details.
 Use **Dev Containers: Reopen in Container** in VS Code. The image includes the
 compiler, linter, Python script-test runner, and system rclone. Toolchain images
 are pinned by digest in `.devcontainer/Dockerfile`; review and update those pins
-when updating the development environment. No host home directory or Docker
-socket is mounted by the configuration. Review editor credential forwarding
-separately. The Linux container does not support Photos.app uploads.
+when updating the development environment. Only the host `~/.agents` folder is
+mounted from your home directory, read-only at `/home/developer/.agents`. No
+Docker socket is mounted. Review editor credential forwarding separately. The
+Linux container does not support Photos.app uploads.
+
+Codex (`openai.chatgpt`) is declared in `customizations.vscode.extensions`.
+Named Docker volumes `photo-copy-vscode-server` and
+`photo-copy-vscode-server-insiders` persist `/home/developer/.vscode-server` and
+`/home/developer/.vscode-server-insiders`, respectively. This retains installed
+extensions and server state across rebuilds without host cache directories.
+The Dockerfile initializes both mount targets with ownership for `developer`.
+Keep these volumes when removing or rebuilding the container; deleting a volume
+removes its cached installations. VS Code and extension updates can still require
+new downloads. Codex authentication stored under `~/.codex` is separate and is
+not persisted by these volumes.
+
+Ensure the host `~/.agents` directory exists, then use **Dev Containers: Rebuild
+Container** to apply the mounts and extension list. The first connection with
+these new volumes populates their caches; existing files in the old container's
+unmounted server directory are not migrated automatically. This configuration
+assumes a local Docker host where `${localEnv:HOME}/.agents` is accessible.
+
+These settings follow the current [named-volume guidance](https://code.visualstudio.com/remote/advancedcontainers/improve-performance)
+and [VS Code extension configuration](https://containers.dev/supporting#visual-studio-code).
 
 ```bash
 # Inside the container

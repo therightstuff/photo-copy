@@ -14,6 +14,7 @@ case "${1:-all}" in
     *) echo "Usage: scripts/verify-container.sh [all|focused]" >&2; exit 2 ;;
 esac
 docker build -f .devcontainer/Dockerfile -t photo-copy-dev .
+python3 scripts/verify-devcontainer.py
 docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
     --mount "type=bind,source=$PWD,target=/workspaces/photo-copy" \
     --mount "type=bind,source=$PWD/.git,target=/workspaces/photo-copy/.git,readonly" \

@@ -6,6 +6,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --shell /bin/bash developer \
     && mkdir -p /home/developer/.cache/go-build /home/developer/go \
+        /home/developer/.vscode-server /home/developer/.vscode-server-insiders \
     && chown -R developer:developer /home/developer
 COPY --from=lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 ENV GOPATH=/home/developer/go
