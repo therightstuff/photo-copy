@@ -12,7 +12,7 @@ Use **Dev Containers: Reopen in Container** in VS Code. The image includes the
 compiler, linter, Python script-test runner, and system rclone. Toolchain images
 are pinned by digest in `.devcontainer/Dockerfile`; review and update those pins
 when updating the development environment. Only the host `~/.agents` folder is
-mounted from your home directory, read-only at `/home/developer/.agents`. No
+mounted from your home directory, read/write at `/home/developer/.agents`. No
 Docker socket is mounted. Review editor credential forwarding separately. The
 Linux container does not support Photos.app uploads.
 

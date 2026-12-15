@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check configured editor persistence and agent mount isolation in disposable containers."""
+"""Check configured editor persistence and agent mount access in disposable containers."""
 import json
 from pathlib import Path
 import subprocess
@@ -30,10 +30,10 @@ def main():
             home.chmod(0o755)
             agents = home / ".agents"
             agents.mkdir(mode=0o777)
-            agents.chmod(0o777)  # Write denial must come from the mount, not directory mode.
+            agents.chmod(0o777)  # Allow the container user to write to this synthetic host fixture.
             marker = agents / "fixture.txt"
             marker.write_text("synthetic agent fixture")
-            marker.chmod(0o644)
+            marker.chmod(0o666)
             mounts = []
             found = set()
             for spec in config["mounts"]:
@@ -57,14 +57,16 @@ def main():
             probe = '''import os
 from pathlib import Path
 assert os.getuid() != 0, "Container must run as non-root"
-assert (Path.home() / ".agents/fixture.txt").read_text() == "synthetic agent fixture"
-try:
-    (Path.home() / ".agents/forbidden").write_text("must not reach host")
-except OSError as error:
-    import errno
-    assert error.errno == errno.EROFS, error
+agents = Path.home() / ".agents"
+marker = agents / "fixture.txt"
+created = agents / "created-by-container.txt"
+if os.environ["PROBE_PHASE"] == "write":
+    assert marker.read_text() == "synthetic agent fixture"
+    marker.write_text("updated agent fixture")
+    created.write_text("created in container")
 else:
-    raise AssertionError("Host agents mount is writable")
+    assert marker.read_text() == "updated agent fixture"
+    assert created.read_text() == "created in container"
 for directory in (".vscode-server", ".vscode-server-insiders"):
     marker = Path.home() / directory / "persistence-probe"
     if os.environ["PROBE_PHASE"] == "write":
@@ -76,9 +78,11 @@ for directory in (".vscode-server", ".vscode-server-insiders"):
                 docker("run", "--rm", *config["runArgs"], "--user", config["containerUser"],
                        *mounts, "--env", "PROBE_PHASE=" + phase,
                        "photo-copy-dev", "python3", "-c", probe)
-            if (agents / "forbidden").exists():
-                raise RuntimeError("Agent fixture was modified")
-        print("Devcontainer checks passed: non-root cache writes, persistence across recreation, read-only agents mount, Codex extension declaration.")
+            if marker.read_text() != "updated agent fixture":
+                raise RuntimeError("Container changes did not reach the host agent fixture")
+            if (agents / "created-by-container.txt").read_text() != "created in container":
+                raise RuntimeError("Container-created agent file did not reach the host")
+        print("Devcontainer checks passed: non-root cache writes, persistence across recreation, read/write agents mount, Codex extension declaration.")
     finally:
         for name in owned_volumes:
             docker("volume", "rm", name)

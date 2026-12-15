@@ -28,7 +28,7 @@ The container includes Go 1.25, golangci-lint, and a system-installed rclone.
 It runs as a non-root user, mounts this checkout, and uses dedicated Go caches.
 Codex is included in the VS Code extension list. Separate named volumes persist
 `~/.vscode-server` and `~/.vscode-server-insiders` across container rebuilds,
-including installed extensions. Your host `~/.agents` is mounted read-only at
+including installed extensions. Your host `~/.agents` is mounted read/write at
 `/home/developer/.agents`; create that host directory before opening the container.
 Apply configuration changes with **Dev Containers: Rebuild Container**.
 It does not configure host credential, photo-library, or Docker-socket mounts.
