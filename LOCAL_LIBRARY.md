@@ -67,17 +67,41 @@ the exact Host and mutation Origin. A new launch creates a new session. Another
 local process running as your user can still access your files and credentials;
 this is a single-user application, not a multiuser or LAN server.
 
-1. Enter the **host path** to your ZIP directory and choose **Import Takeout**.
-   Import extracts all supported media locally; migration to AWS is separate.
-   The last existing source directory is remembered per workspace and prefilled
-   when you reopen the UI; change it in the same field for another import.
-2. Search by filename, album path, category, or tag. Filter by exact tag/category,
-   date, and migration state. Results are paginated, 40 items per page.
+1. In **Bring in your media**, enter an **account / export label** and the
+   **host path** to a directory containing every ZIP part of one export, then
+   choose **Save & select source**. Source configuration is live and remembered
+   per workspace. Saving validates the directory without importing or uploading.
+   Choose **Import selected source** when ready; import stays local.
+2. Use **Saved Takeout source** to switch between exports without restarting.
+   Switching also selects that source in the library filter. Choose **All sources**
+   to see the combined library. Search by filename, album path, category, or tag;
+   filter by exact tag/category, date, and migration state. Source-filtered totals
+   show that source's unique media; results are paginated, 40 items per page.
 3. Click a filename to preview and edit its labels, or select several items and
    choose **Edit labels**. Bulk editing replaces labels on the entire selection.
 4. Saved tags and categories become suggestions as you type. Tags are trimmed,
    lowercased, and deduplicated; category case is retained. Suggestions remain
    available even after the last use of a label is removed.
+
+Each source gets a stable ID, its own extraction directory under
+`media/sources/<id>/`, and its own import log. Keep separate host directories for
+separate accounts **and separate export snapshots**; do not replace ZIPs in an
+already imported source directory. Two accounts can use identical media filenames
+without colliding. Media with identical imported bytes shares one content hash,
+labels, S3 object, and migration status, and appears under both source filters.
+Source names, paths, and membership are local workspace settings, not DynamoDB
+account metadata; cloud-only media is visible under **All sources**. Renaming a
+source by saving the same directory with a new label preserves its ID and resume
+log. A moved or new export directory is added as a new source. Existing sources
+remain selectable when their disk is disconnected; importing then reports the
+missing directory. Changes and switching are blocked while another job runs.
+
+**Upgrading an existing workspace:** previous imports, tags, and checkpoints remain
+intact. The last ZIP directory is prefilled for saving as a named source. Old media
+without source attribution remains visible under **All sources**. Reimporting its
+original export into a named source adds source attribution by content hash and
+retains matching media's labels and migration state; it also needs space for that
+source's extracted copy. No manual database migration is required.
 
 The private workspace contains `catalog.db` and `media/`. Back up the workspace
 with the app stopped. Do not modify extracted media or the database behind the
@@ -317,8 +341,10 @@ embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
 including sidecars and unsupported formats. The date shown is the imported file's
 modification time, usually restored from matched sidecar metadata. ZIP parts from
-unrelated exports should use separate import workspaces: the importer resume log
-uses source relative paths and does not distinguish two exports reusing a path.
+unrelated exports must be in separate source directories. The web app isolates
+each named source's extraction and resume log within the shared workspace. The
+legacy `google download` CLI still requires separate output directories for
+unrelated exports because its resume log uses relative paths.
 Metadata warnings appear in the terminal; inspect them before relying on dates.
 
 There is no application subscription or hosted web service. AWS bills for S3

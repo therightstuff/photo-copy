@@ -194,7 +194,7 @@ func canBindCloud(tx *bolt.Tx, old, next []byte) bool {
 	}) == nil
 }
 
-// TakeoutDirectory returns the last existing source directory chosen in this workspace.
+// TakeoutDirectory returns the last source directory selected in this workspace.
 func (s *Store) TakeoutDirectory() (string, error) {
 	var dir string
 	err := s.db.View(func(tx *bolt.Tx) error {
@@ -202,12 +202,6 @@ func (s *Store) TakeoutDirectory() (string, error) {
 		return nil
 	})
 	return dir, err
-}
-
-func (s *Store) rememberTakeoutDirectory(dir string) error {
-	return s.db.Update(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte("meta")).Put([]byte("takeout-directory"), []byte(dir))
-	})
 }
 
 // CanBindDestination checks whether a destination can be selected without retargeting a bound workspace.

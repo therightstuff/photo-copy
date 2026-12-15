@@ -14,8 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/briandeitte/photo-copy/internal/google"
-	"github.com/briandeitte/photo-copy/internal/logging"
 	"github.com/briandeitte/photo-copy/internal/media"
 )
 
@@ -128,36 +126,16 @@ func (a *App) jobState() Job { a.jobMu.Lock(); defer a.jobMu.Unlock(); return a.
 // ImportTakeout extracts media, then registers each content hash. It never uploads.
 func (a *App) ImportTakeout(dir string) error {
 	return a.start("Import Takeout", func(ctx context.Context) error {
-		absolute, err := filepath.Abs(dir)
+		settings, err := a.configureSource(filepath.Base(filepath.Clean(dir)), dir)
 		if err != nil {
 			return err
 		}
-		info, err := os.Stat(absolute)
-		if err != nil {
-			return err
+		for _, source := range settings.Sources {
+			if source.ID == settings.Active {
+				return a.importSource(ctx, source)
+			}
 		}
-		if !info.IsDir() {
-			return fmt.Errorf("takeout source must be a directory containing ZIP parts")
-		}
-		if err = a.store.rememberTakeoutDirectory(absolute); err != nil {
-			return err
-		}
-		dir = absolute
-
-		result, importErr := google.ImportTakeout(ctx, dir, a.root.Name(), logging.New(false, nil), false)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err := a.discover(ctx); err != nil {
-			return err
-		}
-		if importErr != nil {
-			return importErr
-		}
-		if result.Failed > 0 {
-			return fmt.Errorf("%d files could not be imported; inspect terminal logs and retry", result.Failed)
-		}
-		return nil
+		return fmt.Errorf("takeout source was not saved")
 	})
 }
 

@@ -168,7 +168,15 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     $("poll").value = "0";
     $("poll").dispatchEvent(new window.Event("change"));
     $("takeout").value = path.join(root, "takeout");
-    submit("import-form");
+    $("source-name").value = "Personal";
+    submit("source-form");
+    await until(
+      () =>
+        $("takeout-source").options.length === 2 &&
+        !$("import-selected").disabled,
+      "saved Takeout source",
+    );
+    $("import-selected").click();
     await until(async () => {
       const s = await (await window.fetch("/api/status")).json();
       return s.job.kind && !s.job.running;
@@ -241,6 +249,58 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     );
     assert.equal($("migrate").disabled, true, "offline mode cannot upload");
 
+    const personalSource = $("takeout-source").value;
+    execFileSync("python3", [
+      "-c",
+      `import pathlib,sys,zipfile
+root=pathlib.Path(sys.argv[1]); target=root/'work-takeout';target.mkdir()
+with zipfile.ZipFile(root/'takeout'/'takeout.zip') as z:
+    media=next(z.read(n) for n in z.namelist() if n.endswith('photo.png'))
+with zipfile.ZipFile(target/'takeout.zip','w') as z:
+    z.writestr('Takeout/Google Photos/Photos from 2024/photo.png',media+b'other account')
+    z.writestr('Takeout/Google Photos/Photos from 2024/shared.png',media)
+`,
+      root,
+    ]);
+    $("filters").elements.tag.value = "";
+    $("source-name").value = "Work account";
+    $("takeout").value = path.join(root, "work-takeout");
+    submit("source-form");
+    await until(
+      () =>
+        $("takeout-source").options.length === 3 &&
+        $("source-filter").value === $("takeout-source").value,
+      "second source saved and selected",
+    );
+    assert.notEqual($("takeout-source").value, personalSource);
+    $("import-selected").click();
+    await until(async () => {
+      const s = await (await window.fetch("/api/status")).json();
+      return s.job.kind && !s.job.running;
+    }, "second account extraction");
+    $("reload").click();
+    await until(
+      () =>
+        $("total").textContent === "2" &&
+        $("cards").querySelectorAll(".media-name").length === 2,
+      "second account media",
+    );
+    $("takeout-source").value = personalSource;
+    $("takeout-source").dispatchEvent(new window.Event("change"));
+    await until(
+      () =>
+        $("total").textContent === "1" &&
+        $("source-filter").value === personalSource,
+      "switch back to personal account",
+    );
+    assert($("cards").textContent.includes("Personal"));
+    const allMedia = await (await window.fetch("/api/items")).json();
+    assert.equal(
+      allMedia.total,
+      2,
+      "shared media deduplicates across accounts",
+    );
+
     assert.equal($("storage-panel").hidden, false);
     $("storage-disclosure").querySelector("summary").click();
     assert.equal($("storage-disclosure").open, true);
@@ -278,7 +338,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
-      "UI DOM integration passed: library workflows, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",
+      "UI DOM integration passed: library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",
     );
   } finally {
     if (dom) dom.window.close();

@@ -102,18 +102,37 @@
         <div>
           <h2>Bring in your media</h2>
           <p>
-            Enter a host directory containing all ZIP parts. Import stays local.
+            Save named exports and switch accounts without restarting. Imports
+            stay local; tags and migration progress are shared across identical
+            media.
           </p>
         </div>
-        <form id="import-form">
-          <label for="takeout">Takeout directory</label>
-          <div class="inline">
-            <input
-              id="takeout"
-              placeholder="/path/to/takeout-zips"
-              required
-            /><button>Import Takeout</button>
-          </div>
+        <div>
+          <label for="takeout-source">Saved Takeout source</label>
+          <select id="takeout-source">
+            <option value="">Add a source below</option>
+          </select>
+          <p id="source-path" class="path"></p>
+          <button id="import-selected" disabled>Import selected source</button>
+        </div>
+        <form id="source-form">
+          <label for="source-name">Account / export label</label>
+          <input
+            id="source-name"
+            placeholder="Personal · 2026 export"
+            required
+            maxlength="100"
+          />
+          <label for="takeout">Takeout directory on this host</label>
+          <input id="takeout" placeholder="/path/to/takeout-zips" required />
+          <p class="note">
+            Keep all ZIP parts from one export together. Use a separate
+            directory for each account or export. Saving selects this source
+            without importing. Saving the same directory updates its label.
+          </p>
+          <button id="save-source" class="secondary">
+            Save & select source
+          </button>
         </form>
       </section>
       <section class="stats" aria-label="Library totals">
@@ -141,6 +160,11 @@
           charges.
         </p>
         <form id="filters" class="filters">
+          <label
+            >Source<select id="source-filter" name="source">
+              <option value="">All sources</option>
+            </select></label
+          >
           <label
             >Search<input
               name="q"

@@ -18,6 +18,7 @@ var web embed.FS
 func (a *App) Handler(host, token string) http.Handler {
 	mux := http.NewServeMux()
 	a.storageRoutes(mux)
+	a.sourceRoutes(mux)
 	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(token)) != 1 {
 			http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
@@ -44,7 +45,7 @@ func (a *App) Handler(host, token string) http.Handler {
 			return
 		}
 		if strings.TrimSpace(body.Path) == "" {
-			http.Error(w, "Takeout directory is required", http.StatusBadRequest)
+			accepted(w, a.ImportSource())
 			return
 		}
 		accepted(w, a.ImportTakeout(body.Path))
@@ -203,6 +204,9 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	err := a.store.Each(func(i Item) error {
 		if err := r.Context().Err(); err != nil {
 			return err
+		}
+		if source := query.Get("source"); source != "" && !sourceMatches(i, source) {
+			return nil
 		}
 		total++
 		if i.Migrated {

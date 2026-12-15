@@ -6,7 +6,8 @@ let editing = [];
 let lastFinishedJob = "";
 let timer;
 let busy = false;
-let sourceInitialized = false;
+let sourceSignature = "";
+let savedSources = { sources: [], active: "" };
 async function api(path, body) {
   const options =
     body === undefined
@@ -107,6 +108,14 @@ async function load(offset = page.offset) {
       ),
     );
     const chips = node("div", undefined, "chips");
+    for (const source of savedSources.sources) {
+      if (
+        item.paths?.some((path) =>
+          path.replaceAll("\\", "/").startsWith("sources/" + source.id + "/"),
+        )
+      )
+        chips.append(node("span", source.name, "chip"));
+    }
     for (const t of [item.category, ...(item.tags || [])].filter(Boolean))
       chips.append(node("span", t, "chip"));
     card.append(chips);
@@ -164,10 +173,7 @@ function edit(ids) {
 }
 async function status() {
   const s = await api("status");
-  if (!sourceInitialized) {
-    if (!$("takeout").value) $("takeout").value = s.takeoutDirectory || "";
-    sourceInitialized = true;
-  }
+  await loadSources(s.takeoutDirectory);
   busy = s.job.running;
   $("review-storage").disabled = busy;
   $("storage-binding").textContent = s.cloud
@@ -178,7 +184,9 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("import-form").querySelector("button").disabled = busy;
+  $("import-selected").disabled = busy || !savedSources.active;
+  $("save-source").disabled = busy;
+  $("takeout-source").disabled = busy;
   $("job").textContent = s.job.kind
     ? `${s.job.kind}: ${busy ? "running" : "finished"} · ${s.job.done}/${s.job.total}`
     : "Ready. Import an export or refresh your cloud catalog.";
@@ -200,14 +208,79 @@ function schedule() {
       schedule();
     }, delay);
 }
-$("import-form").addEventListener("submit", (e) => {
+async function loadSources(legacyPath = "") {
+  const settings = await api("sources");
+  const signature = JSON.stringify(settings);
+  if (signature === sourceSignature) return;
+  const firstLoad = !sourceSignature;
+  sourceSignature = signature;
+  savedSources = settings;
+  const filter = $("source-filter").value;
+  for (const [id, heading] of [
+    ["takeout-source", "Add a source below"],
+    ["source-filter", "All sources"],
+  ]) {
+    const blank = node("option", heading);
+    blank.value = "";
+    $(id).replaceChildren(
+      blank,
+      ...settings.sources.map((s) => {
+        const option = node("option", s.name);
+        option.value = s.id;
+        return option;
+      }),
+    );
+  }
+  $("takeout-source").value = settings.active;
+  $("source-filter").value = filter;
+  const current = settings.sources.find((s) => s.id === settings.active);
+  $("source-path").textContent =
+    current?.path || "No source selected. Save an export directory below.";
+  if (firstLoad && !$("takeout").value && !settings.sources.length)
+    $("takeout").value = legacyPath;
+}
+$("source-form").addEventListener("submit", (e) => {
   e.preventDefault();
   action(async () => {
-    await api("import", { path: $("takeout").value });
+    await api("sources", {
+      name: $("source-name").value,
+      path: $("takeout").value,
+    });
+    await status();
+    selected.clear();
+    $("source-filter").value = savedSources.active;
+    await load(0);
+    message("Source saved and selected. Import when ready.");
+  });
+});
+$("takeout-source").onchange = () =>
+  action(async () => {
+    const previous = savedSources.active;
+    if (!$("takeout-source").value) {
+      $("takeout-source").value = previous;
+      $("source-name").focus();
+      return;
+    }
+    try {
+      await api("sources/select", { id: $("takeout-source").value });
+      await status();
+      selected.clear();
+      $("source-filter").value = savedSources.active;
+      await load(0);
+      message(
+        "Source selected. Existing tags and migration progress are retained.",
+      );
+    } catch (error) {
+      $("takeout-source").value = previous;
+      throw error;
+    }
+  });
+$("import-selected").onclick = () =>
+  action(async () => {
+    await api("import", {});
     message("Import started. Original ZIPs are retained.");
     await status();
   });
-});
 $("filters").addEventListener("submit", (e) => {
   e.preventDefault();
   selected.clear();
