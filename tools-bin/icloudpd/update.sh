@@ -8,27 +8,9 @@ BIN_DIR="$SCRIPT_DIR"
 
 mkdir -p "$BIN_DIR"
 
-# Detect current version from an existing binary
-CURRENT_VERSION=""
-for bin in "$BIN_DIR"/icloudpd-*; do
-    [[ -x "$bin" ]] || continue
-    ver=$("$bin" --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || continue
-    CURRENT_VERSION="$ver"
-    break
-done
-CURRENT_VERSION="${CURRENT_VERSION:-unknown}"
-
-if [ "$CURRENT_VERSION" = "$ICLOUDPD_VERSION" ]; then
-    echo "Already at icloudpd $ICLOUDPD_VERSION — nothing to do."
-    exit 0
-fi
-
-echo "=== icloudpd Update: $CURRENT_VERSION -> $ICLOUDPD_VERSION ==="
-echo ""
-echo "Release: https://github.com/icloud-photos-downloader/icloud_photos_downloader/releases/tag/v${ICLOUDPD_VERSION}"
-echo ""
-bash "$SCRIPT_DIR/../show-github-release-notes.sh" "icloud-photos-downloader/icloud_photos_downloader" "v${ICLOUDPD_VERSION}"
-echo ""
+# Never execute the previous checkout's binaries, even to inspect their version.
+source "$SCRIPT_DIR/../verify-download.sh"
+require_checksums
 
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -40,8 +22,10 @@ download_icloudpd() {
     local binary_name="$2"
 
     echo "Downloading icloudpd $ICLOUDPD_VERSION ($upstream_name)..."
-    curl -sfL "${BASE_URL}/icloudpd-${ICLOUDPD_VERSION}-${upstream_name}" -o "$BIN_DIR/$binary_name"
-    chmod +x "$BIN_DIR/$binary_name"
+    local artifact="icloudpd-${ICLOUDPD_VERSION}-${upstream_name}"
+    curl -sfL "${BASE_URL}/${artifact}" -o "$WORK_DIR/$artifact"
+    verify_download "$WORK_DIR/$artifact" "$artifact"
+    install_verified "$WORK_DIR/$artifact" "$BIN_DIR/$binary_name"
     echo "  -> $binary_name"
 }
 
@@ -52,7 +36,10 @@ download_icloudpd "macos-amd64"     "icloudpd-darwin-amd64"
 
 # Windows binary has .exe suffix upstream
 echo "Downloading icloudpd $ICLOUDPD_VERSION (windows-amd64)..."
-curl -sfL "${BASE_URL}/icloudpd-${ICLOUDPD_VERSION}-windows-amd64.exe" -o "$BIN_DIR/icloudpd-windows-amd64.exe"
+artifact="icloudpd-${ICLOUDPD_VERSION}-windows-amd64.exe"
+curl -sfL "${BASE_URL}/${artifact}" -o "$WORK_DIR/$artifact"
+verify_download "$WORK_DIR/$artifact" "$artifact"
+install_verified "$WORK_DIR/$artifact" "$BIN_DIR/icloudpd-windows-amd64.exe"
 echo "  -> icloudpd-windows-amd64.exe"
 
 echo ""

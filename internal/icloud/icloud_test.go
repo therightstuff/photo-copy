@@ -1,7 +1,6 @@
 package icloud
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,6 +49,9 @@ func TestFindTool_EnvOverride_NotFound(t *testing.T) {
 }
 
 func TestFindTool_EnvOverride_NotExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix executable permission bits")
+	}
 	tmpFile := filepath.Join(t.TempDir(), "fake-icloudpd")
 	if err := os.WriteFile(tmpFile, []byte("not executable"), 0644); err != nil {
 		t.Fatal(err)
@@ -363,45 +365,49 @@ func TestParseImportError(t *testing.T) {
 	}
 }
 
-func TestFindTool_BundledBinary(t *testing.T) {
+func TestFindToolIgnoresWorkingDirectory(t *testing.T) {
 	t.Setenv("PHOTO_COPY_ICLOUDPD_PATH", "")
-	tmpDir := t.TempDir()
-	toolDir := filepath.Join(tmpDir, "tools-bin", "icloudpd")
-	_ = os.MkdirAll(toolDir, 0755)
-
-	goos := runtime.GOOS
-	goarch := runtime.GOARCH
-	binName := fmt.Sprintf("icloudpd-%s-%s", goos, goarch)
-	fakeBin := filepath.Join(toolDir, binName)
-	_ = os.WriteFile(fakeBin, []byte("#!/bin/sh"), 0755)
-
-	path, err := FindTool("icloudpd", "PHOTO_COPY_ICLOUDPD_PATH", tmpDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	t.Setenv("PATH", t.TempDir())
+	dir := t.TempDir()
+	toolDir := filepath.Join(dir, "tools-bin", "icloudpd")
+	if err := os.MkdirAll(toolDir, 0755); err != nil {
+		t.Fatal(err)
 	}
-	if path != fakeBin {
-		t.Errorf("got %q, want %q", path, fakeBin)
+	if err := os.WriteFile(filepath.Join(toolDir, toolBinaryName("icloudpd", runtime.GOOS, runtime.GOARCH)), []byte("#!/bin/sh\nexit 99\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if path, err := FindTool("icloudpd", "PHOTO_COPY_ICLOUDPD_PATH"); err == nil {
+		t.Fatalf("selected untrusted executable %q", path)
 	}
 }
 
-func TestFindTool_RosettaFallback(t *testing.T) {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		t.Skip("Rosetta fallback only applies on darwin/arm64")
+func TestFindToolPATH(t *testing.T) {
+	dir := t.TempDir()
+	name := "icloudpd"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
 	}
-
+	want := filepath.Join(dir, name)
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
 	t.Setenv("PHOTO_COPY_ICLOUDPD_PATH", "")
-	tmpDir := t.TempDir()
-	toolDir := filepath.Join(tmpDir, "tools-bin", "icloudpd")
-	_ = os.MkdirAll(toolDir, 0755)
-
-	fakeBin := filepath.Join(toolDir, "icloudpd-darwin-amd64")
-	_ = os.WriteFile(fakeBin, []byte("#!/bin/sh"), 0755)
-
-	path, err := FindTool("icloudpd", "PHOTO_COPY_ICLOUDPD_PATH", tmpDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	got, err := FindTool("icloudpd", "PHOTO_COPY_ICLOUDPD_PATH")
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
 	}
-	if path != fakeBin {
-		t.Errorf("got %q, want %q", path, fakeBin)
+}
+
+func TestFindToolRejectsRelativeOverride(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("relative-tool", []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PHOTO_COPY_ICLOUDPD_PATH", "relative-tool")
+	if _, err := FindTool("icloudpd", "PHOTO_COPY_ICLOUDPD_PATH"); err == nil {
+		t.Fatal("accepted relative executable")
 	}
 }

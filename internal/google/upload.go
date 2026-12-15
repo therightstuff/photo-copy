@@ -211,10 +211,10 @@ func (c *Client) uploadBytes(ctx context.Context, filePath, filename string) (st
 	if err != nil {
 		return "", fmt.Errorf("reading response: %w", err)
 	}
-	c.log.Debug("upload response body: %s", string(body))
+	c.log.Debug("upload response received (%d bytes)", len(body))
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("upload failed with status %d: %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("upload failed with status %d", resp.StatusCode)
 	}
 
 	return string(body), nil
@@ -238,7 +238,7 @@ func (c *Client) createMediaItem(ctx context.Context, uploadToken, filename stri
 	if err != nil {
 		return fmt.Errorf("marshaling request: %w", err)
 	}
-	c.log.Debug("createMediaItem request body: %s", string(data))
+	c.log.Debug("creating media item for %s", filename)
 
 	resp, err := c.retryableDo(ctx, func() (*http.Request, error) {
 		req, err := http.NewRequest("POST", c.batchCreateURL(), bytes.NewReader(data))
@@ -257,10 +257,10 @@ func (c *Client) createMediaItem(ctx context.Context, uploadToken, filename stri
 	if err != nil {
 		return fmt.Errorf("reading response: %w", err)
 	}
-	c.log.Debug("createMediaItem response body: %s", string(body))
+	c.log.Debug("createMediaItem response received (%d bytes)", len(body))
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("create failed with status %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("create failed with status %d", resp.StatusCode)
 	}
 
 	return nil

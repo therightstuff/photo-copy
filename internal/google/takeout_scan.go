@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,12 +25,12 @@ func normalizedBasename(s string) string {
 // The JSON sidecar matches the original filename without the suffix.
 var editedSuffixes = []string{
 	"-edited",
-	"-bearbeitet",  // German
-	"-modifié",     // French
-	"-edytowane",   // Polish
-	"-bewerkt",     // Dutch
-	"-modificato",  // Italian
-	"-ha editado",  // Spanish
+	"-bearbeitet", // German
+	"-modifié",    // French
+	"-edytowane",  // Polish
+	"-bewerkt",    // Dutch
+	"-modificato", // Italian
+	"-ha editado", // Spanish
 }
 
 // bracketSwapRe matches Google's bracket-swapped JSON naming:
@@ -157,10 +158,10 @@ func isYearFolder(name string) bool {
 // mediaEntry represents a single media file found in a Takeout zip.
 type mediaEntry struct {
 	zipPath      string
-	entryName    string    // full path within the zip
-	folderName   string    // immediate parent folder name
+	entryName    string // full path within the zip
+	folderName   string // immediate parent folder name
 	basename     string
-	size         uint64    // uncompressed file size
+	size         uint64 // uncompressed file size
 	isYearFolder bool
 	skip         bool      // true if deduped away
 	jsonEntry    *zipEntry // matched JSON sidecar, if any
@@ -301,6 +302,12 @@ func scanOneZip(zipPath string, allFolders map[string]*folderContents) error {
 			continue
 		}
 
+		// ZIP names use forward slashes on every platform. Reject ambiguous
+		// separators and traversal before translating them to filesystem paths.
+		if !fs.ValidPath(rest) || strings.ContainsAny(rest, "\\:") || !f.Mode().IsRegular() {
+			return fmt.Errorf("unsafe Takeout archive entry %q", name)
+		}
+
 		parts := strings.SplitN(rest, "/", 2)
 		if len(parts) != 2 {
 			// File directly under "Google Photos/" with no subfolder — treat as album.
@@ -340,4 +347,3 @@ func scanOneZip(zipPath string, allFolders map[string]*folderContents) error {
 
 	return nil
 }
-

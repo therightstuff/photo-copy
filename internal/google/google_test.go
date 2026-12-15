@@ -1,12 +1,17 @@
 package google
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -336,3 +341,68 @@ func TestRetryableDo_NonInvalidGrantRetries(t *testing.T) {
 	}
 }
 
+func TestUploadDoesNotDiscloseTokens(t *testing.T) {
+	for _, failurePath := range []string{"", "/v1/uploads", "/v1/mediaItems:batchCreate"} {
+		t.Run(failurePath, func(t *testing.T) {
+			const token = "synthetic-sensitive-upload-token"
+			var logs bytes.Buffer
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				if r.Method != http.MethodPost {
+					t.Errorf("method = %s", r.Method)
+				}
+				if r.URL.Path == failurePath {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = fmt.Fprint(w, token)
+					return
+				}
+				if r.URL.Path == "/v1/uploads" {
+					_, _ = fmt.Fprint(w, token)
+					return
+				}
+				var payload struct {
+					NewMediaItems []struct {
+						SimpleMediaItem struct {
+							UploadToken string `json:"uploadToken"`
+						} `json:"simpleMediaItem"`
+					} `json:"newMediaItems"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+				}
+				if len(payload.NewMediaItems) != 1 || payload.NewMediaItems[0].SimpleMediaItem.UploadToken != token {
+					t.Errorf("incorrect media payload")
+				}
+				_, _ = fmt.Fprintf(w, `{"newMediaItemResults":[{"mediaItem":{"id":%q}}]}`, token)
+			}))
+			defer server.Close()
+			t.Setenv("PHOTO_COPY_TEST_MODE", "1")
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "photo.jpg"), []byte("media"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			client := &Client{httpClient: server.Client(), log: logging.New(true, &logs), apiBaseURL: server.URL}
+			result, err := client.Upload(context.Background(), dir, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(logs.String(), token) || strings.Contains(fmt.Sprint(result.Errors), token) {
+				t.Fatal("token disclosed in logs or transfer report")
+			}
+			wantPaths := []string{"/v1/uploads", "/v1/mediaItems:batchCreate"}
+			if failurePath == "/v1/uploads" {
+				wantPaths = wantPaths[:1]
+			}
+			if !reflect.DeepEqual(paths, wantPaths) {
+				t.Fatalf("paths = %v; want %v", paths, wantPaths)
+			}
+			if failurePath == "" && result.Succeeded != 1 {
+				t.Fatalf("success count = %d", result.Succeeded)
+			}
+			if failurePath != "" && result.Failed != 1 {
+				t.Fatalf("failure count = %d", result.Failed)
+			}
+		})
+	}
+}

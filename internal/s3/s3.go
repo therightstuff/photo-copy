@@ -32,11 +32,7 @@ type rcloneSetup struct {
 // prepareRclone discovers the rclone binary and writes a temporary config file.
 // The caller must remove configPath when done.
 func (c *Client) prepareRclone() (*rcloneSetup, error) {
-	binDir, err := rcloneBinDir()
-	if err != nil {
-		return nil, err
-	}
-	rclonePath, err := findRcloneBinary(binDir)
+	rclonePath, err := rclonePath()
 	if err != nil {
 		return nil, err
 	}

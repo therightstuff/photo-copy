@@ -196,7 +196,7 @@ func newConfigICloudCmd() *cobra.Command {
 				fmt.Printf("Found osxphotos at: %s\n", osxphotosPath)
 			} else {
 				fmt.Println("Warning: osxphotos not found. Upload to iCloud will not be available.")
-				fmt.Println("Run ./tools-bin/osxphotos/update.sh to download (macOS ARM64 only), or install manually: pipx install osxphotos")
+				fmt.Println("Install a trusted osxphotos on PATH, or set PHOTO_COPY_OSXPHOTOS_PATH to a verified absolute executable.")
 			}
 			fmt.Println()
 

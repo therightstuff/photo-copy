@@ -400,8 +400,8 @@ func TestClientDownload_NoOpProducesSummaryWithBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Chdir so rcloneBinDir finds the fake binary via cwd fallback
-	t.Chdir(workspace)
+	// Select the test-owned executable explicitly.
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(rcloneDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)))
 
 	log := logging.New(false, nil)
 	client := NewClient(&config.S3Config{
@@ -557,7 +557,7 @@ func main() {
 		t.Fatal(err)
 	}
 
-	t.Chdir(workspace)
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(rcloneDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)))
 
 	log := logging.New(false, nil)
 	client := NewClient(&config.S3Config{
@@ -655,7 +655,7 @@ func main() {
 		t.Fatal(err)
 	}
 
-	t.Chdir(workspace)
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(rcloneDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)))
 
 	log := logging.New(false, nil)
 	client := NewClient(&config.S3Config{
@@ -738,7 +738,7 @@ func main() {
 		t.Fatal(err)
 	}
 
-	t.Chdir(workspace)
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(rcloneDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)))
 
 	log := logging.New(false, nil)
 	client := NewClient(&config.S3Config{
@@ -828,7 +828,7 @@ func main() {
 		t.Fatal(err)
 	}
 
-	t.Chdir(workspace)
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(rcloneDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)))
 
 	log := logging.New(false, nil)
 	client := NewClient(&config.S3Config{

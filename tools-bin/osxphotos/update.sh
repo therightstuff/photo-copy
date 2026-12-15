@@ -14,26 +14,9 @@ BIN_DIR="$SCRIPT_DIR"
 
 mkdir -p "$BIN_DIR"
 
-# Detect current version from an existing binary
-CURRENT_VERSION=""
-if [[ -x "$BIN_DIR/osxphotos-darwin-arm64" ]]; then
-    ver=$("$BIN_DIR/osxphotos-darwin-arm64" version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1) || true
-    CURRENT_VERSION="${ver:-unknown}"
-else
-    CURRENT_VERSION="unknown"
-fi
-
-if [ "$CURRENT_VERSION" = "$OSXPHOTOS_VERSION" ]; then
-    echo "Already at osxphotos $OSXPHOTOS_VERSION — nothing to do."
-    exit 0
-fi
-
-echo "=== osxphotos Update: $CURRENT_VERSION -> $OSXPHOTOS_VERSION ==="
-echo ""
-echo "Release: https://github.com/RhetTbull/osxphotos/releases/tag/v${OSXPHOTOS_VERSION}"
-echo ""
-bash "$SCRIPT_DIR/../show-github-release-notes.sh" "RhetTbull/osxphotos" "v${OSXPHOTOS_VERSION}"
-echo ""
+# Never execute the previous checkout's binaries, even to inspect their version.
+source "$SCRIPT_DIR/../verify-download.sh"
+require_checksums
 
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -43,6 +26,7 @@ URL="https://github.com/RhetTbull/osxphotos/releases/download/v${OSXPHOTOS_VERSI
 
 echo "Downloading osxphotos $OSXPHOTOS_VERSION (darwin-arm64)..."
 curl -sfL "$URL" -o "$WORK_DIR/$ZIP_NAME"
+verify_download "$WORK_DIR/$ZIP_NAME" "$ZIP_NAME"
 unzip -q -o "$WORK_DIR/$ZIP_NAME" -d "$WORK_DIR/osxphotos"
 
 # Find the osxphotos binary in the extracted zip
@@ -52,8 +36,7 @@ if [ -z "$EXTRACTED_BIN" ]; then
     exit 1
 fi
 
-cp "$EXTRACTED_BIN" "$BIN_DIR/osxphotos-darwin-arm64"
-chmod +x "$BIN_DIR/osxphotos-darwin-arm64"
+install_verified "$EXTRACTED_BIN" "$BIN_DIR/osxphotos-darwin-arm64"
 echo "  -> osxphotos-darwin-arm64"
 
 echo ""

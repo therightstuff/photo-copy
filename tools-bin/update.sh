@@ -5,6 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ -n "$1" ]; then
     # Update a specific tool
+    case "$1" in
+        rclone|icloudpd|osxphotos) ;;
+        *) echo "Unknown tool: $1. Available: rclone, icloudpd, osxphotos" >&2; exit 1 ;;
+    esac
     TOOL_SCRIPT="$SCRIPT_DIR/$1/update.sh"
     if [ ! -f "$TOOL_SCRIPT" ]; then
         echo "Error: unknown tool '$1'. Available: rclone, icloudpd, osxphotos"

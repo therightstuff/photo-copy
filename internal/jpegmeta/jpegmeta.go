@@ -8,24 +8,34 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/briandeitte/photo-copy/internal/rootfile"
 	"github.com/briandeitte/photo-copy/internal/xmp"
 )
 
 // xmpNamespace is the Adobe XMP namespace identifier prepended to XMP APP1 payloads.
 const xmpNamespace = "http://ns.adobe.com/xap/1.0/\x00"
 
-
 // SetMetadata writes XMP metadata into a JPEG file, inserting or replacing any existing
 // XMP APP1 segment. The original file is only replaced on success; permissions are preserved.
 func SetMetadata(filePath string, meta xmp.Metadata) error {
+	root, err := os.OpenRoot(filepath.Dir(filePath))
+	if err != nil {
+		return fmt.Errorf("opening media directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return SetMetadataInRoot(root, filepath.Base(filePath), meta)
+}
+
+// SetMetadataInRoot updates metadata without following paths outside root.
+func SetMetadataInRoot(root *os.Root, filePath string, meta xmp.Metadata) error {
 	// Preserve original file permissions.
-	info, err := os.Stat(filePath)
+	info, err := root.Stat(filePath)
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", filePath, err)
 	}
 	perm := info.Mode().Perm()
 
-	data, err := os.ReadFile(filePath)
+	data, err := root.ReadFile(filePath)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", filePath, err)
 	}
@@ -72,6 +82,9 @@ func SetMetadata(filePath string, meta xmp.Metadata) error {
 			break
 		}
 		segLen := int(data[i+2])<<8 | int(data[i+3])
+		if segLen < 2 {
+			return fmt.Errorf("invalid JPEG segment length %d at offset %d", segLen, i)
+		}
 		if i+2+segLen > len(data) {
 			// Truncated segment; copy what we have.
 			out = append(out, data[i:]...)
@@ -117,31 +130,30 @@ func SetMetadata(filePath string, meta xmp.Metadata) error {
 	}
 
 	// Write to temp file then rename over original.
-	tmp, err := os.CreateTemp(filepath.Dir(filePath), "*.tmp")
+	tmp, tmpPath, err := rootfile.CreateTemp(root, filepath.Dir(filePath))
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w", err)
 	}
-	tmpPath := tmp.Name()
 
 	_, writeErr := tmp.Write(out)
 	closeErr := tmp.Close()
 
 	if writeErr != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("writing temp file: %w", writeErr)
 	}
 	if closeErr != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("closing temp file: %w", closeErr)
 	}
 
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := root.Chmod(tmpPath, perm); err != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("chmod temp file: %w", err)
 	}
 
-	if err := os.Rename(tmpPath, filePath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := root.Rename(tmpPath, filePath); err != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("renaming temp file: %w", err)
 	}
 

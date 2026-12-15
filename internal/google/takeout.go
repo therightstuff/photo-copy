@@ -60,8 +60,13 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		return result, fmt.Errorf("creating output dir: %w", err)
 	}
 
-	logPath := filepath.Join(outputDir, importLogFile)
-	imported, err := loadImportLog(logPath)
+	root, err := os.OpenRoot(outputDir)
+	if err != nil {
+		return result, fmt.Errorf("opening output directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	imported, err := loadImportLog(root)
 	if err != nil {
 		return result, fmt.Errorf("reading import log: %w", err)
 	}
@@ -193,10 +198,10 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 
 			var destPath string
 			if me.isYearFolder || me.folderName == "" {
-				destPath = filepath.Join(outputDir, me.basename)
+				destPath = me.basename
 			} else {
-				destDir := filepath.Join(outputDir, me.folderName)
-				if err := os.MkdirAll(destDir, 0755); err != nil {
+				destDir := me.folderName
+				if err := root.MkdirAll(me.folderName, 0755); err != nil {
 					result.RecordError(me.basename, err.Error())
 					estimator.Tick()
 					processed := result.Succeeded + result.Skipped + result.Failed
@@ -207,14 +212,14 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			}
 
 			// Handle filename collisions.
-			if _, err := os.Stat(destPath); err == nil {
+			if _, err := root.Stat(destPath); err == nil {
 				base := strings.TrimSuffix(me.basename, filepath.Ext(me.basename))
 				ext := filepath.Ext(me.basename)
 				dir := filepath.Dir(destPath)
 				collisionErr := false
 				for i := 1; ; i++ {
 					destPath = filepath.Join(dir, fmt.Sprintf("%s_%d%s", base, i, ext))
-					if _, serr := os.Stat(destPath); errors.Is(serr, os.ErrNotExist) {
+					if _, serr := root.Stat(destPath); errors.Is(serr, os.ErrNotExist) {
 						break
 					} else if serr != nil {
 						result.RecordError(me.basename, fmt.Sprintf("checking destination: %v", serr))
@@ -250,7 +255,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			if cfg.beforeExtract != nil {
 				cfg.beforeExtract()
 			}
-			if err := extractFile(ctx, f, destPath); err != nil {
+			if err := extractFile(ctx, f, root, destPath); err != nil {
 				if ctx.Err() != nil {
 					_ = r.Close()
 					return result, ctx.Err()
@@ -262,7 +267,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				continue
 			}
 
-			info, statErr := os.Stat(destPath)
+			info, statErr := root.Stat(destPath)
 			if statErr == nil {
 				result.RecordSuccess(info.Size())
 			} else {
@@ -275,10 +280,10 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				if me.jsonEntry != nil {
 					jd = jsonData[me.jsonEntry.entryName]
 				}
-				photoDate = applyTakeoutMetadata(log, me, destPath, jd)
+				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd)
 			}
 
-			if err := appendImportLog(logPath, relPath); err != nil {
+			if err := appendImportLog(root, relPath); err != nil {
 				log.Error("writing import log for %s: %v", relPath, err)
 			}
 
@@ -312,7 +317,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 // the file has no matched sidecar and metadata is skipped. Returns the photo
 // date used (or zero time if none was resolved) so callers can reuse it for
 // logging.
-func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, destPath string, jsonData []byte) time.Time {
+func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root, destPath string, jsonData []byte) time.Time {
 	if jsonData == nil {
 		log.Debug("no JSON sidecar for %s, skipping metadata", entry.basename)
 		return time.Time{}
@@ -333,7 +338,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, destPath strin
 
 	// Set MP4 container creation time before XMP (gomp4 can't parse UUID boxes).
 	if !photoDate.IsZero() && (ext == ".mp4" || ext == ".mov") {
-		if err := mp4meta.SetCreationTime(destPath, photoDate); err != nil {
+		if err := mp4meta.SetCreationTimeInRoot(root, destPath, photoDate); err != nil {
 			log.Error("setting MP4 metadata for %s: %v", entry.basename, err)
 		}
 	}
@@ -346,18 +351,18 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, destPath strin
 	if !xmpMeta.IsEmpty() {
 		switch ext {
 		case ".jpg", ".jpeg":
-			if err := jpegmeta.SetMetadata(destPath, xmpMeta); err != nil {
+			if err := jpegmeta.SetMetadataInRoot(root, destPath, xmpMeta); err != nil {
 				log.Error("setting JPEG XMP metadata for %s: %v", entry.basename, err)
 			}
 		case ".mp4", ".mov":
-			if err := mp4meta.SetXMPMetadata(destPath, xmpMeta); err != nil {
+			if err := mp4meta.SetXMPMetadataInRoot(root, destPath, xmpMeta); err != nil {
 				log.Error("setting MP4 XMP metadata for %s: %v", entry.basename, err)
 			}
 		}
 	}
 
 	if !photoDate.IsZero() {
-		if err := os.Chtimes(destPath, photoDate, photoDate); err != nil {
+		if err := root.Chtimes(destPath, photoDate, photoDate); err != nil {
 			log.Error("setting file time for %s: %v", entry.basename, err)
 		}
 	}
@@ -443,14 +448,14 @@ func readZipEntry(log *logging.Logger, f *zip.File, name string) []byte {
 	return data
 }
 
-func extractFile(ctx context.Context, f *zip.File, destPath string) (err error) {
+func extractFile(ctx context.Context, f *zip.File, root *os.Root, destPath string) (err error) {
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("opening zip entry: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
 
-	out, err := os.Create(destPath)
+	out, err := root.OpenFile(destPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", destPath, err)
 	}
@@ -465,12 +470,12 @@ func extractFile(ctx context.Context, f *zip.File, destPath string) (err error) 
 	written, err := copyWithContext(ctx, out, reader)
 	if err != nil {
 		_ = out.Close()
-		_ = os.Remove(destPath)
+		_ = root.Remove(destPath)
 		return err
 	}
 	if written > maxFileSize {
 		_ = out.Close()
-		_ = os.Remove(destPath)
+		_ = root.Remove(destPath)
 		return fmt.Errorf("zip entry exceeds %d byte limit: %s", maxFileSize, f.Name)
 	}
 	return nil
@@ -478,10 +483,10 @@ func extractFile(ctx context.Context, f *zip.File, destPath string) (err error) 
 
 // loadImportLog reads the import log and returns a set of relative paths
 // that have already been imported.
-func loadImportLog(logPath string) (map[string]bool, error) {
+func loadImportLog(root *os.Root) (map[string]bool, error) {
 	result := make(map[string]bool)
 
-	f, err := os.Open(logPath)
+	f, err := root.Open(importLogFile)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return result, nil
@@ -501,8 +506,8 @@ func loadImportLog(logPath string) (map[string]bool, error) {
 }
 
 // appendImportLog appends a relative path to the import log.
-func appendImportLog(path, relPath string) (err error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+func appendImportLog(root *os.Root, relPath string) (err error) {
+	f, err := root.OpenFile(importLogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}

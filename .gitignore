@@ -5,3 +5,7 @@ docs/superpowers/plans
 docs/superpowers/specs
 .worktrees/
 
+
+# Keep private migration data outside version control.
+migration-data/
+__pycache__/

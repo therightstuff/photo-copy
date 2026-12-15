@@ -1,6 +1,9 @@
 package s3
 
 import (
+	"context"
+	"github.com/briandeitte/photo-copy/internal/config"
+	"github.com/briandeitte/photo-copy/internal/logging"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -137,5 +140,85 @@ func TestRcloneBinaryName_NonWindows(t *testing.T) {
 	name := rcloneBinaryName("linux", "arm64")
 	if strings.HasSuffix(name, ".exe") {
 		t.Errorf("linux binary should not end in .exe, got %q", name)
+	}
+}
+
+func TestRclonePathIgnoresWorkingDirectory(t *testing.T) {
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "tools-bin", "rclone")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, rcloneBinaryName(runtime.GOOS, runtime.GOARCH)), []byte("#!/bin/sh\nexit 99\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	client := NewClient(&config.S3Config{}, logging.New(false, nil))
+	if _, err := client.Upload(context.Background(), dir, "bucket", "", true, 0, nil, "STANDARD"); err == nil {
+		t.Fatal("selected untrusted working-directory executable")
+	}
+}
+
+func TestRclonePathOverride(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "verified-rclone")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", path)
+	got, err := rclonePath()
+	if err != nil || got != path {
+		t.Fatalf("got %q, %v; want %q", got, err, path)
+	}
+}
+
+func TestRclonePathRejectsInvalidOverride(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "not-executable")
+	if err := os.WriteFile(file, []byte("data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{dir, filepath.Join(dir, "missing")}
+	if runtime.GOOS != "windows" {
+		paths = append(paths, file)
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			t.Setenv("PHOTO_COPY_RCLONE_PATH", path)
+			if _, err := rclonePath(); err == nil {
+				t.Fatal("accepted invalid override")
+			}
+		})
+	}
+}
+
+func TestRclonePathPATH(t *testing.T) {
+	dir := t.TempDir()
+	name := "rclone"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	want := filepath.Join(dir, name)
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", "")
+	got, err := rclonePath()
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestRclonePathRejectsRelativeOverride(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("relative-tool", []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", "relative-tool")
+	if _, err := rclonePath(); err == nil {
+		t.Fatal("accepted relative executable")
 	}
 }

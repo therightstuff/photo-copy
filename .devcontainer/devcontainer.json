@@ -1,0 +1,26 @@
+{
+  "name": "photo-copy",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/photo-copy,type=bind",
+  "workspaceFolder": "/workspaces/photo-copy",
+  "remoteUser": "developer",
+  "containerUser": "developer",
+  "runArgs": ["--cap-drop=ALL", "--security-opt=no-new-privileges"],
+  "mounts": [
+    "source=photo-copy-go-modules,target=/home/developer/go,type=volume",
+    "source=photo-copy-go-build,target=/home/developer/.cache/go-build,type=volume"
+  ],
+  "remoteEnv": {
+    "SSH_AUTH_SOCK": "",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_ASKPASS": "/bin/false"
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "git.useIntegratedAskPass": false,
+        "git.terminalAuthentication": false
+      }
+    }
+  }
+}

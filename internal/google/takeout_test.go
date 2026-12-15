@@ -47,10 +47,10 @@ func TestImportTakeout_ExtractsMediaOnly(t *testing.T) {
 
 	createTestZip(t, takeoutDir, map[string]string{
 		"Google Photos/Trip/photo1.jpg":               "jpegdata",
-		"Google Photos/Trip/photo1.jpg.json":           `{"title":"photo1"}`,
-		"Google Photos/Trip/video.mp4":                 "mp4data",
-		"Google Photos/Trip/metadata.json":             `{"albums":[]}`,
-		"Google Photos/Trip/print-subscriptions.json":  `{}`,
+		"Google Photos/Trip/photo1.jpg.json":          `{"title":"photo1"}`,
+		"Google Photos/Trip/video.mp4":                "mp4data",
+		"Google Photos/Trip/metadata.json":            `{"albums":[]}`,
+		"Google Photos/Trip/print-subscriptions.json": `{}`,
 	})
 
 	result, err := ImportTakeout(context.Background(), takeoutDir, outputDir, nil, false)
@@ -79,11 +79,11 @@ func TestImportTakeout_TakeoutPrefixExtractsMedia(t *testing.T) {
 	jpegData := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02, 0x00, 0x00, 0xFF, 0xD9}
 
 	createTestZip(t, takeoutDir, map[string]string{
-		"Takeout/Google Photos/Trip/photo1.jpg":              string(jpegData),
-		"Takeout/Google Photos/Trip/photo1.jpg.json":         `{"title":"Beach","photoTakenTime":{"timestamp":"1640000000"}}`,
-		"Takeout/Google Photos/Trip/video.mp4":               "mp4data",
-		"Takeout/Google Photos/Photos from 2022/other.jpg":   string(jpegData),
-		"Takeout/Google Photos/Trip/metadata.json":           `{"albums":[]}`,
+		"Takeout/Google Photos/Trip/photo1.jpg":            string(jpegData),
+		"Takeout/Google Photos/Trip/photo1.jpg.json":       `{"title":"Beach","photoTakenTime":{"timestamp":"1640000000"}}`,
+		"Takeout/Google Photos/Trip/video.mp4":             "mp4data",
+		"Takeout/Google Photos/Photos from 2022/other.jpg": string(jpegData),
+		"Takeout/Google Photos/Trip/metadata.json":         `{"albums":[]}`,
 	})
 
 	result, err := ImportTakeout(context.Background(), takeoutDir, outputDir, nil, false)
@@ -302,9 +302,9 @@ func TestImportTakeout_RerunSkipsAllFiles(t *testing.T) {
 	jpegData := string([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02, 0x00, 0x00, 0xFF, 0xD9})
 
 	createTestZip(t, takeoutDir, map[string]string{
-		"Google Photos/Trip/photo.jpg":                             jpegData,
-		"Google Photos/Trip/photo.jpg.supplemental-metadata.json":  `{"title":"Beach","description":"Nice day","photoTakenTime":{"timestamp":"1640000000"}}`,
-		"Google Photos/Photos from 2022/other.jpg":                 jpegData,
+		"Google Photos/Trip/photo.jpg":                                        jpegData,
+		"Google Photos/Trip/photo.jpg.supplemental-metadata.json":             `{"title":"Beach","description":"Nice day","photoTakenTime":{"timestamp":"1640000000"}}`,
+		"Google Photos/Photos from 2022/other.jpg":                            jpegData,
 		"Google Photos/Photos from 2022/other.jpg.supplemental-metadata.json": `{"title":"Park","photoTakenTime":{"timestamp":"1650000000"}}`,
 	})
 
@@ -581,8 +581,8 @@ func TestImportTakeout_SupplementalMetadataSidecar(t *testing.T) {
 	jpegData := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02, 0x00, 0x00, 0xFF, 0xD9}
 
 	createTestZip(t, takeoutDir, map[string]string{
-		"Google Photos/Trip/photo.jpg":                                string(jpegData),
-		"Google Photos/Trip/photo.jpg.supplemental-metadata.json":    `{"title":"Beach","description":"Sunny","photoTakenTime":{"timestamp":"1640000000"}}`,
+		"Google Photos/Trip/photo.jpg":                            string(jpegData),
+		"Google Photos/Trip/photo.jpg.supplemental-metadata.json": `{"title":"Beach","description":"Sunny","photoTakenTime":{"timestamp":"1640000000"}}`,
 	})
 
 	result, err := ImportTakeout(context.Background(), takeoutDir, outputDir, nil, false)
@@ -953,5 +953,177 @@ func TestImportTakeout_NoSidecarLogsNoDate(t *testing.T) {
 	// that date was never written to the extracted file.
 	if strings.Contains(out, "(2020-06-15)") {
 		t.Errorf("extracted log line must not include a date when no sidecar was matched, got:\n%s", out)
+	}
+}
+
+func TestDownloadRejectsUnsafeArchivePaths(t *testing.T) {
+	for _, name := range []string{
+		"Google Photos/../escape.jpg",
+		"Takeout/Google Photos/Album/../../escape.jpg",
+		"Google Photos/Album/..\\escape.jpg",
+		"Google Photos/Album/C:escape.jpg",
+		"Google Photos//escape.jpg",
+		"Google Photos/Album/./escape.jpg",
+	} {
+		t.Run(name, func(t *testing.T) {
+			takeoutDir := t.TempDir()
+			parent := t.TempDir()
+			output := filepath.Join(parent, "output")
+			createTestZip(t, takeoutDir, map[string]string{name: "untrusted media"})
+			result, err := Download(context.Background(), takeoutDir, output, nil, true)
+			if err == nil || !strings.Contains(err.Error(), "unsafe Takeout archive entry") {
+				t.Fatalf("got %v, want unsafe archive error", err)
+			}
+			if result.Succeeded != 0 {
+				t.Fatalf("extracted %d unsafe files", result.Succeeded)
+			}
+			entries, err := os.ReadDir(parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Name() != "output" {
+				t.Fatalf("wrote outside output: %v", entries)
+			}
+		})
+	}
+}
+
+func TestDownloadRejectsArchiveSymlink(t *testing.T) {
+	takeoutDir := t.TempDir()
+	archive, err := os.Create(filepath.Join(takeoutDir, "takeout.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(archive)
+	header := &zip.FileHeader{Name: "Google Photos/Album/link.jpg"}
+	header.SetMode(os.ModeSymlink | 0777)
+	entry, err := writer.CreateHeader(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("/outside.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Download(context.Background(), takeoutDir, t.TempDir(), nil, true); err == nil {
+		t.Fatal("accepted archive symlink")
+	}
+}
+
+func TestDownloadCannotFollowOutputSymlinks(t *testing.T) {
+	for _, target := range []string{"Album", importLogFile, "Album/photo.jpg"} {
+		t.Run(target, func(t *testing.T) {
+			takeoutDir, output, outside := t.TempDir(), t.TempDir(), t.TempDir()
+			if err := os.MkdirAll(filepath.Join(output, "Album"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			destination := outside
+			if target != "Album" {
+				destination = filepath.Join(outside, "target")
+				if err := os.WriteFile(destination, []byte("original\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Remove(filepath.Join(output, "Album")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(destination, filepath.Join(output, target)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			createTestZip(t, takeoutDir, map[string]string{"Google Photos/Album/photo.jpg": "media"})
+			result, err := Download(context.Background(), takeoutDir, output, nil, false)
+			if err == nil && result.Failed == 0 {
+				t.Fatal("accepted escaping output symlink")
+			}
+			entries, err := os.ReadDir(outside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target == "Album" {
+				if len(entries) != 0 {
+					t.Fatalf("wrote into symlink target: %v", entries)
+				}
+			} else {
+				data, err := os.ReadFile(destination)
+				if err != nil || string(data) != "original\n" {
+					t.Fatalf("changed symlink target: %q, %v", data, err)
+				}
+			}
+		})
+	}
+}
+
+func TestImportTakeoutMetadataStaysInOpenedRoot(t *testing.T) {
+	takeout, parent, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	output := filepath.Join(parent, "output")
+	moved := filepath.Join(parent, "moved")
+	if err := os.MkdirAll(filepath.Join(outside, "Album"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte{0xff, 0xd8, 0xff, 0xe0, 0, 2, 0xff, 0xd9}
+	outsidePath := filepath.Join(outside, "Album", "photo.jpg")
+	if err := os.WriteFile(outsidePath, original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	createTestZip(t, takeout, map[string]string{
+		"Google Photos/Album/photo.jpg":      string(original),
+		"Google Photos/Album/photo.jpg.json": `{"title":"Embedded title","photoTakenTime":{"timestamp":"1640000000"}}`,
+	})
+	before := func() {
+		if err := os.Rename(output, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, output); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := ImportTakeout(context.Background(), takeout, output, nil, false, withBeforeExtract(before))
+	if err != nil || result.Succeeded != 1 {
+		t.Fatalf("import: %v, %v", result, err)
+	}
+	data, err := os.ReadFile(outsidePath)
+	if err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("modified outside file: %x, %v", data, err)
+	}
+	info, err := os.Stat(outsidePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ModTime().Unix() == 1640000000 {
+		t.Fatal("changed outside timestamp")
+	}
+	data, err = os.ReadFile(filepath.Join(moved, "Album", "photo.jpg"))
+	if err != nil || !bytes.Contains(data, []byte("Embedded title")) {
+		t.Fatalf("metadata missing from pinned output: %x, %v", data, err)
+	}
+	info, err = os.Stat(filepath.Join(moved, "Album", "photo.jpg"))
+	if err != nil || info.ModTime().Unix() != 1640000000 {
+		t.Fatalf("pinned timestamp: %v, %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, importLogFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("outside log created: %v", err)
+	}
+}
+
+func TestImportTakeoutDoesNotOverwriteRacingDestination(t *testing.T) {
+	takeout, output := t.TempDir(), t.TempDir()
+	createTestZip(t, takeout, map[string]string{"Google Photos/Album/photo.jpg": "media"})
+	path := filepath.Join(output, "Album", "photo.jpg")
+	before := func() {
+		if err := os.WriteFile(path, []byte("sentinel"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := ImportTakeout(context.Background(), takeout, output, nil, true, withBeforeExtract(before))
+	if err != nil || result.Failed != 1 || result.Succeeded != 0 {
+		t.Fatalf("result = %v, %v", result, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "sentinel" {
+		t.Fatalf("overwrote existing file: %q, %v", data, err)
 	}
 }

@@ -6,6 +6,28 @@ All contributions welcome!
 
 See [CLAUDE.md](CLAUDE.md#architecture) for architecture details.
 
+## Development container
+
+Use **Dev Containers: Reopen in Container** in VS Code. The image includes the
+compiler, linter, Python script-test runner, and system rclone. Toolchain images
+are pinned by digest in `.devcontainer/Dockerfile`; review and update those pins
+when updating the development environment. No host home directory or Docker
+socket is mounted by the configuration. Review editor credential forwarding
+separately. The Linux container does not support Photos.app uploads.
+
+```bash
+# Inside the container
+scripts/verify.sh
+# Or from the host: build and run checks in the same image
+scripts/verify-container.sh
+# Focused security regressions while iterating
+scripts/verify-container.sh focused
+```
+
+The host wrapper mounts Git metadata read-only for verification and does not
+forward credentials. Both wrappers stop on failure. Tests use temporary fixtures
+and local mock servers; no real accounts are required.
+
 ## Build
 
 Requires Go 1.25+.
@@ -43,21 +65,30 @@ go test ./internal/cli/ -tags integration
 
 S3 integration testing is not included — S3 operations delegate to rclone, and rclone's own test coverage handles that layer. S3 unit tests cover command arg building, config generation, and binary resolution.
 
-## Updating bundled tools
+## Updating optional tool binaries
 
-Update all bundled tool binaries:
+Prefer a trusted system installation (rclone is installed in the devcontainer).
+Repository tool binaries are never selected automatically. All tool overrides
+must be absolute paths: `PHOTO_COPY_RCLONE_PATH`, `PHOTO_COPY_ICLOUDPD_PATH`, or
+`PHOTO_COPY_OSXPHOTOS_PATH`.
+
+The update scripts never execute the existing binary. They require Python 3 for atomic installation and an
+independently trusted SHA256SUMS manifest through `PHOTO_COPY_TOOL_CHECKSUMS`.
+Each line contains a SHA256 hash and the upstream artifact filename, separated
+by whitespace. Do not derive trusted hashes from this checkout's binaries.
+For rclone, obtain and authenticate its signed checksums using
+[the upstream release-signing instructions](https://rclone.org/release_signing/).
+If you cannot authenticate the other tools' artifacts, install them through a
+trusted package source instead of these scripts.
 
 ```bash
-./tools-bin/update.sh
-```
-
-Update a specific tool:
-
-```bash
+export PHOTO_COPY_TOOL_CHECKSUMS=/absolute/path/to/trusted/SHA256SUMS
 ./tools-bin/update.sh rclone v1.73.2
-./tools-bin/update.sh icloudpd 1.32.2
-./tools-bin/update.sh osxphotos 0.75.6    # macOS only
 ```
+
+Artifacts are checked before installation. Installation replaces an existing
+symlink rather than writing through it. Explicitly select an installed binary
+only after verifying its provenance. Update scripts do not run on container start.
 
 ### Supported file types
 

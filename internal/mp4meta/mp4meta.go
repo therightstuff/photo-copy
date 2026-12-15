@@ -10,12 +10,12 @@ import (
 	"time"
 
 	gomp4 "github.com/abema/go-mp4"
+	"github.com/briandeitte/photo-copy/internal/rootfile"
 	"github.com/briandeitte/photo-copy/internal/xmp"
 )
 
 // xmpUUID is the UUID identifying an XMP metadata box in an MP4/MOV container.
 var xmpUUID = []byte{0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC}
-
 
 // buildUUIDBox builds a UUID box containing the given payload with the XMP UUID.
 func buildUUIDBox(payload []byte) []byte {
@@ -94,13 +94,23 @@ func insertOrReplaceUUIDBox(data []byte, xmpPayload []byte) ([]byte, error) {
 // It inserts or replaces any existing XMP UUID box. The original file is only
 // replaced on success; permissions are preserved.
 func SetXMPMetadata(filePath string, meta xmp.Metadata) error {
-	info, err := os.Stat(filePath)
+	root, err := os.OpenRoot(filepath.Dir(filePath))
+	if err != nil {
+		return fmt.Errorf("opening media directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return SetXMPMetadataInRoot(root, filepath.Base(filePath), meta)
+}
+
+// SetXMPMetadataInRoot updates metadata without following paths outside root.
+func SetXMPMetadataInRoot(root *os.Root, filePath string, meta xmp.Metadata) error {
+	info, err := root.Stat(filePath)
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", filePath, err)
 	}
 	perm := info.Mode().Perm()
 
-	data, err := os.ReadFile(filePath)
+	data, err := root.ReadFile(filePath)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", filePath, err)
 	}
@@ -123,31 +133,30 @@ func SetXMPMetadata(filePath string, meta xmp.Metadata) error {
 		return fmt.Errorf("processing %s: %w", filePath, err)
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(filePath), "*.tmp")
+	tmp, tmpPath, err := rootfile.CreateTemp(root, filepath.Dir(filePath))
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w", err)
 	}
-	tmpPath := tmp.Name()
 
 	_, writeErr := tmp.Write(result)
 	closeErr := tmp.Close()
 
 	if writeErr != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("writing temp file: %w", writeErr)
 	}
 	if closeErr != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("closing temp file: %w", closeErr)
 	}
 
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := root.Chmod(tmpPath, perm); err != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("chmod temp file: %w", err)
 	}
 
-	if err := os.Rename(tmpPath, filePath); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := root.Rename(tmpPath, filePath); err != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("renaming temp file: %w", err)
 	}
 
@@ -162,29 +171,38 @@ const mp4Epoch = 2082844800
 // mvhd, tkhd, and mdhd boxes of an MP4 or MOV file. It writes to a temp
 // file and renames over the original on success.
 func SetCreationTime(filePath string, t time.Time) error {
+	root, err := os.OpenRoot(filepath.Dir(filePath))
+	if err != nil {
+		return fmt.Errorf("opening media directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return SetCreationTimeInRoot(root, filepath.Base(filePath), t)
+}
+
+// SetCreationTimeInRoot updates metadata without following paths outside root.
+func SetCreationTimeInRoot(root *os.Root, filePath string, t time.Time) error {
 	mp4Seconds := t.Unix() + mp4Epoch
 	if mp4Seconds < 0 {
 		return fmt.Errorf("date %v is before MP4 epoch (1904-01-01)", t)
 	}
 	mp4Time := uint64(mp4Seconds)
 
-	info, err := os.Stat(filePath)
+	info, err := root.Stat(filePath)
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", filePath, err)
 	}
 	perm := info.Mode().Perm()
 
-	in, err := os.Open(filePath)
+	in, err := root.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("opening %s: %w", filePath, err)
 	}
 	defer func() { _ = in.Close() }()
 
-	out, err := os.CreateTemp(filepath.Dir(filePath), "*.tmp")
+	out, tmpPath, err := rootfile.CreateTemp(root, filepath.Dir(filePath))
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w", err)
 	}
-	tmpPath := out.Name()
 
 	w := gomp4.NewWriter(out)
 
@@ -219,21 +237,21 @@ func SetCreationTime(filePath string, t time.Time) error {
 	closeErr := out.Close()
 
 	if err != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("processing MP4: %w", err)
 	}
 	if closeErr != nil {
-		_ = os.Remove(tmpPath)
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("closing temp file: %w", closeErr)
 	}
 
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := root.Chmod(tmpPath, perm); err != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("chmod temp file: %w", err)
 	}
 
-	if renameErr := os.Rename(tmpPath, filePath); renameErr != nil {
-		_ = os.Remove(tmpPath)
+	if renameErr := root.Rename(tmpPath, filePath); renameErr != nil {
+		_ = root.Remove(tmpPath)
 		return fmt.Errorf("renaming temp file: %w", renameErr)
 	}
 	return nil

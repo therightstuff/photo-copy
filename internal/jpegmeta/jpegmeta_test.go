@@ -1,6 +1,8 @@
 package jpegmeta
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,5 +239,49 @@ func TestSetMetadata_NonexistentFile(t *testing.T) {
 	err := SetMetadata("/nonexistent/path/test.jpg", xmp.Metadata{Title: "Test"})
 	if err == nil {
 		t.Fatal("expected error for nonexistent file")
+	}
+}
+
+func TestSetMetadataRejectsShortSegments(t *testing.T) {
+	for _, length := range []byte{0, 1} {
+		t.Run(fmt.Sprint(length), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "malformed.jpg")
+			original := []byte{0xff, 0xd8, 0xff, 0xe0, 0, length, 0xff, 0xd9}
+			if err := os.WriteFile(path, original, 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := SetMetadata(path, xmp.Metadata{Title: "test"}); err == nil {
+				t.Fatal("accepted invalid segment")
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, original) {
+				t.Fatalf("modified invalid JPEG: %x, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestSetMetadataInRootRejectsEscape(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	outsidePath := filepath.Join(outside, "photo.jpg")
+	writeMinimalJPEG(t, outsidePath)
+	original, err := os.ReadFile(outsidePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := os.Symlink(outside, filepath.Join(dir, "album")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := SetMetadataInRoot(root, "album/photo.jpg", xmp.Metadata{Title: "escape"}); err == nil {
+		t.Fatal("accepted escape")
+	}
+	actual, err := os.ReadFile(outsidePath)
+	if err != nil || !bytes.Equal(actual, original) {
+		t.Fatalf("outside changed: %v", err)
 	}
 }

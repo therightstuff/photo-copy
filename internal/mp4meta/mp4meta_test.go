@@ -895,3 +895,77 @@ func verifyTimestampsV1(t *testing.T, path string, expected uint64) {
 		t.Error("mdhd box not found")
 	}
 }
+
+func TestRootedMetadataStaysInOpenedDirectory(t *testing.T) {
+	parent, outside := t.TempDir(), t.TempDir()
+	dir := filepath.Join(parent, "output")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeMinimalMP4(t, filepath.Join(dir, "video.mp4"), 0)
+	writeMinimalMP4(t, filepath.Join(outside, "video.mp4"), 0)
+	original, err := os.ReadFile(filepath.Join(outside, "video.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	date := time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC)
+	if err := SetCreationTimeInRoot(root, "video.mp4", date); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadCreationTime(filepath.Join(moved, "video.mp4"))
+	if err != nil || !got.Equal(date) {
+		t.Fatalf("timestamp = %v, %v; want %v", got, err, date)
+	}
+	if err := SetXMPMetadataInRoot(root, "video.mp4", xmp.Metadata{Title: "Rooted video"}); err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.ReadFile(filepath.Join(outside, "video.mp4"))
+	if err != nil || !bytes.Equal(actual, original) {
+		t.Fatalf("changed outside video: %v", err)
+	}
+	actual, err = root.ReadFile("video.mp4")
+	if err != nil || !bytes.Contains(actual, []byte("Rooted video")) {
+		t.Fatalf("missing rooted XMP: %v", err)
+	}
+
+}
+
+func TestRootedMetadataRejectsEscapes(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	outsidePath := filepath.Join(outside, "video.mp4")
+	writeMinimalMP4(t, outsidePath, 0)
+	original, err := os.ReadFile(outsidePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := os.Symlink(outside, filepath.Join(dir, "album")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := SetCreationTimeInRoot(root, "album/video.mp4", time.Now()); err == nil {
+		t.Fatal("timestamp setter accepted escape")
+	}
+	if err := SetXMPMetadataInRoot(root, "album/video.mp4", xmp.Metadata{Title: "escape"}); err == nil {
+		t.Fatal("XMP setter accepted escape")
+	}
+	actual, err := os.ReadFile(outsidePath)
+	if err != nil || !bytes.Equal(actual, original) {
+		t.Fatalf("outside changed: %v", err)
+	}
+}

@@ -21,6 +21,32 @@ Requires Go 1.25+. Build the binary first:
 ./setup.sh
 ```
 
+### Development container
+
+Open this repository in VS Code and run **Dev Containers: Reopen in Container**.
+The container includes Go 1.25, golangci-lint, and a system-installed rclone.
+It runs as a non-root user, mounts this checkout, and uses dedicated Go caches.
+It does not configure host credential, photo-library, or Docker-socket mounts.
+Review your editor's credential-forwarding settings before opening an untrusted
+checkout; container configuration alone does not isolate editor extensions.
+No setup or tests run automatically when the container starts.
+
+Inside the container:
+
+```bash
+./setup.sh
+scripts/verify.sh
+```
+
+From the host, run the same checks in a disposable container:
+
+```bash
+scripts/verify-container.sh
+```
+
+For Google Photos → S3, follow [the migration guide](MIGRATION.md). It includes
+preserving the original Takeout archives, a trial upload, and content verification.
+
 ### Back up your photos
 
 Download your library to a local directory or S3 for safekeeping.
@@ -41,7 +67,7 @@ When you run a config command, all credentials are saved to `~/.config/photo-cop
 
 ### Move photos between services
 
-Download from one service, then upload to another. photo-copy uses a local directory as the intermediate step — there is no direct service-to-service transfer. Configure each service first (see service sections below).
+Download from one service, then upload to another. photo-copy uses a local directory as the intermediate step — there is no direct service-to-service transfer. Configure the destination service first; Takeout import needs no Google API credentials.
 
 ```bash
 ./photo-copy config flickr
@@ -128,6 +154,10 @@ Download via Google Takeout:
 
 Uploads default to Glacier Deep Archive — inexpensive long-term storage, but restoring files takes hours. Use `--storage-class` to change (e.g., `STANDARD`, `GLACIER`).
 
+S3 uses a trusted `rclone` installed on PATH (included in the devcontainer).
+To select another verified executable, set `PHOTO_COPY_RCLONE_PATH` to its absolute
+path. Binaries in the checkout or current directory are not selected automatically.
+
 Configure credentials:
 
 ```bash
@@ -199,12 +229,12 @@ Download and upload:
 - Requires Apple ID with 2FA. Run `photo-copy config icloud` to authenticate.
 - Session cookies expire approximately every 2 months — re-run config to re-authenticate.
 - Advanced Data Protection must be disabled.
-- icloudpd bundled for Linux amd64/arm64, macOS amd64 (Apple Silicon runs via Rosetta 2), and Windows amd64. Other platforms: `pipx install icloudpd`.
+- Install a trusted icloudpd on PATH, or set `PHOTO_COPY_ICLOUDPD_PATH` to an absolute verified executable path. Repository binaries are not selected automatically.
 
 **iCloud upload notes:**
 - No config needed — imports directly into Photos.app via osxphotos. If iCloud Photos sync is enabled, files upload to iCloud automatically.
 - `--no-metadata` has no effect on iCloud commands.
-- osxphotos bundled for macOS ARM64 only. Intel Macs: `pipx install osxphotos`.
+- Install a trusted osxphotos on PATH, or set `PHOTO_COPY_OSXPHOTOS_PATH` to an absolute verified executable path.
 
 ## Features
 

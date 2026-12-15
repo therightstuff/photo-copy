@@ -7,41 +7,12 @@ BIN_DIR="$SCRIPT_DIR"
 
 mkdir -p "$BIN_DIR"
 
-# Detect current version from an existing binary
-CURRENT_VERSION=""
-for bin in "$BIN_DIR"/rclone-*; do
-    [[ -x "$bin" && ! "$bin" == *.exe ]] || continue
-    ver=$("$bin" version 2>/dev/null | head -1 | awk '{print $2}') || continue
-    break
-done
-CURRENT_VERSION="${ver:-unknown}"
+# Never execute the previous checkout's binaries, even to inspect their version.
+source "$SCRIPT_DIR/../verify-download.sh"
+require_checksums
 
-if [ "$CURRENT_VERSION" = "$RCLONE_VERSION" ]; then
-    echo "Already at rclone $RCLONE_VERSION — nothing to do."
-    exit 0
-fi
-
-echo "=== Rclone Update: $CURRENT_VERSION -> $RCLONE_VERSION ==="
-echo ""
-echo "Full changelog: https://rclone.org/changelog/"
-if [ "$CURRENT_VERSION" != "unknown" ]; then
-    echo ""
-    echo "New versions included in this update:"
-    # Fetch version headers from the changelog, show versions after current up to target
-    curl -sL "https://rclone.org/changelog/" | \
-        sed -n 's/.*<h2 id="[^"]*">\(v[0-9][0-9.]*\) - \([0-9-]*\)<.*/\1 (\2)/p' | \
-        awk -v cur="$CURRENT_VERSION" '
-            { ver = $1 }
-            ver == cur { exit }
-            { print "  "$0 }
-        '
-    echo ""
-fi
-bash "$SCRIPT_DIR/../show-github-release-notes.sh" "rclone/rclone" "$RCLONE_VERSION"
-echo ""
-
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TMPDIR"' EXIT
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 download_rclone() {
     local platform="$1"
@@ -50,18 +21,18 @@ download_rclone() {
     echo "Downloading rclone $RCLONE_VERSION for $platform..."
 
     local url="https://downloads.rclone.org/${RCLONE_VERSION}/rclone-${RCLONE_VERSION}-${platform}.zip"
-    curl -sL "$url" -o "$TMPDIR/rclone.zip"
-    unzip -q -o "$TMPDIR/rclone.zip" -d "$TMPDIR"
+    curl -sfL "$url" -o "$WORK_DIR/rclone.zip"
+    verify_download "$WORK_DIR/rclone.zip" "rclone-${RCLONE_VERSION}-${platform}.zip"
+    unzip -q -o "$WORK_DIR/rclone.zip" -d "$WORK_DIR"
 
     if [[ "$platform" == windows-* ]]; then
-        cp "$TMPDIR/rclone-${RCLONE_VERSION}-${platform}/rclone.exe" "$BIN_DIR/$binary_name"
+        install_verified "$WORK_DIR/rclone-${RCLONE_VERSION}-${platform}/rclone.exe" "$BIN_DIR/$binary_name"
     else
-        cp "$TMPDIR/rclone-${RCLONE_VERSION}-${platform}/rclone" "$BIN_DIR/$binary_name"
-        chmod +x "$BIN_DIR/$binary_name"
+        install_verified "$WORK_DIR/rclone-${RCLONE_VERSION}-${platform}/rclone" "$BIN_DIR/$binary_name"
     fi
 
-    rm -f "$TMPDIR/rclone.zip"
-    rm -rf "$TMPDIR/rclone-${RCLONE_VERSION}-${platform}"
+    rm -f "$WORK_DIR/rclone.zip"
+    rm -rf "$WORK_DIR/rclone-${RCLONE_VERSION}-${platform}"
     echo "  -> $binary_name"
 }
 

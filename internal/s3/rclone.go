@@ -3,6 +3,7 @@ package s3
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -27,24 +28,22 @@ func findRcloneBinary(binDir string) (string, error) {
 	return path, nil
 }
 
-func rcloneBinDir() (string, error) {
-	exe, err := os.Executable()
-	if err == nil {
-		dir := filepath.Join(filepath.Dir(exe), "tools-bin", "rclone")
-		if _, err := os.Stat(dir); err == nil {
-			return dir, nil
+func rclonePath() (string, error) {
+	if path := os.Getenv("PHOTO_COPY_RCLONE_PATH"); path != "" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", fmt.Errorf("rclone override: %w", err)
 		}
-	}
-
-	cwd, err := os.Getwd()
-	if err == nil {
-		dir := filepath.Join(cwd, "tools-bin", "rclone")
-		if _, err := os.Stat(dir); err == nil {
-			return dir, nil
+		if !filepath.IsAbs(path) || info.IsDir() || (runtime.GOOS != "windows" && info.Mode()&0111 == 0) {
+			return "", fmt.Errorf("PHOTO_COPY_RCLONE_PATH must be an absolute executable file path")
 		}
+		return path, nil
 	}
-
-	return "", fmt.Errorf("tools-bin/rclone directory not found (checked next to executable and current directory). Run ./tools-bin/rclone/update.sh to download rclone binaries")
+	path, err := exec.LookPath("rclone")
+	if err != nil {
+		return "", fmt.Errorf("rclone not found: install a trusted rclone on PATH or set PHOTO_COPY_RCLONE_PATH to a verified executable: %w", err)
+	}
+	return path, nil
 }
 
 func writeRcloneConfig(accessKeyID, secretAccessKey, region string) (string, error) {
