@@ -11,8 +11,8 @@ See [CLAUDE.md](CLAUDE.md#architecture) for architecture details.
 Use **Dev Containers: Reopen in Container** in VS Code. The image includes the
 compiler, linter, Python script-test runner, and system rclone. Toolchain images
 are pinned by digest in `.devcontainer/Dockerfile`; review and update those pins
-when updating the development environment. Only the host `~/.agents` folder is
-mounted from your home directory, read/write at `/home/developer/.agents`. No
+when updating the development environment. The host `~/.agents` and `~/.codex` folders are
+mounted read/write at the same relative paths under `/home/developer`. No
 Docker socket is mounted. VS Code forwards the host SSH agent for Git; private
 SSH key files are not mounted or copied. The Linux container does not support
 Photos.app uploads.
@@ -25,14 +25,32 @@ extensions and server state across rebuilds without host cache directories.
 The Dockerfile initializes both mount targets with ownership for `developer`.
 Keep these volumes when removing or rebuilding the container; deleting a volume
 removes its cached installations. VS Code and extension updates can still require
-new downloads. Codex authentication stored under `~/.codex` is separate and is
-not persisted by these volumes.
+new downloads.
 
-Ensure the host `~/.agents` directory exists, then use **Dev Containers: Rebuild
-Container** to apply the mounts and extension list. The first connection with
-these new volumes populates their caches; existing files in the old container's
+### Shared Codex state
+
+The host `~/.codex` folder is bind-mounted read/write at `/home/developer/.codex`,
+and `CODEX_HOME` points there. This shares your host's configuration, history,
+and cached file-based login with the container. Container writes, including
+credential refreshes and configuration changes, also update the host folder.
+The image does not seed or overwrite host Codex configuration or credentials.
+
+If the host uses file-based credential storage (`~/.codex/auth.json`), the
+container can reuse that login. A login stored only in macOS Keychain is not
+shared by a filesystem mount. The `cli_auth_credentials_store` setting controls
+file/keyring storage; do not change your host's setting without considering
+where its existing login is stored. See
+[Codex login caching and credential storage](https://learn.chatgpt.com/docs/auth#login-caching).
+Logging out in either client clears the shared file-based login. Revoked sessions
+or account policies may still require signing in again. Keep this directory's
+contents out of the repository. The verification script uses synthetic fixtures
+and never mounts or reads the real host Codex folder.
+
+Ensure host `~/.agents` and `~/.codex` directories exist, then use **Dev Containers:
+Rebuild Container** to apply the mounts and extension list. New VS Code volumes
+populate their caches on first connection; existing files in an old container's
 unmounted server directory are not migrated automatically. This configuration
-assumes a local Docker host where `${localEnv:HOME}/.agents` is accessible.
+assumes a local Docker host where the host home directory is accessible.
 
 These settings follow the current [named-volume guidance](https://code.visualstudio.com/remote/advancedcontainers/improve-performance)
 and [VS Code extension configuration](https://containers.dev/supporting#visual-studio-code).

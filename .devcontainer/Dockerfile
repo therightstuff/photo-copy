@@ -7,8 +7,11 @@ RUN apt-get update \
     && useradd --create-home --shell /bin/bash developer \
     && mkdir -p /home/developer/.cache/go-build /home/developer/go \
         /home/developer/.vscode-server /home/developer/.vscode-server-insiders \
+        /home/developer/.codex \
+    && chmod 700 /home/developer/.codex \
     && chown -R developer:developer /home/developer
 COPY --from=lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+ENV CODEX_HOME=/home/developer/.codex
 ENV GOPATH=/home/developer/go
 ENV GOCACHE=/home/developer/.cache/go-build
 ENV PATH=/usr/local/go/bin:/home/developer/go/bin:/usr/local/bin:/usr/bin:/bin
