@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Set up your photo library</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/setup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Set up your photo library</h1>
+        <p>
+          Choose where this host keeps your local library. Then configure
+          Takeout sources and S3/DynamoDB in the web interface.
+        </p>
+      </header>
+      <section class="panel">
+        <h2>Choose a workspace</h2>
+        <p id="workspace-explanation"></p>
+        <form id="workspace-form">
+          <label for="workspace">Workspace folder on this host</label
+          ><input
+            id="workspace"
+            required
+            placeholder="/path/to/PhotoCopyLibrary"
+          />
+          <div id="saved-destination" hidden>
+            <label class="check"
+              ><input id="reuse-destination" type="checkbox" /> Use remembered
+              S3/DynamoDB destination</label
+            >
+            <p id="destination-summary"></p>
+            <p>
+              Existing workspaces must match their bound destination. For a new
+              workspace, uncheck this to configure another destination in
+              Storage setup after opening.
+            </p>
+          </div>
+          <button id="open-workspace">Create / open workspace</button>
+        </form>
+        <p>
+          Opening a workspace does not import media or create AWS resources. To
+          use terminal prompts instead, stop the app and run
+          <code>photo-copy serve --configure</code>.
+        </p>
+        <p id="setup-error" role="alert" class="error"></p>
+      </section>
+    </main>
+  </body>
+</html>

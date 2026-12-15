@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/briandeitte/photo-copy/internal/catalog"
 	"github.com/briandeitte/photo-copy/internal/config"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -85,33 +86,9 @@ func (s *setupTerminal) ask(label, explanation, current string) (string, error) 
 }
 
 func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, reconfigure bool) (cfg config.LibraryConfig, err error) {
-	cfg = config.DefaultLibraryConfig()
-	saved, loadErr := config.LoadLibraryConfig(config.DefaultDir())
-	if loadErr == nil {
-		cfg = *saved
-	} else if !errors.Is(loadErr, config.ErrNotConfigured) {
-		var syntaxErr *json.SyntaxError
-		var typeErr *json.UnmarshalTypeError
-		if !reconfigure || (!errors.As(loadErr, &syntaxErr) && !errors.As(loadErr, &typeErr)) {
-			return cfg, fmt.Errorf("loading library configuration (use --configure to replace malformed settings): %w", loadErr)
-		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Saved settings are malformed. Setup will replace them only after valid choices are complete.")
-	}
-	for name, pair := range map[string][2]*string{
-		"workspace": {&cfg.Workspace, &provided.Workspace}, "library": {&cfg.Library, &provided.Library}, "prefix": {&cfg.Prefix, &provided.Prefix}, "region": {&cfg.Region, &provided.Region}, "bucket": {&cfg.Bucket, &provided.Bucket}, "table": {&cfg.Table, &provided.Table},
-	} {
-		if cmd.Flags().Changed(name) {
-			*pair[0] = *pair[1]
-		}
-	}
-	if cmd.Flags().Changed("port") {
-		cfg.Port = provided.Port
-	}
-	if (cfg.Port < 0 || cfg.Port > 65535) && (!reconfigure || cmd.Flags().Changed("port")) {
-		return cfg, fmt.Errorf("port must be between 0 and 65535; use --configure or pass --port to correct it")
-	}
-	if cmd.Flags().Changed("workspace") && cfg.Workspace == "" {
-		return cfg, fmt.Errorf("workspace cannot be empty; use --configure to choose a directory")
+	cfg, err = loadLibraryChoices(cmd, provided, reconfigure)
+	if err != nil {
+		return cfg, err
 	}
 
 	var session *setupTerminal
@@ -161,12 +138,12 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 		cfg.Workspace = filepath.Join(home, "PhotoCopyLibrary")
 		reconfigureWorkspace := reconfigure
 		reconfigure = true
-		e = ask("workspace", "Workspace directory", "This is a working directory for extracted photos/videos and the local catalog of tags and migration progress. Choose a new directory or a previous workspace, separate from your Takeout ZIPs, with room for the extracted library.", &cfg.Workspace, true)
+		e = ask("workspace", "Workspace directory", catalog.WorkspaceExplanation, &cfg.Workspace, true)
 		reconfigure = reconfigureWorkspace
 		if e != nil {
 			return cfg, e
 		}
-	} else if e := ask("workspace", "Workspace directory", "The workspace contains extracted media, saved labels and migration checkpoints. Changing this opens another local library; it does not move your existing files.", &cfg.Workspace, true); e != nil {
+	} else if e := ask("workspace", "Workspace directory", catalog.WorkspaceExplanation, &cfg.Workspace, true); e != nil {
 		return cfg, e
 	}
 	if !cfg.NewBucket && (reconfigure || (firstRun && cfg.Bucket == "" && cfg.Table == "" && cfg.Region == "")) {
@@ -257,31 +234,52 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 	if cfg.Workspace == "" {
 		return cfg, fmt.Errorf("workspace is required; run 'photo-copy serve --configure' or pass --workspace PATH")
 	}
-	if strings.HasPrefix(cfg.Workspace, "~/") {
-		home, e := os.UserHomeDir()
-		if e != nil {
-			return cfg, e
-		}
-		cfg.Workspace = filepath.Join(home, cfg.Workspace[2:])
-	}
-	cfg.Workspace, err = filepath.Abs(cfg.Workspace)
+	cfg.Workspace, err = catalog.ValidateWorkspacePath(cfg.Workspace)
 	if err != nil {
 		return cfg, err
 	}
 	if cfg.Port < 0 || cfg.Port > 65535 {
 		return cfg, fmt.Errorf("port must be between 0 and 65535")
 	}
-	if strings.ContainsRune(cfg.Workspace, 0) {
-		return cfg, fmt.Errorf("workspace contains an invalid character")
-	}
-	if info, e := os.Stat(cfg.Workspace); e == nil && !info.IsDir() {
-		return cfg, fmt.Errorf("workspace must be a directory for extracted media and the catalog")
-	}
+
 	if cfg.Library == "" || len(cfg.Library) > 100 || strings.ContainsAny(cfg.Library, "\r\n/") {
 		return cfg, fmt.Errorf("library must be 1–100 bytes without slashes or newlines")
 	}
 	if (cfg.Bucket != "" || cfg.Table != "" || cfg.Region != "") && (cfg.Bucket == "" || cfg.Table == "" || cfg.Region == "") {
 		return cfg, fmt.Errorf("cloud mode requires --bucket, --table and --region together; run 'photo-copy serve --configure' to complete setup")
 	}
+	return cfg, nil
+}
+
+func loadLibraryChoices(cmd *cobra.Command, provided config.LibraryConfig, reconfigure bool) (cfg config.LibraryConfig, err error) {
+	cfg = config.DefaultLibraryConfig()
+	saved, loadErr := config.LoadLibraryConfig(config.DefaultDir())
+	if loadErr == nil {
+		cfg = *saved
+	} else if !errors.Is(loadErr, config.ErrNotConfigured) {
+		var syntaxErr *json.SyntaxError
+		var typeErr *json.UnmarshalTypeError
+		if !reconfigure || (!errors.As(loadErr, &syntaxErr) && !errors.As(loadErr, &typeErr)) {
+			return cfg, fmt.Errorf("loading library configuration (use --configure to replace malformed settings): %w", loadErr)
+		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Saved settings are malformed. Setup will replace them only after valid choices are complete.")
+	}
+	for name, pair := range map[string][2]*string{
+		"workspace": {&cfg.Workspace, &provided.Workspace}, "library": {&cfg.Library, &provided.Library}, "prefix": {&cfg.Prefix, &provided.Prefix}, "region": {&cfg.Region, &provided.Region}, "bucket": {&cfg.Bucket, &provided.Bucket}, "table": {&cfg.Table, &provided.Table},
+	} {
+		if cmd.Flags().Changed(name) {
+			*pair[0] = *pair[1]
+		}
+	}
+	if cmd.Flags().Changed("port") {
+		cfg.Port = provided.Port
+	}
+	if (cfg.Port < 0 || cfg.Port > 65535) && (!reconfigure || cmd.Flags().Changed("port")) {
+		return cfg, fmt.Errorf("port must be between 0 and 65535; use --configure or pass --port to correct it")
+	}
+	if cmd.Flags().Changed("workspace") && cfg.Workspace == "" {
+		return cfg, fmt.Errorf("workspace cannot be empty; use --configure to choose a directory")
+	}
+
 	return cfg, nil
 }

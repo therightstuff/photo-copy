@@ -19,6 +19,7 @@ type LibraryConfig struct {
 	Table     string `json:"table"`
 	Port      int    `json:"port"`
 	Profile   string `json:"profile,omitempty"`
+	SetupMode string `json:"setupMode,omitempty"`
 	NewBucket bool   `json:"-"`
 }
 

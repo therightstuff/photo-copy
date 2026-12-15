@@ -179,8 +179,9 @@ photo-copy is licensed under the MIT license
 Build and test inside the devcontainer. Run `scripts/build-host.sh` to choose
 and remember the host target, or `scripts/build-host.sh --configure` to change it.
 Explicit OS/arch arguments also work for unattended builds. Run the produced
-executable from a host terminal; first startup explains and remembers its
-configuration, and `serve --configure` reviews it later. See
+executable from a host terminal; startup offers web setup or terminal prompts.
+`serve --web` opens workspace setup directly; `serve --configure` uses prompts.
+Both explain and remember the workspace configuration. See
 [LOCAL_LIBRARY.md](LOCAL_LIBRARY.md). The production app has no Node dependency.
 
 `go test ./internal/catalog` covers the HTTP API, persistent checkpoints, remembered

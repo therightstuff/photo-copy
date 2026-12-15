@@ -38,28 +38,51 @@ are needed.
 ./dist/photo-copy-darwin-arm64
 ```
 
-On first use, startup explains and asks for a **workspace**: a new directory or
-an existing app workspace containing extracted media, labels, and migration
-checkpoints. It is separate from the directory of original Takeout ZIPs and needs
-space for the extracted library. Accept the suggested path or enter another one.
-Then enter an existing private S3 bucket, type `new` to create one using the host's `default` AWS profile, or leave it blank for local organization.
-If using AWS, startup asks for the missing region and DynamoDB table name, explaining
-what each value means. Creating a bucket requires a separate account/name/settings review and confirmation.
-Normal startup and existing-bucket selection never create resources or upload media.
+A bare interactive launch immediately offers **Web setup** or **Terminal prompts**.
+Web is the first-run default; later launches offer your last completed choice as
+the default. Enter accepts it. Both routes explain exactly what the workspace is.
 
-Startup choices are saved on the host in `~/.config/photo-copy/library.json`
-(or `PHOTO_COPY_CONFIG_DIR/library.json`). Later bare launches reuse them without
-asking again. To review and change them, run:
+A **workspace** is this host's working folder for extracted media, tags, and
+migration progress. Choose an **empty folder**, a path that does not exist yet,
+or a previous photo-copy workspace. Put nothing in a new workspace yourself:
+the app creates `catalog.db` (catalog, labels, sources, checkpoints) and `media/`
+(extracted media, separated by source). Original Takeout ZIPs belong in a separate
+source folder **outside** the workspace. Allow space for the extracted library.
+An existing workspace must contain `catalog.db` and `media/`; changing workspace
+opens another library without moving or deleting your files.
+
+- **Web setup:** the private launch URL opens a workspace form before any workspace
+  is created or opened. Choose **Create / open workspace** to enter the library,
+  then configure Takeout sources and S3/DynamoDB using the UI. If a cloud destination
+  is remembered, the form shows it and offers to reuse it. For a new workspace,
+  uncheck that choice to configure another destination afterward. An existing
+  workspace must still match its bound destination.
+- **Terminal prompts:** choose the workspace, then enter an existing private S3
+  bucket, type `new` to create one with the host's `default` AWS profile, or leave
+  it blank for local organization. Missing region/table settings are explained
+  and requested. Bucket creation has its own review and confirmation.
+
+Choose either route directly:
 
 ```bash
+./dist/photo-copy-darwin-arm64 serve --web
 ./dist/photo-copy-darwin-arm64 serve --configure
 ```
 
-Enter keeps a displayed default. In the bucket prompt, `-` selects local-only
-mode. Explicit flags override remembered choices and are saved after valid setup, before startup work that might fail. A fully specified invocation also works without a terminal; if required
-settings are missing in unattended mode, it exits with instructions rather than
-waiting for input. Canceling setup keeps the previous configuration unchanged.
-The saved file contains startup preferences, not AWS credentials.
+`--web` needs no interactive terminal and never prompts for a workspace in the
+terminal. It cannot be combined with `--configure`, `--create-bucket`, or `--yes`;
+use the web Storage setup to create a bucket. Supplying workspace/cloud configuration
+flags without `--web` selects the CLI route directly. A fully specified CLI invocation
+works unattended; incomplete settings without a terminal produce actionable guidance.
+`--port 0` alone still permits the opening choice and chooses a free local port.
+
+Choices are saved on the host in `~/.config/photo-copy/library.json` (or
+`PHOTO_COPY_CONFIG_DIR/library.json`) after the selected workspace opens successfully.
+Flags override remembered settings. Closing web setup before opening a workspace,
+or canceling prompts, leaves the saved configuration unchanged. In prompts, Enter
+keeps a displayed default and `-` at the bucket prompt selects local-only mode.
+The saved file contains preferences, not AWS credentials. Nothing is imported,
+uploaded, or created in AWS until its corresponding action is confirmed.
 
 Open the private launch URL printed in the terminal. Its fragment establishes a
 localhost session; do not share it. The server binds only to `127.0.0.1` and checks
@@ -153,7 +176,7 @@ command are **not** automatically adopted into this catalog.
 
 Both entry points support this:
 
-- **Guided startup:** run the app bare, or `serve --configure`, and type `new` at
+- **Guided startup:** choose Terminal prompts on a bare launch, or run `serve --configure`, and type `new` at
   the bucket prompt. Enter a name prefix, region and existing catalog table. Review
   the generated bucket name and AWS account, then type `create` to confirm.
 - **Web interface:** open **Storage setup**, choose **Create a new bucket**, enter

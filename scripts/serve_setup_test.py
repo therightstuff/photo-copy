@@ -8,6 +8,11 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
+import urllib.request
+import urllib.error
+import urllib.parse
+import http.cookiejar
 import select
 import signal
 import subprocess
@@ -99,9 +104,13 @@ class SetupTests(unittest.TestCase):
         self.assertIsNotNone(BINARY, "Pass the built executable to this test")
         workspace = str(self.root / "workspace")
         process = self.terminal([BINARY, "serve", "--port", "0"])
+        process.until("Setup interface (web / terminal)")
+        self.assertIn(b"catalog.db", process.output)
+        self.assertIn(b"put nothing in it yourself", process.output)
+        process.send("terminal\r")
         process.until("Workspace directory")
         self.assertIn(b"extracted photos/videos", process.output)
-        self.assertIn(b"separate from your Takeout ZIPs", process.output)
+        self.assertIn(b"Takeout ZIPs in a separate source folder", process.output)
         # Left/Right, Home/End, Backspace and Delete must edit, not enter escapes.
         process.send(workspace + "!\x1b[D\x1b[3~\x1b[H\x1b[3~/\x1b[FZ\x7f\x1b[D\x1b[C\r")
         process.until("S3 bucket (blank for local-only)")
@@ -112,8 +121,10 @@ class SetupTests(unittest.TestCase):
         process.process.send_signal(signal.SIGTERM)
         self.assertEqual(process.process.wait(timeout=15), 0)
 
-        # The application's bare invocation reuses saved settings, without prompts.
+        # Bare startup offers the choice again, remembering the last selected interface.
         again = self.terminal([BINARY])
+        again.until("Setup interface (web / terminal) [terminal]")
+        again.send("\r")
         again.until("Open this private launch URL")
         self.assertNotIn(b"Workspace directory", again.output)
         self.assertNotIn(b"S3 bucket (blank", again.output)
@@ -229,14 +240,14 @@ class SetupTests(unittest.TestCase):
 
     def test_cancel_does_not_save_or_create_default_workspace(self):
         process = self.terminal([BINARY, "serve"])
-        process.until("Workspace directory")
+        process.until("Setup interface (web / terminal)")
         process.send("\x03")
         self.assertNotEqual(process.process.wait(timeout=15), 0)
         self.assertFalse((self.config / "library.json").exists())
 
     def test_sigterm_cancels_prompt_and_restores_terminal(self):
         process = self.terminal([BINARY, "serve"])
-        process.until("Workspace directory")
+        process.until("Setup interface (web / terminal)")
         process.process.send_signal(signal.SIGTERM)
         self.assertNotEqual(process.process.wait(timeout=5), 0)
         self.assertFalse((self.config / "library.json").exists())
@@ -249,6 +260,84 @@ class SetupTests(unittest.TestCase):
         self.assertIn("--configure", result.stderr)
         self.assertIn("--workspace", result.stderr)
         self.assertFalse((self.config / "library.json").exists())
+
+    def test_opening_web_choice_defers_workspace_and_supports_live_setup(self):
+        process = self.terminal([BINARY, "serve", "--port", "0"])
+        process.until("Setup interface (web / terminal)")
+        self.assertIn(b"empty folder", process.output)
+        self.assertIn(b"catalog.db", process.output)
+        process.send("\r")  # Web setup is the first-run default.
+        process.until("Choices are remembered.")
+        self.assertNotIn(b"Workspace directory:", process.output)
+        self.assertFalse((self.config / "library.json").exists())
+        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html#[^\s]+", process.output).group().decode()
+        parsed = urllib.parse.urlsplit(launch)
+        origin = f"http://{parsed.netloc}"
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        def call(path, body=None, token=None):
+            headers = {"Origin": origin, "Content-Type": "application/json"}
+            if token:
+                headers["X-Session-Token"] = token
+            data = None if body is None else json.dumps(body).encode()
+            with opener.open(urllib.request.Request(origin + path, data=data, headers=headers), timeout=10) as response:
+                return json.load(response)
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            call("/api/setup")
+        self.assertEqual(denied.exception.code, 401)
+        call("/api/session", {}, parsed.fragment)
+        setup = call("/api/setup")
+        self.assertIn("put nothing in it yourself", setup["explanation"])
+        self.assertIn("media/", setup["explanation"])
+        wrong = self.root / "takeout-zips"
+        wrong.mkdir()
+        (wrong / "export.zip").write_bytes(b"synthetic")
+        with self.assertRaises(urllib.error.HTTPError) as invalid:
+            call("/api/setup", {"workspace": str(wrong)})
+        self.assertEqual(invalid.exception.code, 409)
+        self.assertFalse((wrong / "catalog.db").exists())
+        workspace = self.root / "web-workspace"
+        call("/api/setup", {"workspace": str(workspace)})
+        self.assertTrue((workspace / "catalog.db").is_file())
+        self.assertTrue((workspace / "media").is_dir())
+        self.assertEqual(self.settings()["workspace"], str(workspace))
+        self.assertEqual(self.settings()["setupMode"], "web")
+        self.assertEqual(call("/api/items")["total"], 0)
+        self.assertEqual(call("/api/sources")["sources"], [])
+        self.assertIn("requirements", call("/api/storage"))
+        process.process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.process.wait(timeout=15), 0)
+        again = self.terminal([BINARY, "serve", "--web", "--port", "0"])
+        again.until("Choices are remembered.")
+        self.assertNotIn(b"Setup interface", again.output)
+        self.assertIn(b"/setup.html#", again.output)
+        self.assertEqual(self.settings()["workspace"], str(workspace))
+
+    def test_web_new_workspace_can_clear_remembered_destination(self):
+        self.config.mkdir()
+        original = {"workspace": str(self.root / "previous"), "library": "personal",
+                    "prefix": "photo-copy", "port": 0, "region": "us-east-1",
+                    "bucket": "synthetic-old-bucket", "table": "synthetic-table", "profile": "default"}
+        (self.config / "library.json").write_text(json.dumps(original))
+        process = self.terminal([BINARY, "serve", "--web"])
+        process.until("Choices are remembered.")
+        self.assertEqual(self.settings(), original)
+        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html#[^\s]+", process.output).group().decode()
+        parsed = urllib.parse.urlsplit(launch)
+        origin = f"http://{parsed.netloc}"
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        def call(path, body=None, token=None):
+            headers = {"Origin": origin, "Content-Type": "application/json"}
+            if token:
+                headers["X-Session-Token"] = token
+            data = None if body is None else json.dumps(body).encode()
+            with opener.open(urllib.request.Request(origin + path, data=data, headers=headers), timeout=10) as response:
+                return json.load(response)
+        call("/api/session", {}, parsed.fragment)
+        self.assertIn("synthetic-old-bucket", call("/api/setup")["destination"])
+        call("/api/setup", {"workspace": str(self.root / "new-local"), "useSavedDestination": False})
+        self.assertEqual(self.settings()["bucket"], "")
+        self.assertEqual(self.settings()["table"], "")
+        self.assertFalse(call("/api/status")["cloud"])
 
     def test_build_prompts_remembers_reconfigures_and_honors_explicit_arguments(self):
         commands = self.root / "commands"

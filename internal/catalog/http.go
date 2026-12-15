@@ -19,14 +19,7 @@ func (a *App) Handler(host, token string) http.Handler {
 	mux := http.NewServeMux()
 	a.storageRoutes(mux)
 	a.sourceRoutes(mux)
-	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(token)) != 1 {
-			http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie(host), Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		writeJSON(w, map[string]bool{"ok": true})
-	})
+	mux.HandleFunc("GET /setup.html", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusTemporaryRedirect) })
 	mux.HandleFunc("GET /api/items", a.list)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
 		takeoutDir, err := a.store.TakeoutDirectory()
@@ -96,6 +89,11 @@ func (a *App) Handler(host, token string) http.Handler {
 		accepted(w, a.Resolve(body.ID, body.KeepLocal))
 	})
 	mux.HandleFunc("GET /api/media/{id}", a.preview)
+	staticRoutes(mux)
+	return privateHandler(mux, host, token)
+}
+
+func staticRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/index.html"
 		switch r.URL.Path {
@@ -103,6 +101,11 @@ func (a *App) Handler(host, token string) http.Handler {
 		case "/app.js":
 			name = "web/app.js"
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case "/setup.js":
+			name = "web/setup.js"
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case "/setup.html":
+			name = "web/setup.html"
 		case "/style.css":
 			name = "web/style.css"
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -115,10 +118,21 @@ func (a *App) Handler(host, token string) http.Handler {
 			http.Error(w, "UI unavailable", http.StatusInternalServerError)
 			return
 		}
-		if name == "web/index.html" {
+		if strings.HasSuffix(name, ".html") {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		}
 		_, _ = w.Write(data)
+	})
+}
+
+func privateHandler(mux *http.ServeMux, host, token string) http.Handler {
+	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(token)) != 1 {
+			http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: sessionCookie(host), Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		writeJSON(w, map[string]bool{"ok": true})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

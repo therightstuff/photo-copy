@@ -41,6 +41,7 @@ func TestHTTPAuthenticationHostOriginAndPrivatePreview(t *testing.T) {
 		{"GET", "/api/items", host, "", "secret", "", 200},
 		{"GET", "/api/media/" + i.ID, host, "", "secret", "", 200},
 		{"GET", "/", host, "", "", "", 200},
+		{"GET", "/setup.html", host, "", "", "", 307},
 	} {
 		t.Run(tc.method+tc.path+tc.host+tc.origin, func(t *testing.T) {
 			w := request(h, tc.method, tc.path, tc.host, tc.origin, tc.token, tc.body)

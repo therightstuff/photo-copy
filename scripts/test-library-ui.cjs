@@ -2,7 +2,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
-const { mkdtempSync, rmSync, readFileSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync, existsSync } = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
@@ -76,18 +76,14 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
  z.writestr('Takeout/Google Photos/Album/photo.png.json',json.dumps({'title':'Synthetic photo','photoTakenTime':{'timestamp':'1680000000'}}))`,
       root,
     ]);
-    child = spawn(
-      binary,
-      ["serve", "--port", "0", "--workspace", path.join(root, "library")],
-      {
-        stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          ...process.env,
-          PHOTO_COPY_CONFIG_DIR: path.join(root, "config"),
-          ...mock.env,
-        },
+    child = spawn(binary, ["serve", "--web", "--port", "0"], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        PHOTO_COPY_CONFIG_DIR: path.join(root, "config"),
+        ...mock.env,
       },
-    );
+    });
     let stderr = "";
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
@@ -104,7 +100,9 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       );
       child.stdout.on("data", (chunk) => {
         stdout += chunk;
-        const match = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/#[A-Za-z0-9]+/);
+        const match = stdout.match(
+          /http:\/\/127\.0\.0\.1:\d+\/setup\.html#[A-Za-z0-9]+/,
+        );
         if (match) {
           clearTimeout(timeout);
           resolve(match[0]);
@@ -114,8 +112,16 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     const jar = new CookieJar();
     const errors = [];
     const virtualConsole = new VirtualConsole();
-    virtualConsole.on("jsdomError", (error) => errors.push(error.message));
-    dom = await JSDOM.fromURL(launch, {
+    let setupNavigation = 0;
+    virtualConsole.on("jsdomError", (error) => {
+      if (
+        error.message.includes("Not implemented: navigation") &&
+        setupNavigation === 0
+      )
+        setupNavigation++;
+      else errors.push(error.message);
+    });
+    const domOptions = {
       cookieJar: jar,
       resources: "usable",
       runScripts: "dangerously",
@@ -142,7 +148,49 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
           return response;
         };
       },
-    });
+    };
+    dom = await JSDOM.fromURL(launch, domOptions);
+    await until(
+      () =>
+        dom.window.document
+          .getElementById("workspace-explanation")
+          .textContent.includes("catalog.db"),
+      "workspace setup explanation",
+    );
+    assert(
+      !existsSync(path.join(root, "config/library.json")),
+      "web startup must defer workspace creation",
+    );
+    const setupWindow = dom.window;
+    const workspaceField = setupWindow.document.getElementById("workspace");
+    const submitSetup = () =>
+      setupWindow.document
+        .getElementById("workspace-form")
+        .dispatchEvent(
+          new setupWindow.Event("submit", { bubbles: true, cancelable: true }),
+        );
+    workspaceField.value = path.join(root, "takeout");
+    submitSetup();
+    await until(
+      () =>
+        setupWindow.document
+          .getElementById("setup-error")
+          .textContent.includes("empty/new folder"),
+      "reject Takeout ZIP folder as workspace",
+    );
+    workspaceField.value = path.join(root, "library");
+    submitSetup();
+    await until(
+      () => setupNavigation === 1,
+      "open workspace and navigate to library",
+    );
+    assert.equal(
+      JSON.parse(readFileSync(path.join(root, "config/library.json")))
+        .setupMode,
+      "web",
+    );
+    dom.window.close();
+    dom = await JSDOM.fromURL(new URL("/", launch).href, domOptions);
     const window = dom.window;
     const $ = (id) => window.document.getElementById(id);
     const submit = (id) =>
@@ -340,7 +388,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
-      "UI DOM integration passed: library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",
+      "UI DOM integration passed: web workspace setup, library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",
     );
   } finally {
     if (dom) dom.window.close();
