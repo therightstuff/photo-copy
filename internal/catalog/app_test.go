@@ -322,6 +322,10 @@ func TestImportTakeoutPublicWorkflowAndResume(t *testing.T) {
 			t.Fatal(a.jobState().Error)
 		}
 	}
+	source, err := a.store.TakeoutDirectory()
+	if err != nil || source != dir {
+		t.Fatalf("source not remembered: %q %v", source, err)
+	}
 	i := onlyItem(t, a)
 	if len(i.Paths) != 1 || i.Migrated {
 		t.Fatalf("import result: %+v", i)

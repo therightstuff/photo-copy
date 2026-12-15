@@ -7,12 +7,17 @@ const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
 const { JSDOM, CookieJar, VirtualConsole } = require("jsdom");
-const binary = process.argv[2];
-if (!binary)
-  throw new Error(
-    "Usage: node scripts/test-library-ui.cjs /absolute/path/to/photo-copy",
-  );
-const root = mkdtempSync(path.join(os.tmpdir(), "photo-copy-ui-"));
+const usage =
+  "Usage: node scripts/test-library-ui.cjs [--] BINARY\n\nExercise the local UI with synthetic data using an executable built in the devcontainer.\nOptions: -h, --help  Show this help and exit.";
+const args = process.argv.slice(2);
+const endOptions = args[0] === "--";
+if (endOptions) args.shift();
+const help =
+  !endOptions &&
+  args.length === 1 &&
+  (args[0] === "--help" || args[0] === "-h");
+const binary = args[0];
+let root;
 let child;
 let dom;
 async function until(predicate, description) {
@@ -23,6 +28,16 @@ async function until(predicate, description) {
   }
 }
 (async () => {
+  if (help) {
+    console.log(usage);
+    return;
+  }
+  if (args.length !== 1 || (!endOptions && binary.startsWith("-"))) {
+    console.error(usage);
+    process.exitCode = 2;
+    return;
+  }
+  root = mkdtempSync(path.join(os.tmpdir(), "photo-copy-ui-"));
   try {
     execFileSync("python3", [
       "-c",
@@ -36,7 +51,13 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     child = spawn(
       binary,
       ["serve", "--port", "0", "--workspace", path.join(root, "library")],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          PHOTO_COPY_CONFIG_DIR: path.join(root, "config"),
+        },
+      },
     );
     let stderr = "";
     child.stderr.on("data", (chunk) => {
@@ -129,6 +150,23 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "imported card",
     );
     assert.equal($("total").textContent, "1");
+    const sourceStatus = await (await window.fetch("/api/status")).json();
+    assert.equal(sourceStatus.takeoutDirectory, path.join(root, "takeout"));
+    $("takeout").value = "unsaved directory edit";
+    let statusRefreshed = false;
+    const statusObserver = new window.MutationObserver(() => {
+      statusRefreshed = true;
+    });
+    statusObserver.observe($("destination"), { childList: true });
+    $("reload").click();
+    await until(() => statusRefreshed, "explicit status refresh");
+    statusObserver.disconnect();
+    assert.equal(
+      $("takeout").value,
+      "unsaved directory edit",
+      "status must preserve an in-progress directory edit",
+    );
+
     $("cards").querySelector(".media-name").click();
     assert.equal($("editor").open, true);
     $("category").value = "Travel";

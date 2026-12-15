@@ -129,6 +129,22 @@ func (a *App) jobState() Job { a.jobMu.Lock(); defer a.jobMu.Unlock(); return a.
 // ImportTakeout extracts media, then registers each content hash. It never uploads.
 func (a *App) ImportTakeout(dir string) error {
 	return a.start("Import Takeout", func(ctx context.Context) error {
+		absolute, err := filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(absolute)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("takeout source must be a directory containing ZIP parts")
+		}
+		if err = a.store.rememberTakeoutDirectory(absolute); err != nil {
+			return err
+		}
+		dir = absolute
+
 		result, importErr := google.ImportTakeout(ctx, dir, a.root.Name(), logging.New(false, nil), false)
 		if ctx.Err() != nil {
 			return ctx.Err()

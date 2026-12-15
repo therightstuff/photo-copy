@@ -6,6 +6,7 @@ let editing = [];
 let lastFinishedJob = "";
 let timer;
 let busy = false;
+let sourceInitialized = false;
 async function api(path, body) {
   const options =
     body === undefined
@@ -163,6 +164,10 @@ function edit(ids) {
 }
 async function status() {
   const s = await api("status");
+  if (!sourceInitialized) {
+    if (!$("takeout").value) $("takeout").value = s.takeoutDirectory || "";
+    sourceInitialized = true;
+  }
   busy = s.job.running;
   $("destination").textContent = s.cloud
     ? `${s.library} · ${s.bucket} / ${s.table}`

@@ -17,6 +17,7 @@ case "${1:-all}" in
         go test ./...
         go test ./internal/cli/ -tags integration -count=1
         go build -o /tmp/photo-copy ./cmd/photo-copy
+        python3 scripts/serve_setup_test.py /tmp/photo-copy
         /tmp/photo-copy --help
         ;;
     focused)

@@ -30,6 +30,7 @@
         "git.terminalAuthentication": false
       },
       "extensions": [
+        "mhutchie.git-graph",
         "openai.chatgpt"
       ]
     }

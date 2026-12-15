@@ -63,6 +63,8 @@ Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
 manual tags/categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
+Bare builds and app launches guide setup and remember your choices; use
+`--configure` on the build script or `serve` command to review them later.
 See [the local library guide](LOCAL_LIBRARY.md) for builds, setup, cloud schema,
 verification costs, and recovery.
 

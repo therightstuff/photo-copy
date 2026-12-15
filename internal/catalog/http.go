@@ -27,7 +27,12 @@ func (a *App) Handler(host, token string) http.Handler {
 	})
 	mux.HandleFunc("GET /api/items", a.list)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, map[string]any{"job": a.jobState(), "cloud": a.cloud != nil, "library": a.opts.Library, "bucket": a.opts.Bucket, "table": a.opts.Table})
+		takeoutDir, err := a.store.TakeoutDirectory()
+		if err != nil {
+			http.Error(w, "Cannot read workspace settings", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": a.cloud != nil, "library": a.opts.Library, "bucket": a.opts.Bucket, "table": a.opts.Table})
 	})
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

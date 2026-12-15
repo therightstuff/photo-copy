@@ -85,13 +85,14 @@ func TestS3DownloadCmd_RequiresDestination(t *testing.T) {
 }
 
 func TestS3UploadCmd_RegionlessURLOverridesConfig(t *testing.T) {
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(t.TempDir(), "missing-rclone"))
 	configDir := t.TempDir()
 	t.Setenv("PHOTO_COPY_CONFIG_DIR", configDir)
 
 	cfg := &config.S3Config{
-		AccessKeyID:    "test-key",
+		AccessKeyID:     "test-key",
 		SecretAccessKey: "test-secret",
-		Region:         "us-west-2",
+		Region:          "us-west-2",
 	}
 	if err := config.SaveS3Config(configDir, cfg); err != nil {
 		t.Fatalf("saving test s3 config: %v", err)
@@ -99,7 +100,7 @@ func TestS3UploadCmd_RegionlessURLOverridesConfig(t *testing.T) {
 
 	cmd := NewRootCmd()
 	// Regionless URL (bucket.s3.amazonaws.com) implies us-east-1.
-	// The command will fail at rclone (not installed in test), but it must
+	// The test-owned missing rclone override fails, but the command must
 	// get past config loading and destination parsing to reach that point.
 	cmd.SetArgs([]string{"s3", "upload", "/tmp/photos", "https://my-bucket.s3.amazonaws.com/prefix/"})
 	cmd.SilenceErrors = true
@@ -109,7 +110,7 @@ func TestS3UploadCmd_RegionlessURLOverridesConfig(t *testing.T) {
 	err := cmd.Execute()
 
 	if err == nil {
-		t.Fatal("expected error (rclone not found in test)")
+		t.Fatal("expected error from test-owned missing rclone override")
 	}
 	// The error should be about rclone, not about config or destination parsing.
 	// This proves the regionless URL was accepted and the command progressed past
@@ -120,13 +121,14 @@ func TestS3UploadCmd_RegionlessURLOverridesConfig(t *testing.T) {
 }
 
 func TestS3UploadCmd_S3SchemeDestination(t *testing.T) {
+	t.Setenv("PHOTO_COPY_RCLONE_PATH", filepath.Join(t.TempDir(), "missing-rclone"))
 	configDir := t.TempDir()
 	t.Setenv("PHOTO_COPY_CONFIG_DIR", configDir)
 
 	cfg := &config.S3Config{
-		AccessKeyID:    "test-key",
+		AccessKeyID:     "test-key",
 		SecretAccessKey: "test-secret",
-		Region:         "us-west-2",
+		Region:          "us-west-2",
 	}
 	if err := config.SaveS3Config(configDir, cfg); err != nil {
 		t.Fatalf("saving test s3 config: %v", err)
@@ -142,7 +144,7 @@ func TestS3UploadCmd_S3SchemeDestination(t *testing.T) {
 	err := cmd.Execute()
 
 	if err == nil {
-		t.Fatal("expected error (rclone not found in test)")
+		t.Fatal("expected error from test-owned missing rclone override")
 	}
 	// Should fail at rclone, not at destination parsing. This proves s3://
 	// was correctly parsed as bucket="my-bucket" prefix="photos/" rather than
@@ -241,6 +243,7 @@ func TestRootCmd_InvalidDateRangeReturnsError(t *testing.T) {
 }
 
 func TestRootCmd_NoMetadataWarningOnS3Upload(t *testing.T) {
+	t.Setenv("PHOTO_COPY_CONFIG_DIR", t.TempDir())
 	cmd := NewRootCmd()
 	// s3 upload now uses positional args; it'll error on config, but PersistentPreRunE fires first
 	cmd.SetArgs([]string{"--no-metadata", "s3", "upload", "/tmp", "s3://b"})

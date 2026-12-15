@@ -8,15 +8,21 @@ rclone installation for this feature.
 
 ## Build in the devcontainer
 
-Choose the **host** OS and architecture, not the container's:
+Run the guided build:
 
 ```bash
-# Apple Silicon Mac
-scripts/build-host.sh darwin arm64
-# Intel Mac: darwin amd64
-# Linux: linux amd64 or linux arm64
-# Windows: windows amd64 or windows arm64
+scripts/build-host.sh
 ```
+
+Use the arrow keys to select your **host** OS and processor architecture; these
+are where the executable will run, rather than the container's platform. The
+script remembers the target for subsequent builds. Use
+`scripts/build-host.sh --configure` to change it. Build choices live in the
+container's `~/.config/photo-copy/build.json` (or `PHOTO_COPY_CONFIG_DIR/build.json`).
+
+For unattended builds, supply the target explicitly, for example
+`scripts/build-host.sh darwin arm64` for an Apple Silicon Mac. Other supported
+values are shown by `scripts/build-host.sh --help`.
 
 The executable is written into the shared checkout's `dist/` directory, which is
 ignored by Git. These builds disable CGO. All commands below are run in a **host
@@ -29,9 +35,30 @@ Keep the original ZIPs intact and outside this checkout. No Google credentials
 are needed.
 
 ```bash
-./dist/photo-copy-darwin-arm64 serve \
-  --workspace "$HOME/PhotoCopyLibrary" --library personal
+./dist/photo-copy-darwin-arm64
 ```
+
+On first use, startup explains and asks for a **workspace**: a new directory or
+an existing app workspace containing extracted media, labels, and migration
+checkpoints. It is separate from the directory of original Takeout ZIPs and needs
+space for the extracted library. Accept the suggested path or enter another one.
+Then enter an existing private S3 bucket, or leave it blank for local organization.
+If using AWS, startup asks for the missing region and DynamoDB table name, explaining
+what each value means. No cloud resources are created or media uploaded at startup.
+
+Startup choices are saved on the host in `~/.config/photo-copy/library.json`
+(or `PHOTO_COPY_CONFIG_DIR/library.json`). Later bare launches reuse them without
+asking again. To review and change them, run:
+
+```bash
+./dist/photo-copy-darwin-arm64 serve --configure
+```
+
+Enter keeps a displayed default. In the bucket prompt, `-` selects local-only
+mode. Explicit flags override remembered choices and are saved after valid setup, before startup work that might fail. A fully specified invocation also works without a terminal; if required
+settings are missing in unattended mode, it exits with instructions rather than
+waiting for input. Canceling setup keeps the previous configuration unchanged.
+The saved file contains startup preferences, not AWS credentials.
 
 Open the private launch URL printed in the terminal. Its fragment establishes a
 localhost session; do not share it. The server binds only to `127.0.0.1` and checks
@@ -41,6 +68,8 @@ this is a single-user application, not a multiuser or LAN server.
 
 1. Enter the **host path** to your ZIP directory and choose **Import Takeout**.
    Import extracts all supported media locally; migration to AWS is separate.
+   The last existing source directory is remembered per workspace and prefilled
+   when you reopen the UI; change it in the same field for another import.
 2. Search by filename, album path, category, or tag. Filter by exact tag/category,
    date, and migration state. Results are paginated, 40 items per page.
 3. Click a filename to preview and edit its labels, or select several items and
@@ -71,6 +100,12 @@ in the same region. The table must have **string `PK` partition key and string
 on-demand DynamoDB table; it does not create or modify your bucket. Deploy it
 through your normal AWS infrastructure process, then pass its table-name output.
 The application never provisions resources.
+
+Use `serve --configure` to add the bucket, region, and table to an offline
+workspace after creating the resources; its existing labels remain intact.
+A workspace already bound to one cloud destination still requires a different
+workspace when you change that destination. Reconfiguration opens the chosen
+workspace; it does not move or delete existing media.
 
 Configure credentials **on the host** using the standard AWS SDK credential chain,
 for example an AWS SSO profile. Do not put keys in the browser or command arguments.

@@ -176,14 +176,18 @@ photo-copy is licensed under the MIT license
 
 ## Local library web app
 
-Build and test inside the devcontainer. `scripts/build-host.sh darwin arm64`
-produces a standalone Apple Silicon host binary (choose the appropriate OS/arch
-for other hosts). Run it from a host terminal with `serve`; see
+Build and test inside the devcontainer. Run `scripts/build-host.sh` to choose
+and remember the host target, or `scripts/build-host.sh --configure` to change it.
+Explicit OS/arch arguments also work for unattended builds. Run the produced
+executable from a host terminal; first startup explains and remembers its
+configuration, and `serve --configure` reviews it later. See
 [LOCAL_LIBRARY.md](LOCAL_LIBRARY.md). The production app has no Node dependency.
 
 `go test ./internal/catalog` covers the HTTP API, persistent checkpoints, remembered
 labels, conflict resolution, selected batches, cancellation, and mocked AWS
-requests. `go test -race ./internal/catalog` checks the coordinator's concurrency.
+requests. `scripts/verify.sh` also exercises guided startup, editable input,
+remembered settings, reconfiguration, cancellation, and build-target selection
+through actual pseudo-terminals with synthetic configuration. `go test -race ./internal/catalog` checks the coordinator's concurrency.
 
 An optional DOM integration check exercises the shipped HTML/JavaScript against
 a real local server and synthetic Takeout ZIP. With a trusted Node 24+ installed
