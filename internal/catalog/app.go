@@ -1,0 +1,444 @@
+package catalog
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/briandeitte/photo-copy/internal/google"
+	"github.com/briandeitte/photo-copy/internal/logging"
+	"github.com/briandeitte/photo-copy/internal/media"
+)
+
+// Options binds a workspace to one library and cloud destination.
+type Options struct {
+	Workspace string
+	Region    string
+	Bucket    string
+	Table     string
+	Library   string
+	Prefix    string
+}
+
+// Job reports the currently running or most recently completed operation.
+type Job struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Running bool   `json:"running"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Error   string `json:"error"`
+}
+
+// App coordinates serialized mutations and a durable local catalog.
+type App struct {
+	store  *Store
+	root   *os.Root
+	cloud  Cloud
+	opts   Options
+	ctx    context.Context
+	cancel context.CancelFunc
+	gate   sync.Mutex
+	jobMu  sync.Mutex
+	job    Job
+	wg     sync.WaitGroup
+}
+
+// Open creates a local application. Cloud can be nil for offline organization.
+func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
+	if opts.Library == "" || len(opts.Library) > 100 || strings.ContainsAny(opts.Library, "\r\n/") {
+		return nil, fmt.Errorf("library must be 1–100 bytes without slashes or newlines")
+	}
+	opts.Prefix = strings.Trim(opts.Prefix, "/")
+	if opts.Prefix == "" {
+		opts.Prefix = "photo-copy"
+	}
+	dest := destination(opts)
+	store, err := OpenStore(opts.Workspace, dest)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(opts.Workspace, "media")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	return &App{store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}, nil
+}
+
+// Close cancels work, waits for checkpointing, and releases the workspace.
+func (a *App) Close() error {
+	a.cancel()
+	a.wg.Wait()
+	return errors.Join(a.root.Close(), a.store.Close())
+}
+
+func revision() string { return rand.Text() }
+func validID(id string) bool {
+	b, err := hex.DecodeString(id)
+	return err == nil && len(b) == 32 && id == strings.ToLower(id)
+}
+func (a *App) objectKey(id string) string {
+	return a.opts.Prefix + "/" + a.opts.Library + "/media/" + id
+}
+
+func (a *App) start(kind string, fn func(context.Context) error) error {
+	if !a.gate.TryLock() {
+		return fmt.Errorf("another operation is running")
+	}
+	a.jobMu.Lock()
+	a.job = Job{ID: revision(), Kind: kind, Running: true}
+	a.jobMu.Unlock()
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		defer a.gate.Unlock()
+		err := fn(a.ctx)
+		a.jobMu.Lock()
+		a.job.Running = false
+		if err != nil {
+			a.job.Error = err.Error()
+		}
+		a.jobMu.Unlock()
+	}()
+	return nil
+}
+func (a *App) progress(done, total int) {
+	a.jobMu.Lock()
+	a.job.Done = done
+	a.job.Total = total
+	a.jobMu.Unlock()
+}
+func (a *App) jobState() Job { a.jobMu.Lock(); defer a.jobMu.Unlock(); return a.job }
+
+// ImportTakeout extracts media, then registers each content hash. It never uploads.
+func (a *App) ImportTakeout(dir string) error {
+	return a.start("Import Takeout", func(ctx context.Context) error {
+		result, importErr := google.ImportTakeout(ctx, dir, a.root.Name(), logging.New(false, nil), false)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := a.discover(ctx); err != nil {
+			return err
+		}
+		if importErr != nil {
+			return importErr
+		}
+		if result.Failed > 0 {
+			return fmt.Errorf("%d files could not be imported; inspect terminal logs and retry", result.Failed)
+		}
+		return nil
+	})
+}
+
+func (a *App) discover(ctx context.Context) error {
+	return fs.WalkDir(a.root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() || !d.Type().IsRegular() || !media.IsSupportedFile(path) {
+			return nil
+		}
+		f, err := a.root.Open(path)
+		if err != nil {
+			return err
+		}
+		id, n, err := hashReader(ctx, f)
+		info, statErr := f.Stat()
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		item, err := a.store.Get(id)
+		if errors.Is(err, os.ErrNotExist) {
+			item = Item{Asset: Asset{ID: id, Name: filepath.Base(path), Size: n, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
+		} else if err != nil {
+			return err
+		}
+		if !slices.Contains(item.Paths, path) {
+			item.Paths = append(item.Paths, path)
+		}
+		if n == 0 {
+			item.Error = "Empty media file; re-export or replace the source before migration"
+		}
+		return a.store.Put(item)
+	})
+}
+
+// Edit remembers manual labels; migrated records become dirty until synchronized.
+func (a *App) Edit(ids []string, category string, tags []string) error {
+	if !a.gate.TryLock() {
+		return fmt.Errorf("another operation is running")
+	}
+	defer a.gate.Unlock()
+	clean, err := normalizeTags(tags)
+	if err != nil {
+		return err
+	}
+	category = strings.TrimSpace(category)
+	if len(category) > 100 {
+		return fmt.Errorf("category must be at most 100 bytes")
+	}
+	// Validate the whole selection before making changes.
+	items := make([]Item, 0, len(ids))
+	for _, id := range ids {
+		i, e := a.store.Get(id)
+		if e != nil {
+			return e
+		}
+		items = append(items, i)
+	}
+	for n := range items {
+		items[n].Tags = clean
+		items[n].Category = category
+		items[n].Dirty = true
+		items[n].Edited = true
+		items[n].Revision = revision()
+		items[n].Error = ""
+	}
+	return a.store.PutMany(items)
+}
+
+// Migrate uploads only selected items and saves their metadata after verification.
+func (a *App) Migrate(ids []string) error {
+	if a.cloud == nil {
+		return fmt.Errorf("cloud is not configured; restart with --bucket, --table and --region")
+	}
+	return a.start("Migrate selection", func(ctx context.Context) error {
+		failed := 0
+		a.progress(0, len(ids))
+		for n, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			item, err := a.store.Get(id)
+			if err != nil {
+				return err
+			}
+			err = a.migrateOne(ctx, &item)
+			if err != nil {
+				item.Error = err.Error()
+				failed++
+			} else {
+				item.Error = ""
+			}
+			if e := a.store.Put(item); e != nil {
+				return e
+			}
+			a.progress(n+1, len(ids))
+		}
+		if failed > 0 {
+			return fmt.Errorf("%d items failed; their errors are shown in the catalog. Retry the selection after fixing them", failed)
+		}
+		return nil
+	})
+}
+func (a *App) migrateOne(ctx context.Context, item *Item) error {
+	if item.Size <= 0 {
+		return fmt.Errorf("empty media cannot be migrated")
+	}
+	var f *os.File
+	// Rehash the selected local source. A stale hash must never label different bytes.
+	for _, path := range item.Paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		candidate, err := a.root.Open(path)
+		if err != nil {
+			continue
+		}
+		id, n, err := hashReader(ctx, candidate)
+		if err == nil && id == item.ID && n == item.Size {
+			if _, err = candidate.Seek(0, 0); err != nil {
+				_ = candidate.Close()
+				return err
+			}
+			f = candidate
+			break
+		}
+		_ = candidate.Close()
+	}
+	if f != nil {
+		defer func() { _ = f.Close() }()
+	}
+	if err := a.cloud.Ensure(ctx, item.Asset, f); err != nil {
+		item.Migrated = false
+		return err
+	}
+	// This is intentionally after S3 verification. A failed catalog write is retryable.
+	if err := a.cloud.Save(ctx, item.Asset, item.CloudRevision); err != nil {
+		item.Migrated = false
+		return fmt.Errorf("S3 verified, DynamoDB save failed (refresh cloud to check for conflicts): %w", err)
+	}
+	item.CloudRevision = item.Revision
+	item.Migrated = true
+	item.Dirty = false
+	item.Edited = false
+	item.Conflict = false
+	return nil
+}
+
+// Refresh reconciles the cloud catalog and object presence while preserving local edits.
+func (a *App) Refresh() error {
+	if a.cloud == nil {
+		return fmt.Errorf("cloud is not configured")
+	}
+	return a.start("Refresh cloud", func(ctx context.Context) error {
+		remote := map[string]Asset{}
+		if err := a.cloud.List(ctx, func(asset Asset) error {
+			if !a.validAsset(asset) {
+				return fmt.Errorf("invalid cloud catalog record")
+			}
+			remote[asset.ID] = asset
+			return nil
+		}); err != nil {
+			return err
+		}
+		local := []Item{}
+		if err := a.store.Each(func(i Item) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			local = append(local, i)
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, item := range local {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if _, ok := remote[item.ID]; !ok {
+				item.Migrated = false
+				item.CloudRevision = ""
+				item.Dirty = true
+				if err := a.store.Put(item); err != nil {
+					return err
+				}
+			}
+		}
+		done, failed := 0, 0
+		a.progress(0, len(remote))
+		for id, asset := range remote {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			item, err := a.store.Get(id)
+			if errors.Is(err, os.ErrNotExist) {
+				item = Item{Asset: asset}
+			} else if err != nil {
+				return err
+			}
+			if item.Dirty && item.Edited && item.CloudRevision != asset.Revision && item.Revision != asset.Revision {
+				item.Conflict = true
+				item.Error = "Cloud metadata differs from local edits. Keep local labels and use Resolve with local labels, or discard edits to use cloud labels."
+			} else {
+				item.Conflict = false
+				if !item.Dirty || !item.Edited || item.Revision == asset.Revision {
+					item.Asset = asset
+					item.Dirty = false
+					item.Edited = false
+				}
+				item.CloudRevision = asset.Revision
+				item.Error = ""
+			}
+			// Full byte verification also detects an object replaced outside this application.
+			if err = a.cloud.Verify(ctx, asset); err != nil {
+				item.Migrated = false
+				item.Error = "Cloud object verification failed: " + err.Error()
+				failed++
+			} else {
+				item.Migrated = true
+			}
+			if err = a.store.Put(item); err != nil {
+				return err
+			}
+			done++
+			a.progress(done, len(remote))
+		}
+		if failed > 0 {
+			return fmt.Errorf("%d cloud objects could not be verified; see item errors", failed)
+		}
+		return nil
+	})
+}
+
+// Resolve explicitly keeps local labels or replaces them with the latest cloud labels.
+func (a *App) Resolve(id string, keepLocal bool) error {
+	if a.cloud == nil {
+		return fmt.Errorf("cloud is not configured")
+	}
+	return a.start("Resolve metadata conflict", func(ctx context.Context) error {
+		item, err := a.store.Get(id)
+		if err != nil {
+			return err
+		}
+		found := false
+		err = a.cloud.List(ctx, func(asset Asset) error {
+			if asset.ID != id {
+				return nil
+			}
+			if !a.validAsset(asset) {
+				return fmt.Errorf("invalid cloud object key")
+			}
+			found = true
+			if keepLocal {
+				item.CloudRevision = asset.Revision
+				item.Revision = revision()
+				item.Dirty = true
+				item.Edited = true
+			} else {
+				item.Asset = asset
+				item.CloudRevision = asset.Revision
+				item.Dirty = false
+				item.Edited = false
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("cloud record no longer exists; refresh cloud")
+		}
+		item.Error = ""
+		item.Conflict = false
+		return a.store.Put(item)
+	})
+}
+
+func destination(opts Options) string {
+	data, _ := json.Marshal([]string{opts.Region, opts.Bucket, opts.Table, opts.Library, opts.Prefix})
+	return string(data)
+}
+func (a *App) validAsset(asset Asset) bool {
+	if !validID(asset.ID) || asset.Key != a.objectKey(asset.ID) || asset.Size < 0 || asset.Revision == "" || len(asset.Name) > 1024 || !media.IsSupportedFile(asset.Name) || len(asset.Category) > 100 {
+		return false
+	}
+	_, err := normalizeTags(asset.Tags)
+	return err == nil
+}

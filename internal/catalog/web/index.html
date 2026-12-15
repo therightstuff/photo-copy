@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Photo Copy · Library</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <span class="eyebrow">PHOTO COPY / LOCAL WORKSPACE</span>
+        <h1>Your library, on your terms.</h1>
+        <p>Organize your Takeout export. Migrate a little or a lot.</p>
+      </div>
+      <span id="destination" class="destination">Connecting…</span>
+    </header>
+    <main>
+      <section class="panel intake">
+        <div>
+          <h2>Bring in your media</h2>
+          <p>
+            Enter a host directory containing all ZIP parts. Import stays local.
+          </p>
+        </div>
+        <form id="import-form">
+          <label for="takeout">Takeout directory</label>
+          <div class="inline">
+            <input
+              id="takeout"
+              placeholder="/path/to/takeout-zips"
+              required
+            /><button>Import Takeout</button>
+          </div>
+        </form>
+      </section>
+      <section class="stats" aria-label="Library totals">
+        <div><strong id="total">0</strong><span>unique media</span></div>
+        <div><strong id="migrated">0</strong><span>migrated</span></div>
+        <div><strong id="pending">0</strong><span>not migrated</span></div>
+        <div><strong id="dirty">0</strong><span>unsynced metadata</span></div>
+      </section>
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>Browse & organize</h2>
+            <p id="freshness">Local catalog · cloud is refreshed on request.</p>
+          </div>
+          <div class="inline">
+            <button id="reload" class="secondary">Reload catalog</button
+            ><button id="refresh" class="secondary">
+              Refresh & verify cloud
+            </button>
+          </div>
+        </div>
+        <p class="note">
+          Cloud refresh downloads indexed media to verify its content. Cloud
+          previews and verification can incur S3 request and data-transfer
+          charges.
+        </p>
+        <form id="filters" class="filters">
+          <label
+            >Search<input
+              name="q"
+              placeholder="Filename, album, category or tag" /></label
+          ><label
+            >Migration<select name="status">
+              <option value="">All media</option>
+              <option value="pending">Not migrated</option>
+              <option value="migrated">Migrated</option>
+              <option value="dirty">Unsynced labels</option>
+              <option value="error">Needs attention</option>
+            </select></label
+          ><label
+            >Tag<input
+              name="tag"
+              list="known-tags"
+              placeholder="Exact tag" /></label
+          ><label
+            >Category<input
+              name="category"
+              list="known-categories"
+              placeholder="Exact category" /></label
+          ><label>From<input name="after" type="date" /></label
+          ><label>Through<input name="before" type="date" /></label
+          ><button class="secondary">Apply filters</button>
+        </form>
+        <div class="batch">
+          <label class="check"
+            ><input id="select-page" type="checkbox" /> Select page</label
+          ><span id="selected">0 selected</span
+          ><button id="labels" class="secondary" disabled>Edit labels</button
+          ><button id="migrate" disabled>Migrate selection</button>
+        </div>
+        <div id="cards" class="cards" aria-live="polite"></div>
+        <div class="pagination">
+          <button id="previous" class="secondary">Previous</button
+          ><span id="page">No media yet</span
+          ><button id="next" class="secondary">Next</button>
+        </div>
+      </section>
+      <section class="panel progress" aria-live="polite">
+        <div class="section-head">
+          <h2>Activity</h2>
+          <label
+            >Progress updates<select id="poll">
+              <option value="2000">Every 2 seconds</option>
+              <option value="5000">Every 5 seconds</option>
+              <option value="0">Manual</option>
+            </select></label
+          >
+        </div>
+        <p id="job">Ready. Import an export or refresh your cloud catalog.</p>
+        <progress id="progress" max="1" value="0"></progress>
+        <p id="message" role="status"></p>
+      </section>
+    </main>
+    <dialog id="editor">
+      <form id="edit-form">
+        <div class="section-head">
+          <h2 id="edit-title">Edit labels</h2>
+          <button type="button" id="close-editor" class="secondary">
+            Close
+          </button>
+        </div>
+        <div id="preview"></div>
+        <p id="details"></p>
+        <p id="item-error" class="error"></p>
+        <label
+          >Category<input
+            id="category"
+            list="known-categories"
+            maxlength="100" /></label
+        ><label
+          >Tags (comma separated)<textarea
+            id="tags"
+            rows="3"
+            placeholder="family, travel, summer"
+          ></textarea>
+        </label>
+        <div class="inline">
+          <label
+            >Suggest a saved tag<input
+              id="tag-suggestion"
+              list="known-tags"
+              placeholder="Start typing…" /></label
+          ><button type="button" id="add-tag" class="secondary">Add tag</button>
+        </div>
+        <p class="note">
+          Saving replaces categories and tags for the selected items. Labels
+          stay local until you migrate the selection.
+        </p>
+        <div class="inline">
+          <button>Save labels locally</button
+          ><button id="keep-local" type="button" class="secondary">
+            Resolve with local labels</button
+          ><button id="use-cloud" type="button" class="secondary">
+            Use cloud labels
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <datalist id="known-tags"></datalist
+    ><datalist id="known-categories"></datalist>
+    <footer>
+      Original Takeout ZIPs remain your export backup. Nothing here deletes
+      Google Photos or S3 objects.
+    </footer>
+  </body>
+</html>

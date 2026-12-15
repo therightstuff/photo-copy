@@ -1,5 +1,9 @@
 # Google Photos to S3
 
+For a host-run web interface with remembered tags, batch selection, and an
+S3/DynamoDB catalog, see [the local library guide](LOCAL_LIBRARY.md). The steps
+below describe the original CLI-only workflow, which does not populate DynamoDB.
+
 Use the development container for these steps. Start with a small export and
 inspect the files and reports before processing your whole library. None of these
 steps deletes Google Photos, local files, or destination objects.

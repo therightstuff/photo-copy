@@ -66,6 +66,7 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 
 	cobra.EnableCommandSorting = false
+	rootCmd.AddCommand(newServeCmd())
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newFlickrCmd(opts))
 	rootCmd.AddCommand(newGooglePhotosCmd(opts))

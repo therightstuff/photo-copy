@@ -1,0 +1,122 @@
+package catalog
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func request(h http.Handler, method, path, host, origin, token, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
+	r.Host = host
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		r.AddCookie(&http.Cookie{Name: sessionCookie(host), Value: token})
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+func TestHTTPAuthenticationHostOriginAndPrivatePreview(t *testing.T) {
+	a := openTest(t, nil)
+	i := source(t, a)
+	host := "127.0.0.1:8787"
+	origin := "http://" + host
+	h := a.Handler(host, "secret")
+	for _, tc := range []struct {
+		method, path, host, origin, token, body string
+		code                                    int
+	}{
+		{"GET", "/api/items", host, "", "", "", 401},
+		{"GET", "/api/media/" + i.ID, host, "", "", "", 401},
+		{"GET", "/api/items", "attacker.example", "", "secret", "", 403},
+		{"POST", "/api/edit", host, "https://attacker.example", "secret", "{}", 403},
+		{"POST", "/api/edit", host, "", "secret", "{}", 403},
+		{"POST", "/api/edit", host, origin, "secret", `{"ids":[],"tags":[]}`, 400},
+		{"GET", "/api/items", host, "", "secret", "", 200},
+		{"GET", "/api/media/" + i.ID, host, "", "secret", "", 200},
+		{"GET", "/", host, "", "", "", 200},
+	} {
+		t.Run(tc.method+tc.path+tc.host+tc.origin, func(t *testing.T) {
+			w := request(h, tc.method, tc.path, tc.host, tc.origin, tc.token, tc.body)
+			if w.Code != tc.code {
+				t.Fatalf("got %d want %d: %s", w.Code, tc.code, w.Body.String())
+			}
+			if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+				t.Fatal("missing privacy headers")
+			}
+		})
+	}
+	login := httptest.NewRequest("POST", origin+"/api/session", nil)
+	login.Header.Set("Origin", origin)
+	login.Header.Set("X-Session-Token", "secret")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, login)
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+		t.Fatal("unsafe session cookie")
+	}
+}
+
+func TestHTTPLabelSuggestionsAndFiltering(t *testing.T) {
+	a := openTest(t, nil)
+	i := source(t, a)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host, "secret")
+	body := `{"ids":["` + i.ID + `"],"category":"Travel","tags":["Summer","family"]}`
+	w := request(h, "POST", "/api/edit", host, "http://"+host, "secret", body)
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	w = request(h, "GET", "/api/items?tag=summer&category=Travel&status=pending", host, "", "secret", "")
+	var result struct {
+		Items   []Item   `json:"items"`
+		Tags    []string `json:"tags"`
+		Matched int      `json:"matched"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Matched != 1 || len(result.Tags) != 2 {
+		t.Fatalf("wrong query result: %+v", result)
+	}
+	w = request(h, "GET", "/api/items?tag=missing", host, "", "secret", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 || result.Matched != 0 {
+		t.Fatal("tag filter did not apply")
+	}
+}
+
+func TestHTTPBatchMigrationAndRangePreview(t *testing.T) {
+	c := newFake()
+	a := openTest(t, c)
+	i := source(t, a)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host, "secret")
+	w := request(h, "POST", "/api/migrate", host, "http://"+host, "secret", `{"ids":["`+i.ID+`"]}`)
+	if w.Code != 202 {
+		t.Fatal(w.Body.String())
+	}
+	waitJob(t, a)
+	if !onlyItem(t, a).Migrated || len(c.records) != 1 {
+		t.Fatal("HTTP migration did not reach cloud")
+	}
+	r := httptest.NewRequest("GET", "http://"+host+"/api/media/"+i.ID, nil)
+	r.AddCookie(&http.Cookie{Name: sessionCookie(host), Value: "secret"})
+	r.Header.Set("Range", "bytes=0-3")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 206 || w.Body.String() != "synt" {
+		t.Fatalf("range preview: %d %q", w.Code, w.Body.String())
+	}
+}

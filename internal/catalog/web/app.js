@@ -1,0 +1,291 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+let page = { items: [], offset: 0, limit: 40, matched: 0 };
+let selected = new Set();
+let editing = [];
+let lastFinishedJob = "";
+let timer;
+let busy = false;
+async function api(path, body) {
+  const options =
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        };
+  const response = await fetch("/api/" + path, options);
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+function message(text, error = false) {
+  if (error && $("editor").open) $("item-error").textContent = text;
+  $("message").textContent = text;
+  $("message").classList.toggle("error", error);
+}
+async function action(fn) {
+  try {
+    await fn();
+  } catch (error) {
+    message(error.message, true);
+  }
+}
+function node(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function choices(id, values) {
+  $(id).replaceChildren(
+    ...values.map((v) => {
+      const o = node("option");
+      o.value = v;
+      return o;
+    }),
+  );
+}
+function selectionState() {
+  $("selected").textContent = selected.size + " selected";
+  $("labels").disabled = busy || !selected.size;
+  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud;
+  $("select-page").checked =
+    page.items.length > 0 && page.items.every((i) => selected.has(i.id));
+}
+async function load(offset = page.offset) {
+  const query = new URLSearchParams(new FormData($("filters")));
+  query.set("offset", offset);
+  page = await api("items?" + query);
+  for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
+  $("pending").textContent = page.total - page.migrated;
+  choices("known-tags", page.tags);
+  choices("known-categories", page.categories);
+  const cards = page.items.map((item) => {
+    const card = node("article", undefined, "card");
+    const top = node("div", undefined, "card-top");
+    const label = node("label", undefined, "check");
+    const check = node("input");
+    check.type = "checkbox";
+    check.checked = selected.has(item.id);
+    check.setAttribute("aria-label", "Select " + item.name);
+    check.addEventListener("change", () => {
+      if (check.checked) selected.add(item.id);
+      else selected.delete(item.id);
+      selectionState();
+    });
+    label.append(
+      check,
+      node(
+        "span",
+        item.migrated ? "Migrated" : "Not migrated",
+        item.migrated ? "badge migrated" : "badge",
+      ),
+    );
+    top.append(label);
+    if (item.dirty) top.append(node("span", "Labels pending", "muted"));
+    const name = node("button", item.name, "media-name");
+    name.addEventListener("click", () => edit([item.id]));
+    card.append(
+      top,
+      name,
+      node(
+        "p",
+        item.date.slice(0, 10) +
+          " · " +
+          (item.size / 1048576).toFixed(1) +
+          " MB",
+        "muted",
+      ),
+    );
+    card.append(
+      node(
+        "p",
+        item.paths?.length ? item.paths.join(" · ") : "Cloud only",
+        "path",
+      ),
+    );
+    const chips = node("div", undefined, "chips");
+    for (const t of [item.category, ...(item.tags || [])].filter(Boolean))
+      chips.append(node("span", t, "chip"));
+    card.append(chips);
+    if (item.error) card.append(node("p", item.error, "error"));
+    return card;
+  });
+  $("cards").replaceChildren(...cards);
+  if (!cards.length)
+    $("cards").append(
+      node(
+        "p",
+        page.total
+          ? "No media matches these filters."
+          : "Your library is empty. Import Takeout ZIPs to get started.",
+      ),
+    );
+  $("page").textContent = page.matched
+    ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.matched)} of ${page.matched}`
+    : "0 results";
+  $("previous").disabled = !page.offset;
+  $("next").disabled = page.offset + page.limit >= page.matched;
+  selectionState();
+}
+function edit(ids) {
+  editing = ids;
+  const item =
+    ids.length === 1 ? page.items.find((i) => i.id === ids[0]) : null;
+  $("edit-title").textContent = item
+    ? item.name
+    : `Edit ${ids.length} selected items`;
+  $("category").value = item?.category || "";
+  $("tags").value = item?.tags?.join(", ") || "";
+  $("tag-suggestion").value = "";
+  $("details").textContent = item
+    ? `SHA-256: ${item.id}`
+    : "These labels will replace the labels on every selected item.";
+  $("item-error").textContent = item?.error || "";
+  $("preview").replaceChildren();
+  if (item) {
+    const isVideo = /\.(mp4|mov|avi|mkv)$/i.test(item.name);
+    const preview = node(isVideo ? "video" : "img");
+    if (isVideo) {
+      preview.controls = true;
+      preview.preload = "none";
+    } else {
+      preview.alt = item.name;
+      preview.loading = "lazy";
+    }
+    preview.src = "/api/media/" + item.id;
+    $("preview").append(preview);
+  }
+  $("keep-local").hidden = !item?.conflict;
+  $("use-cloud").hidden = $("keep-local").hidden;
+  $("editor").showModal();
+}
+async function status() {
+  const s = await api("status");
+  busy = s.job.running;
+  $("destination").textContent = s.cloud
+    ? `${s.library} · ${s.bucket} / ${s.table}`
+    : s.library + " · Offline organization";
+  $("refresh").dataset.cloud = s.cloud ? "yes" : "";
+  $("refresh").disabled = busy || !s.cloud;
+  $("import-form").querySelector("button").disabled = busy;
+  $("job").textContent = s.job.kind
+    ? `${s.job.kind}: ${busy ? "running" : "finished"} · ${s.job.done}/${s.job.total}`
+    : "Ready. Import an export or refresh your cloud catalog.";
+  $("progress").max = Math.max(1, s.job.total);
+  $("progress").value = s.job.done;
+  if (s.job.error) message(s.job.error, true);
+  if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
+    lastFinishedJob = s.job.id;
+    await load();
+  }
+  selectionState();
+}
+function schedule() {
+  clearTimeout(timer);
+  const delay = Number($("poll").value);
+  if (delay)
+    timer = setTimeout(async () => {
+      await action(status);
+      schedule();
+    }, delay);
+}
+$("import-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  action(async () => {
+    await api("import", { path: $("takeout").value });
+    message("Import started. Original ZIPs are retained.");
+    await status();
+  });
+});
+$("filters").addEventListener("submit", (e) => {
+  e.preventDefault();
+  selected.clear();
+  action(() => load(0));
+});
+$("reload").onclick = () =>
+  action(async () => {
+    await status();
+    await load();
+  });
+$("refresh").onclick = () =>
+  action(async () => {
+    await api("refresh", {});
+    message(
+      "Cloud refresh started; indexed objects will be read and verified.",
+    );
+    await status();
+  });
+$("previous").onclick = () =>
+  action(() => load(Math.max(0, page.offset - page.limit)));
+$("next").onclick = () => action(() => load(page.offset + page.limit));
+$("select-page").onchange = (e) => {
+  for (const i of page.items) {
+    if (e.target.checked) selected.add(i.id);
+    else selected.delete(i.id);
+  }
+  action(() => load());
+};
+$("labels").onclick = () => edit([...selected]);
+$("migrate").onclick = () =>
+  action(async () => {
+    await api("migrate", { ids: [...selected] });
+    message(`Migration started for ${selected.size} items.`);
+    await status();
+  });
+$("close-editor").onclick = () => $("editor").close();
+$("editor").addEventListener("close", () => {
+  $("preview").replaceChildren();
+});
+$("add-tag").onclick = () => {
+  const tag = $("tag-suggestion").value.trim().toLowerCase();
+  const tags = $("tags")
+    .value.split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tag && !tags.includes(tag)) tags.push(tag);
+  $("tags").value = tags.join(", ");
+  $("tag-suggestion").value = "";
+};
+$("edit-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  action(async () => {
+    await api("edit", {
+      ids: editing,
+      category: $("category").value,
+      tags: $("tags").value.split(","),
+    });
+    $("editor").close();
+    message(
+      "Labels saved locally. Migrate the selection to sync them to DynamoDB.",
+    );
+    await load();
+  });
+});
+for (const [button, keepLocal] of [
+  ["keep-local", true],
+  ["use-cloud", false],
+])
+  $(button).onclick = () =>
+    action(async () => {
+      await api("resolve", { id: editing[0], keepLocal });
+      $("editor").close();
+      message("Resolving metadata conflict.");
+      await status();
+    });
+$("poll").onchange = schedule;
+action(async () => {
+  const token = location.hash.slice(1);
+  if (token) {
+    const response = await fetch("/api/session", {
+      method: "POST",
+      headers: { "X-Session-Token": token },
+    });
+    if (!response.ok) throw new Error(await response.text());
+    history.replaceState(null, "", "/");
+  }
+  await status();
+  await load(0);
+  schedule();
+});

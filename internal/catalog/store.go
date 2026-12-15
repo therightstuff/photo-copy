@@ -1,0 +1,195 @@
+// Package catalog implements the local migration catalog and its cloud mirror.
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+// Asset is the portable metadata stored in DynamoDB. ID is the media SHA-256.
+type Asset struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Size     int64     `json:"size"`
+	Date     time.Time `json:"date"`
+	Category string    `json:"category"`
+	Tags     []string  `json:"tags"`
+	Key      string    `json:"key"`
+	Revision string    `json:"revision"`
+}
+
+// Item adds device-local paths and migration bookkeeping to an asset.
+type Item struct {
+	Asset
+	Paths         []string `json:"paths"`
+	CloudRevision string   `json:"cloudRevision"`
+	Edited        bool     `json:"edited"`
+	Conflict      bool     `json:"conflict"`
+	Migrated      bool     `json:"migrated"`
+	Dirty         bool     `json:"dirty"`
+	Error         string   `json:"error"`
+}
+
+// Store is an exclusively locked, transactional local catalog.
+type Store struct{ db *bolt.DB }
+
+// OpenStore opens or creates a private catalog bound to one destination.
+func OpenStore(dir, destination string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	db, err := bolt.Open(filepath.Join(dir, "catalog.db"), 0600, &bolt.Options{Timeout: time.Second})
+	if err != nil {
+		return nil, err
+	}
+	err = db.Update(func(tx *bolt.Tx) error {
+		meta, e := tx.CreateBucketIfNotExists([]byte("meta"))
+		if e != nil {
+			return e
+		}
+		old := meta.Get([]byte("destination"))
+		if old != nil && string(old) != destination && !canBindCloud(tx, old, []byte(destination)) {
+			return fmt.Errorf("workspace belongs to a different cloud destination; use a separate workspace")
+		}
+		if e = meta.Put([]byte("destination"), []byte(destination)); e != nil {
+			return e
+		}
+		if _, e = tx.CreateBucketIfNotExists([]byte("vocabulary")); e != nil {
+			return e
+		}
+		_, e = tx.CreateBucketIfNotExists([]byte("items"))
+		return e
+	})
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{db}, nil
+}
+
+// Close releases the workspace lock.
+func (s *Store) Close() error { return s.db.Close() }
+
+// Get reads an asset by its content hash.
+func (s *Store) Get(id string) (Item, error) {
+	var item Item
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte("items")).Get([]byte(id))
+		if b == nil {
+			return os.ErrNotExist
+		}
+		return json.Unmarshal(b, &item)
+	})
+	return item, err
+}
+
+// Put atomically persists one asset.
+func (s *Store) Put(item Item) error { return s.PutMany([]Item{item}) }
+
+// PutMany commits a label batch and its remembered vocabulary in one transaction.
+func (s *Store) PutMany(items []Item) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		vocab := tx.Bucket([]byte("vocabulary"))
+		for _, item := range items {
+			data, err := json.Marshal(item)
+			if err != nil {
+				return err
+			}
+			for _, tag := range item.Tags {
+				if err = vocab.Put([]byte("tag:"+tag), []byte{1}); err != nil {
+					return err
+				}
+			}
+			if item.Category != "" {
+				if err = vocab.Put([]byte("category:"+item.Category), []byte{1}); err != nil {
+					return err
+				}
+			}
+			if err = tx.Bucket([]byte("items")).Put([]byte(item.ID), data); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Each reads a stable snapshot in hash order. Callbacks must not write the store.
+func (s *Store) Each(fn func(Item) error) error {
+	return s.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte("items")).ForEach(func(_, v []byte) error {
+			var i Item
+			if err := json.Unmarshal(v, &i); err != nil {
+				return err
+			}
+			return fn(i)
+		})
+	})
+}
+
+func normalizeTags(tags []string) ([]string, error) {
+	if len(tags) > 50 {
+		return nil, fmt.Errorf("at most 50 tags are allowed")
+	}
+	clean := []string{}
+	for _, tag := range tags {
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if len(tag) > 80 {
+			return nil, fmt.Errorf("tags must be at most 80 bytes")
+		}
+		if tag != "" && !slices.Contains(clean, tag) {
+			clean = append(clean, tag)
+		}
+	}
+	slices.Sort(clean)
+	return clean, nil
+}
+
+// Vocabulary returns labels ever saved, including labels no longer on an item.
+func (s *Store) Vocabulary() (tags, categories []string, err error) {
+	tags = []string{}
+	categories = []string{}
+	err = s.db.View(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte("vocabulary")).ForEach(func(k, _ []byte) error {
+			key := string(k)
+			if v, ok := strings.CutPrefix(key, "tag:"); ok {
+				tags = append(tags, v)
+			}
+			if v, ok := strings.CutPrefix(key, "category:"); ok {
+				categories = append(categories, v)
+			}
+			return nil
+		})
+	})
+	return
+}
+
+func canBindCloud(tx *bolt.Tx, old, next []byte) bool {
+	var a, b []string
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(next, &b) != nil || len(a) != 5 || len(b) != 5 {
+		return false
+	}
+	if a[0] != "" || a[1] != "" || a[2] != "" || b[0] == "" || b[1] == "" || b[2] == "" || a[3] != b[3] || a[4] != b[4] {
+		return false
+	}
+	bucket := tx.Bucket([]byte("items"))
+	if bucket == nil {
+		return true
+	}
+	return bucket.ForEach(func(_, v []byte) error {
+		var item Item
+		if err := json.Unmarshal(v, &item); err != nil {
+			return err
+		}
+		if item.CloudRevision != "" || item.Migrated {
+			return fmt.Errorf("already linked")
+		}
+		return nil
+	}) == nil
+}

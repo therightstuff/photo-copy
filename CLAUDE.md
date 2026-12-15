@@ -47,6 +47,7 @@ Go CLI app using [cobra](https://github.com/spf13/cobra) for command structure. 
 
 ### Package layout (`internal/`)
 
+- **catalog/** - Host-run local web app (`photo-copy serve`) with an embedded UI, bbolt workspace, remembered manual labels, content-addressed S3 uploads, verified per-item checkpoints, and a versioned DynamoDB catalog. AWS SDK v2 uses host credentials independently of legacy S3/rclone configuration. Build host binaries inside the devcontainer with `scripts/build-host.sh`; see `LOCAL_LIBRARY.md`.
 - **cli/** - Cobra command definitions. `root.go` wires subcommands (`flickr`, `google`, `s3`, `icloud`, `config`) and uses `signal.NotifyContext` + `ExecuteContext` for cancellation. Each subcommand file defines its own flags and invokes the corresponding service client. `config_interactive.go` handles interactive credential prompts. Integration tests are split per service (`flickr_integration_test.go`, `google_integration_test.go`, `integration_test.go`).
 - **config/** - JSON-based credential storage in `~/.config/photo-copy/`. Separate files per service (`flickr.json`, `google_credentials.json`, `google_token.json`, `s3.json`).
 - **flickr/** - Flickr API client with OAuth 1.0a signing (`oauth.go`), HTTP helpers with retry/throttle (`http.go`), download logic (`download.go`), upload logic (`upload.go`, uses `filepath.WalkDir` for recursive subdirectory discovery), date resolution (`dates.go`), and metadata building (`metadata.go`). Uses transfer log files (`transfer.log`) for resumable downloads.

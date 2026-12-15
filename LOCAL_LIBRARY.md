@@ -1,0 +1,205 @@
+# Local media library
+
+The `serve` command provides a localhost web interface for Google Takeout imports,
+manual categories and tags, selected migration batches, and a local mirror of an
+S3/DynamoDB catalog. Run the executable directly on your host. Build it inside
+the devcontainer; the UI is embedded, so the host needs no Go, Node, Docker, or
+rclone installation for this feature.
+
+## Build in the devcontainer
+
+Choose the **host** OS and architecture, not the container's:
+
+```bash
+# Apple Silicon Mac
+scripts/build-host.sh darwin arm64
+# Intel Mac: darwin amd64
+# Linux: linux amd64 or linux arm64
+# Windows: windows amd64 or windows arm64
+```
+
+The executable is written into the shared checkout's `dist/` directory, which is
+ignored by Git. These builds disable CGO. All commands below are run in a **host
+terminal**, outside the devcontainer. Use the matching filename for your host.
+
+## Start locally
+
+Download all ZIP parts from the same Google Takeout export into a host directory.
+Keep the original ZIPs intact and outside this checkout. No Google credentials
+are needed.
+
+```bash
+./dist/photo-copy-darwin-arm64 serve \
+  --workspace "$HOME/PhotoCopyLibrary" --library personal
+```
+
+Open the private launch URL printed in the terminal. Its fragment establishes a
+localhost session; do not share it. The server binds only to `127.0.0.1` and checks
+the exact Host and mutation Origin. A new launch creates a new session. Another
+local process running as your user can still access your files and credentials;
+this is a single-user application, not a multiuser or LAN server.
+
+1. Enter the **host path** to your ZIP directory and choose **Import Takeout**.
+   Import extracts all supported media locally; migration to AWS is separate.
+2. Search by filename, album path, category, or tag. Filter by exact tag/category,
+   date, and migration state. Results are paginated, 40 items per page.
+3. Click a filename to preview and edit its labels, or select several items and
+   choose **Edit labels**. Bulk editing replaces labels on the entire selection.
+4. Saved tags and categories become suggestions as you type. Tags are trimmed,
+   lowercased, and deduplicated; category case is retained. Suggestions remain
+   available even after the last use of a label is removed.
+
+The private workspace contains `catalog.db` and `media/`. Back up the workspace
+with the app stopped. Do not modify extracted media or the database behind the
+app. Only one app process can open a workspace. Interrupted imports can be retried;
+media already logged by the Takeout importer is skipped. A canceled batch keeps
+completed per-item checkpoints; after restarting, select pending/error items and
+retry. Batches are not automatically resumed or uploaded on startup.
+
+Use a different workspace for a different cloud destination. You can start offline
+and later launch the same workspace with cloud flags, retaining labels. Keep its
+library and prefix unchanged. After its first cloud binding, the workspace refuses
+a different bucket, region, table, library or prefix to prevent accidental migration
+to an unintended destination.
+
+## Prepare AWS
+
+Use an existing private, general-purpose S3 bucket and an existing DynamoDB table
+in the same region. The table must have **string `PK` partition key and string
+`SK` sort key**, without a TTL on these records. No GSI is required. The optional
+[CloudFormation template](infra/catalog.yaml) creates only a retained, encrypted,
+on-demand DynamoDB table; it does not create or modify your bucket. Deploy it
+through your normal AWS infrastructure process, then pass its table-name output.
+The application never provisions resources.
+
+Configure credentials **on the host** using the standard AWS SDK credential chain,
+for example an AWS SSO profile. Do not put keys in the browser or command arguments.
+This command uses the AWS SDK, independently of the legacy CLI's `config s3` files:
+
+```bash
+AWS_PROFILE=photo-migration ./dist/photo-copy-darwin-arm64 serve \
+  --workspace "$HOME/PhotoCopyCloudLibrary" --library personal \
+  --region YOUR-REGION --bucket YOUR-BUCKET --table YOUR-TABLE
+```
+
+The default dedicated object prefix is `photo-copy`; override it with `--prefix`
+on the first launch if needed. Keep the same library, prefix, bucket, region,
+and table on subsequent launches and other devices. Objects use keys such as
+`photo-copy/personal/media/<sha256>`. Existing objects from the legacy `s3 upload`
+command are **not** automatically adopted into this catalog.
+
+Runtime permissions, restricted to your table and dedicated object prefix:
+
+- S3: `s3:PutObject`, `s3:GetObject`, `s3:AbortMultipartUpload`. HeadObject uses
+  `s3:GetObject`. No bucket-list permission is needed: if S3 hides a missing key
+  behind AccessDenied, the app attempts conditional creation (`If-None-Match: *`)
+  and verifies the result. Existing objects cannot be overwritten.
+- DynamoDB: `dynamodb:Query`, `dynamodb:GetItem`, `dynamodb:PutItem`. Restrict
+  `dynamodb:LeadingKeys` to `LIBRARY#personal` where practical.
+- Buckets using a customer-managed KMS key additionally need the applicable key
+  policy/IAM grants (`kms:GenerateDataKey`, `kms:Decrypt`).
+
+See [the parameterized IAM example](infra/catalog-policy.example.json); replace
+all placeholders before using it. Resource creation needs separate administrative
+permissions. The app has no deletion operations. Configure an S3 lifecycle rule
+to abort abandoned multipart uploads after a suitable interval, since a process
+crash can prevent cleanup.
+
+## Migrate and reconcile
+
+1. Launch with cloud flags, then import and categorize your export.
+2. Select a small batch and choose **Migrate selection**. Uploads use **STANDARD**
+   storage regardless of the legacy CLI's Deep Archive default.
+3. Each item is content-addressed using SHA-256. The app rehashes its local source,
+   conditionally creates an S3 object, reads the remote object back, checks hash
+   and size, then writes DynamoDB metadata. Only completion of both steps marks
+   the item migrated. Exact duplicate bytes share one catalog item and retain
+   their discovered local paths. Metadata-enriched variants with different bytes
+   are distinct items.
+4. If S3 succeeds and DynamoDB fails, the item stays pending with an error. Retry
+   reuses and verifies the existing object. If a DynamoDB response is lost, the
+   adapter checks for that exact saved revision before reporting failure.
+5. Editing a migrated item's labels marks its metadata unsynced. Select it and
+   migrate again to sync the new labels; existing media is verified and reused.
+6. **Refresh & verify cloud** reads every catalog page for this library and
+   verifies every referenced S3 object's actual bytes. It imports cloud-only
+   metadata into the local catalog, detects missing/corrupt objects and missing
+   DynamoDB records, and preserves unsynced local labels. This is explicit, not
+   continuous background synchronization; states describe the last checked state.
+7. When another device has changed labels, a conditional DynamoDB write prevents
+   silently overwriting them. Refresh, open the affected item, and choose either
+   **Resolve with local labels** or **Use cloud labels**. Keeping local labels
+   requires another migration to publish them. If a newer edit races that write,
+   the version check fails again.
+
+Cloud-only items can be searched and previewed after refresh, without retaining
+local media. Photo/video previews depend on browser format support; HEIC, some
+MOV codecs, TIFF and other formats may not display. The original object remains
+in S3. Previewing does not automatically download a permanent local copy.
+
+## Data model and query contract
+
+Local bbolt transactions persist media records, local paths, labels, remembered
+vocabulary, and per-item migration state. DynamoDB stores portable metadata only:
+SHA-256, display filename, byte size, date, category, tags, object key, and opaque
+revision. Private host paths and AWS credentials are never sent in these records.
+
+DynamoDB keys are `PK = LIBRARY#<library>` and `SK = MEDIA#<sha256>`. Cloud refresh
+uses a strongly consistent, paginated base-table Query for one library; it never
+scans unrelated libraries. Browsing/filtering is performed against the local
+mirror. It loads no media bytes for list results, but reads local catalog records
+for each filter query. This first version targets a personal library; it has no
+cloud-side tag index, semantic search, or AI classifier. A direct cloud query by
+tag would require additional access paths. Revisit the local query strategy if
+measured filter latency becomes a problem, and add cloud indexes if remote
+interactive querying becomes a requirement.
+
+S3 and DynamoDB writes are not a transaction. Per-item checkpoints, content keys,
+conditional writes and explicit reconciliation handle partial completion. A
+crash after an upload but before indexing can leave an unindexed S3 object;
+retrying from the original workspace adopts it after verification. Refresh reads
+DynamoDB rather than listing S3, so it cannot discover orphaned objects without
+local source records. Preserve your workspace and original exports.
+
+## Preservation, cost, and limits
+
+The web importer reuses the existing Takeout importer, including JPEG/MP4 metadata
+embedding, album/year deduplication by filename and size, and its 10 GB per-file
+limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
+including sidecars and unsupported formats. The date shown is the imported file's
+modification time, usually restored from matched sidecar metadata. ZIP parts from
+unrelated exports should use separate import workspaces: the importer resume log
+uses source relative paths and does not distinguish two exports reusing a path.
+Metadata warnings appear in the terminal; inspect them before relying on dates.
+
+There is no application subscription or hosted web service. AWS bills for S3
+storage/requests, DynamoDB storage/reads/writes, and applicable data transfer.
+Full-content verification reads each object back to the host **on every migration
+retry and cloud refresh**, potentially transferring your entire indexed library.
+Cloud previews read additional bytes. Do not move this prefix to Glacier/Deep
+Archive while using interactive previews and verification; this app does not
+initiate archive restores. Costs depend on your region, volume and account; see
+[AWS S3 pricing](https://aws.amazon.com/s3/pricing/) and
+[DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/).
+
+No cloud resources, credentials, or real media are needed for automated tests.
+Local tests cover failure recovery, hash verification, conflicts, remembered
+labels, request authentication, and mocked AWS requests. They do not establish
+live IAM, KMS, or AWS account configuration. Verify a small live batch before
+using your full library. This workflow never deletes your Google library.
+
+## Toolchain security review (2026-12-15)
+
+The initial implementation was tested using the existing Go 1.25.14 container.
+`govulncheck` reported 17 findings with reachable symbols in that toolchain and
+`golang.org/x/text v0.35.0`, plus additional imported-package/module advisories.
+This is not a clean security scan; reachability is not proof that every reported
+issue is exploitable in this application. No reachable finding was reported for
+the newly added AWS SDK or bbolt versions.
+
+The toolchain update is pending the user's decision because it raises the build
+requirement and changes the devcontainer base image. The recommended remediation
+is Go 1.27.5 and patched networking/text/system dependencies, followed by a fresh
+scan and complete verification. See the [Go downloads](https://go.dev/dl/),
+[Go HTTP advisory](https://pkg.go.dev/vuln/GO-2026-7052), and
+[Unicode normalization advisory](https://pkg.go.dev/vuln/GO-2026-5970).

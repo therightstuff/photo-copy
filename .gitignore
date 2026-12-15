@@ -9,3 +9,6 @@ docs/superpowers/specs
 # Keep private migration data outside version control.
 migration-data/
 __pycache__/
+
+# Cross-compiled host executables.
+dist/

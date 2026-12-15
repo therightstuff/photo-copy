@@ -1,0 +1,197 @@
+// Optional DOM integration check. See CONTRIBUTING.md for the isolated jsdom setup.
+"use strict";
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const { mkdtempSync, rmSync } = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { once } = require("node:events");
+const { JSDOM, CookieJar, VirtualConsole } = require("jsdom");
+const binary = process.argv[2];
+if (!binary)
+  throw new Error(
+    "Usage: node scripts/test-library-ui.cjs /absolute/path/to/photo-copy",
+  );
+const root = mkdtempSync(path.join(os.tmpdir(), "photo-copy-ui-"));
+let child;
+let dom;
+async function until(predicate, description) {
+  const deadline = Date.now() + 15000;
+  while (!(await predicate())) {
+    if (Date.now() > deadline) throw new Error("Timed out: " + description);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+(async () => {
+  try {
+    execFileSync("python3", [
+      "-c",
+      `import base64,json,pathlib,sys,zipfile
+root=pathlib.Path(sys.argv[1]);takeout=root/'takeout';takeout.mkdir()
+with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
+ z.writestr('Takeout/Google Photos/Album/photo.png',base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6R0AAAAASUVORK5CYII='))
+ z.writestr('Takeout/Google Photos/Album/photo.png.json',json.dumps({'title':'Synthetic photo','photoTakenTime':{'timestamp':'1680000000'}}))`,
+      root,
+    ]);
+    child = spawn(
+      binary,
+      ["serve", "--port", "0", "--workspace", path.join(root, "library")],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const launch = await new Promise((resolve, reject) => {
+      let stdout = "";
+      const timeout = setTimeout(
+        () => reject(new Error("Server launch URL not received: " + stderr)),
+        15000,
+      );
+      child.on("error", reject);
+      child.on("exit", (code) =>
+        reject(new Error("Server exited: " + code + " " + stderr)),
+      );
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+        const match = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/#[A-Za-z0-9]+/);
+        if (match) {
+          clearTimeout(timeout);
+          resolve(match[0]);
+        }
+      });
+    });
+    const jar = new CookieJar();
+    const errors = [];
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on("jsdomError", (error) => errors.push(error.message));
+    dom = await JSDOM.fromURL(launch, {
+      cookieJar: jar,
+      resources: "usable",
+      runScripts: "dangerously",
+      pretendToBeVisual: true,
+      virtualConsole,
+      beforeParse(window) {
+        window.HTMLDialogElement.prototype.showModal = function () {
+          this.open = true;
+        };
+        window.HTMLDialogElement.prototype.close = function () {
+          this.open = false;
+          this.dispatchEvent(new window.Event("close"));
+        };
+        window.fetch = async (input, options = {}) => {
+          const url = new URL(input, window.location.href).href;
+          const headers = new Headers(options.headers);
+          const cookie = jar.getCookieStringSync(url);
+          if (cookie) headers.set("Cookie", cookie);
+          if (options.method && options.method !== "GET")
+            headers.set("Origin", window.location.origin);
+          const response = await fetch(url, { ...options, headers });
+          for (const cookie of response.headers.getSetCookie())
+            jar.setCookieSync(cookie, url);
+          return response;
+        };
+      },
+    });
+    const window = dom.window;
+    const $ = (id) => window.document.getElementById(id);
+    const submit = (id) =>
+      $(id).dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+    await until(
+      () => $("cards").textContent.includes("library is empty"),
+      "initial authenticated catalog",
+    );
+    assert.equal(
+      window.location.hash,
+      "",
+      "launch token must be removed from the URL",
+    );
+    assert.deepEqual(
+      Array.from(
+        $("filters").elements.status.options,
+        (option) => option.value,
+      ),
+      ["", "pending", "migrated", "dirty", "error"],
+    );
+    $("poll").value = "0";
+    $("poll").dispatchEvent(new window.Event("change"));
+    $("takeout").value = path.join(root, "takeout");
+    submit("import-form");
+    await until(async () => {
+      const s = await (await window.fetch("/api/status")).json();
+      return s.job.kind && !s.job.running;
+    }, "Takeout extraction");
+    $("reload").click();
+    await until(
+      () => $("cards").textContent.includes("photo.png"),
+      "imported card",
+    );
+    assert.equal($("total").textContent, "1");
+    $("cards").querySelector(".media-name").click();
+    assert.equal($("editor").open, true);
+    $("category").value = "Travel";
+    $("tags").value = "Family";
+    $("tag-suggestion").value = "Summer";
+    $("add-tag").click();
+    submit("edit-form");
+    await until(
+      () => !$("editor").open && $("cards").textContent.includes("summer"),
+      "saved labels",
+    );
+    assert($("known-tags").querySelector('option[value="family"]'));
+    assert($("known-tags").querySelector('option[value="summer"]'));
+    $("filters").elements.tag.value = "missing";
+    submit("filters");
+    await until(
+      () => $("cards").textContent.includes("No media matches"),
+      "empty filtered state",
+    );
+    $("filters").elements.tag.value = "family";
+    submit("filters");
+    await until(
+      () => $("cards").textContent.includes("photo.png"),
+      "exact-tag query",
+    );
+    $("cards").querySelector(".media-name").click();
+    $("category").value = "";
+    $("tags").value = "";
+    submit("edit-form");
+    await until(
+      () =>
+        !$("editor").open &&
+        $("cards").textContent.includes("No media matches"),
+      "cleared labels",
+    );
+    assert(
+      $("known-tags").querySelector('option[value="family"]'),
+      "removed tags must remain suggestions",
+    );
+    assert(
+      $("known-categories").querySelector('option[value="Travel"]'),
+      "removed categories must remain suggestions",
+    );
+    assert.equal($("migrate").disabled, true, "offline mode cannot upload");
+    assert.deepEqual(errors, [], "client-side errors");
+    console.log(
+      "UI DOM integration passed: login, import, preview controls, remembered labels, filters, and offline guard.",
+    );
+  } finally {
+    if (dom) dom.window.close();
+    if (
+      child &&
+      child.pid &&
+      child.exitCode === null &&
+      child.signalCode === null
+    ) {
+      const stopped = once(child, "exit");
+      child.kill("SIGTERM");
+      await stopped;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

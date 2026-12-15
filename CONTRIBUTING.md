@@ -173,3 +173,29 @@ only after verifying its provenance. Update scripts do not run on container star
 
 photo-copy is licensed under the MIT license
 
+
+## Local library web app
+
+Build and test inside the devcontainer. `scripts/build-host.sh darwin arm64`
+produces a standalone Apple Silicon host binary (choose the appropriate OS/arch
+for other hosts). Run it from a host terminal with `serve`; see
+[LOCAL_LIBRARY.md](LOCAL_LIBRARY.md). The production app has no Node dependency.
+
+`go test ./internal/catalog` covers the HTTP API, persistent checkpoints, remembered
+labels, conflict resolution, selected batches, cancellation, and mocked AWS
+requests. `go test -race ./internal/catalog` checks the coordinator's concurrency.
+
+An optional DOM integration check exercises the shipped HTML/JavaScript against
+a real local server and synthetic Takeout ZIP. With a trusted Node 24+ installed
+inside the devcontainer, install its test-only dependency outside the checkout:
+
+```bash
+npm install --prefix /tmp/photo-copy-ui-tools --ignore-scripts jsdom@27.4.0
+go build -o /tmp/photo-copy ./cmd/photo-copy
+NODE_PATH=/tmp/photo-copy-ui-tools/node_modules \
+  node scripts/test-library-ui.cjs /tmp/photo-copy
+```
+
+The DOM test simulates dialog behavior; it does not validate browser rendering,
+video codecs, or layout. Use a real host browser for those checks. No AWS account
+or credentials are used by this test.
