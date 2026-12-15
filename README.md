@@ -32,8 +32,9 @@ including installed extensions. Your host `~/.agents` is mounted read/write at
 `/home/developer/.agents`; create that host directory before opening the container.
 Apply configuration changes with **Dev Containers: Rebuild Container**.
 It does not configure host credential, photo-library, or Docker-socket mounts.
-Review your editor's credential-forwarding settings before opening an untrusted
-checkout; container configuration alone does not isolate editor extensions.
+VS Code can forward your host SSH agent for Git authentication and copy your
+host Git configuration. Private SSH key files stay on the host. See
+[SSH setup](CONTRIBUTING.md#host-git-over-ssh) before rebuilding.
 No setup or tests run automatically when the container starts.
 
 Inside the container:
