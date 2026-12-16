@@ -567,5 +567,23 @@ footer {
   overflow: auto;
 }
 
-#sorts { display: flex; flex-wrap: wrap; gap: .5rem; }
-.sort-row { display: flex; align-items: end; gap: .35rem; }
+#sorts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.sort-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 0.8rem;
+}
+.sort-row label { width: 150px; }
+.sort-row select { font-size: 0.8rem; padding: 7px; }
+.sort-row > select { width: 120px; }
+.sort-row button { width: auto; padding: 7px 10px; font-size: 0.8rem; }
+
