@@ -77,6 +77,11 @@ import tempfile
 import tomllib
 import json
 assert os.getuid() != 0, "Container must run as non-root"
+node_version = subprocess.check_output(["node", "--version"], text=True).strip()
+assert node_version.startswith("v24."), "Expected Node.js 24: " + node_version
+for tool in ("npm", "npx"):
+    subprocess.run([tool, "--version"], check=True, capture_output=True)
+subprocess.run(["node", "--eval", "if (1 + 1 !== 2) process.exit(1)"], check=True)
 agents = Path.home() / ".agents"
 marker = agents / "fixture.txt"
 created = agents / "created-by-container.txt"
