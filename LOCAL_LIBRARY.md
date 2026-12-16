@@ -487,6 +487,9 @@ History and logs live in the workspace's `catalog.db` and survive restarts.
 They can include local paths, filenames and error details. They stay local
 and have no automatic expiry, so allow space for large imports.
 
+To investigate a failed job or pass it to an agent in another environment, use
+the [troubleshooting guide](TROUBLESHOOTING.md).
+
 ### Restart from the browser
 
 Choose **Restart app** and confirm to stop active work, close the workspace, and

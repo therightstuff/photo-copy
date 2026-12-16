@@ -19,19 +19,13 @@ claiming completion.
 
 After any loop of work, always commit the changes. This allows usage of roborev to review the changes.
 
-## Hand over work that needs access outside the workspace
+## Troubleshoot and hand over across environments
 
-When a task needs files, applications, or other resources you cannot access
-from this workspace, create a Markdown handover in `handovers/` and link to
-it in your response. The user will run a separate agent with the necessary
-access and bring back its results.
-
-Write a self-contained request with the goal, what you observed and already
-checked, the exact evidence or action needed, and any access limits. Ask the
-outside agent to record its findings, uncertainty, and any changes it made in
-a **Results** section of the same file or return them as Markdown. Finish any
-independent work you can do in the workspace. Keep handovers and returned
-results local and include only the data needed to complete the task.
+Use the [troubleshooting guide](TROUBLESHOOTING.md) to diagnose failed jobs and
+decide which checks belong on the host or in the devcontainer. If the task
+requires access this session lacks, finish the independent checks, then use the
+[handover protocol](TROUBLESHOOTING.md#hand-over-between-the-host-and-the-devcontainer).
+Give the user the local handover path and the environment for the receiving agent.
 
 ## Build & Run
 
