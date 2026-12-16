@@ -106,6 +106,8 @@ not a multiuser or LAN server. Local processes can access the app.
    it corrected. Keep all ZIP parts together so dates can be read from
    supplemental metadata in a different part, including numbered sidecars
    such as `photo.supplemental-metadata(12).json` for `photo(12).jpg`.
+   If Takeout includes an edited copy without its own sidecar, it can use the
+   capture date from the uniquely matched original in the same folder.
    Re-import can recover a JPEG’s original EXIF capture date when
    the sidecar has no usable capture timestamp. If a photo also appears in a
    year folder, re-import can use the sidecar for that copy after matching

@@ -361,6 +361,14 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 		photoDate = takeoutFileFallback(root, destPath, entry.zipModTime)
 	}
 
+	// A sibling's sidecar supplies the capture date but may describe other edits.
+	if entry.sharedSidecar {
+		if !photoDate.IsZero() {
+			setTakeoutFileTime(log, root, destPath, photoDate, result)
+		}
+		return photoDate
+	}
+
 	ext := strings.ToLower(filepath.Ext(destPath))
 
 	// Set MP4 container creation time before XMP (gomp4 can't parse UUID boxes).

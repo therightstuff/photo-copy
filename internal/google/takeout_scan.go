@@ -189,15 +189,16 @@ func isYearFolder(name string) bool {
 
 // mediaEntry represents a single media file found in a Takeout zip.
 type mediaEntry struct {
-	zipPath      string
-	entryName    string // full path within the zip
-	folderName   string // immediate parent folder name
-	basename     string
-	size         uint64 // uncompressed file size
-	isYearFolder bool
-	skip         bool      // true if deduped away
-	jsonEntry    *zipEntry // matched JSON sidecar, if any
-	zipModTime   time.Time // modification time from zip entry header
+	zipPath       string
+	entryName     string // full path within the zip
+	folderName    string // immediate parent folder name
+	basename      string
+	size          uint64 // uncompressed file size
+	isYearFolder  bool
+	skip          bool      // true if deduped away
+	jsonEntry     *zipEntry // matched JSON sidecar, if any
+	sharedSidecar bool      // inherited from the unedited copy
+	zipModTime    time.Time // modification time from zip entry header
 }
 
 // zipEntry is a lightweight reference to a zip file entry (used for JSON sidecars).
@@ -284,6 +285,8 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 			}
 		}
 
+		shareOriginalSidecars(mediaByName)
+
 		for _, me := range fc.mediaEntries {
 			allMedia = append(allMedia, me)
 			if !me.isYearFolder {
@@ -304,6 +307,31 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 	}
 
 	return &scanIndex{media: allMedia}, nil
+}
+
+// shareOriginalSidecars covers Takeout's separate edited and unedited copies
+// when Google exports one sidecar for both. A sidecar matched to the edited copy
+// already takes priority. Repeated filenames cannot establish a unique pair.
+func shareOriginalSidecars(mediaByName map[string][]*mediaEntry) {
+	for name, entries := range mediaByName {
+		if len(entries) != 1 || entries[0].jsonEntry != nil {
+			continue
+		}
+		ext := filepath.Ext(name)
+		stem := strings.TrimSuffix(name, ext)
+		for _, suffix := range editedSuffixes {
+			originalStem, edited := strings.CutSuffix(stem, suffix)
+			if !edited {
+				continue
+			}
+			originals := mediaByName[originalStem+ext]
+			if len(originals) == 1 && originals[0].jsonEntry != nil && !originals[0].sharedSidecar {
+				entries[0].jsonEntry = originals[0].jsonEntry
+				entries[0].sharedSidecar = true
+			}
+			break
+		}
+	}
 }
 
 // scanOneZip scans a single zip file and adds its media and JSON entries to

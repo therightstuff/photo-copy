@@ -309,3 +309,97 @@ func TestHTTPNumberedSupplementalSidecarAcrossZIPParts(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPEditedTakeoutCopyUsesOriginalSidecar(t *testing.T) {
+	const original = "phone-photo.jpg"
+	const edited = "phone-photo-edited.jpg"
+	const explicit = "separate-edited.jpg"
+	const ambiguous = "duplicate-edited.jpg"
+	// Use distinct JPEG comment segments so the two versions never deduplicate.
+	jpeg := func(comment string) string {
+		return "\xff\xd8\xff\xfe" + string([]byte{0, byte(len(comment) + 2)}) + comment + "\xff\xd9"
+	}
+	editedBytes := jpeg("edited content")
+	dir := takeoutFixture(t, map[string]string{
+		original: jpeg("original content"),
+		edited:   editedBytes,
+		"phone-photo.jpg.supplemental-metadata.json": `{"photoTakenTime":{"timestamp":"1536425466"}}`,
+		"separate.jpg":             jpeg("a different original"),
+		explicit:                   jpeg("a different edit"),
+		"separate.jpg.json":        `{"photoTakenTime":{"timestamp":"1536425466"}}`,
+		"separate-edited.jpg.json": `{"photoTakenTime":{"timestamp":"1536511866"}}`,
+		"duplicate.jpg":            jpeg("first possible original"),
+		ambiguous:                  jpeg("edit with ambiguous original"),
+		"duplicate.jpg.json":       `{"photoTakenTime":{"timestamp":"1536425466"}}`,
+	})
+	duplicatePart := takeoutFixture(t, map[string]string{"duplicate.jpg": jpeg("second possible original")})
+	if err := os.Rename(filepath.Join(duplicatePart, "takeout.zip"), filepath.Join(dir, "takeout-2.zip")); err != nil {
+		t.Fatal(err)
+	}
+	wants := map[string]time.Time{
+		original: time.Unix(1536425466, 0),
+		edited:   time.Unix(1536425466, 0),
+		explicit: time.Unix(1536511866, 0),
+	}
+	for _, endpoint := range []string{"import", "reimport"} {
+		t.Run(endpoint, func(t *testing.T) {
+			a := openTest(t, nil)
+			settings, err := a.configureSource("Edited versions", dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if endpoint == "reimport" {
+				root := filepath.Join("sources", settings.Active)
+				if err := a.root.MkdirAll(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for filename, data := range map[string]string{
+					original: jpeg("original content"), edited: editedBytes,
+					explicit: jpeg("a different edit"), ambiguous: jpeg("edit with ambiguous original"),
+				} {
+					path := filepath.Join(root, filename)
+					if err := a.root.WriteFile(path, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+					old := time.Unix(1797321600, 0)
+					if err := a.root.Chtimes(path, old, old); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := a.discover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const host = "127.0.0.1:8787"
+			w := request(a.Handler(host), "POST", "/api/"+endpoint, host, "http://"+host, "", "{}")
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("%s: %d %s", endpoint, w.Code, w.Body)
+			}
+			waitJob(t, a)
+			if job := a.jobState(); job.Error != "" {
+				t.Fatal(job.Error)
+			}
+			seen := make(map[string]bool)
+			for _, item := range listSortedItems(t, a, "") {
+				if want, ok := wants[item.Name]; ok {
+					seen[item.Name] = true
+					if !item.Date.Equal(want) {
+						t.Errorf("%s has date %s, want %s", item.Name, item.Date, want)
+					}
+				}
+				if item.Name == edited && item.Size != int64(len(editedBytes)) {
+					t.Errorf("edited JPEG was rewritten despite inheriting only the date")
+				}
+				if item.Name == ambiguous {
+					seen[ambiguous] = true
+					if item.Date.Equal(wants[original]) {
+						t.Errorf("copied the sidecar despite ambiguous originals: %s", item.Date)
+					}
+				}
+			}
+			if len(seen) != 4 {
+				t.Fatalf("missing expected catalog entries: %v", seen)
+			}
+		})
+	}
+}
