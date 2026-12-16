@@ -235,6 +235,19 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "imported card",
     );
     assert.equal($("total").textContent, "1");
+    const thumbnail = $("cards").querySelector(".thumbnail");
+    const thumbnailImage = thumbnail.querySelector("img");
+    assert.equal(thumbnail.getAttribute("aria-label"), "Preview photo.png");
+    assert.equal(thumbnailImage.getAttribute("loading"), "lazy");
+    const imageResponse = await window.fetch(thumbnailImage.src);
+    assert.equal(imageResponse.status, 200);
+    assert.equal(imageResponse.headers.get("content-type"), "image/png");
+    thumbnail.click();
+    assert.equal($("editor").open, true);
+    assert.equal($("preview").querySelector("img").src, thumbnailImage.src);
+    $("close-editor").click();
+    thumbnailImage.dispatchEvent(new window.Event("error"));
+    assert.equal(thumbnail.textContent, "Preview unavailable");
     const sourceStatus = await (await window.fetch("/api/status")).json();
     assert.equal(sourceStatus.takeoutDirectory, path.join(root, "takeout"));
     $("takeout").value = "unsaved directory edit";
@@ -271,6 +284,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       () => $("cards").textContent.includes("No media matches"),
       "empty filtered state",
     );
+    assert.equal($("cards").querySelectorAll(".thumbnail").length, 0);
     $("filters").elements.tag.value = "family";
     submit("filters");
     await until(

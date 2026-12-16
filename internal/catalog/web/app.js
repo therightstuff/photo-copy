@@ -90,6 +90,9 @@ async function load(offset = page.offset) {
     name.addEventListener("click", () => edit([item.id]));
     card.append(
       top,
+      ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name)
+        ? [thumbnail(item)]
+        : []),
       name,
       node(
         "p",
@@ -138,6 +141,22 @@ async function load(offset = page.offset) {
   $("previous").disabled = !page.offset;
   $("next").disabled = page.offset + page.limit >= page.matched;
   selectionState();
+}
+function thumbnail(item) {
+  const button = node("button", undefined, "thumbnail");
+  button.type = "button";
+  button.setAttribute("aria-label", "Preview " + item.name);
+  button.addEventListener("click", () => edit([item.id]));
+  const image = node("img");
+  image.alt = "";
+  image.setAttribute("loading", "lazy");
+  image.setAttribute("decoding", "async");
+  image.addEventListener("error", () => {
+    button.replaceChildren(node("span", "Preview unavailable"));
+  }, { once: true });
+  image.src = "/api/media/" + item.id;
+  button.append(image);
+  return button;
 }
 function edit(ids) {
   editing = ids;
