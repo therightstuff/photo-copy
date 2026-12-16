@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/briandeitte/photo-copy/internal/media"
 )
@@ -167,11 +168,12 @@ const (
 )
 
 type metadataEdit struct {
-	IDs         []string `json:"ids"`
-	Title       *string  `json:"title"`
-	Description *string  `json:"description"`
-	Category    string   `json:"category"`
-	Tags        []string `json:"tags"`
+	IDs         []string   `json:"ids"`
+	Title       *string    `json:"title"`
+	Description *string    `json:"description"`
+	Date        *time.Time `json:"date"`
+	Category    string     `json:"category"`
+	Tags        []string   `json:"tags"`
 }
 
 // Edit remembers manual labels; migrated records become dirty until synchronized.
@@ -181,8 +183,11 @@ func (a *App) Edit(ids []string, category string, tags []string) error {
 
 func (a *App) edit(change metadataEdit) error {
 	ids := change.IDs
-	if (change.Title != nil || change.Description != nil) && len(ids) != 1 {
-		return fmt.Errorf("edit the title and description one item at a time")
+	if (change.Title != nil || change.Description != nil || change.Date != nil) && len(ids) != 1 {
+		return fmt.Errorf("edit the title, description and date one item at a time")
+	}
+	if change.Date != nil && change.Date.IsZero() {
+		return fmt.Errorf("date must be a valid timestamp")
 	}
 	if change.Title != nil && len(*change.Title) > maxTitleBytes {
 		return fmt.Errorf("title must be at most %d bytes", maxTitleBytes)
@@ -220,6 +225,9 @@ func (a *App) edit(change metadataEdit) error {
 		}
 		if change.Description != nil {
 			items[n].Description = strings.TrimSpace(*change.Description)
+		}
+		if change.Date != nil {
+			items[n].Date = *change.Date
 		}
 		items[n].Tags = clean
 		items[n].Category = category

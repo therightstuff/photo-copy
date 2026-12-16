@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func request(h http.Handler, method, path, host, origin, token, body string) *httptest.ResponseRecorder {
@@ -191,7 +192,7 @@ func TestMediaDetailsEditSearchAndSync(t *testing.T) {
 			t.Fatal(w.Body.String())
 		}
 	}
-	save(`"title":"Sunset","description":"Last night\non the coast"`)
+	save(`"title":"Sunset","description":"Last night\non the coast","date":"2001-02-03T04:05:06Z"`)
 	save(`"category":"Travel","tags":["family"]`)
 	for _, q := range []string{"sunset", "COAST", "photo.png"} {
 		w := request(h, "GET", "/api/items?q="+q, host, "", "", "")
@@ -215,7 +216,7 @@ func TestMediaDetailsEditSearchAndSync(t *testing.T) {
 	}
 	waitJob(t, b)
 	got := onlyItem(t, b)
-	if got.Name != i.Name || got.Title != "Sunset" || got.Description != "Last night\non the coast" || got.Category != "Travel" {
+	if got.Name != i.Name || got.Title != "Sunset" || got.Description != "Last night\non the coast" || got.Category != "Travel" || got.Date.Format(time.RFC3339) != "2001-02-03T04:05:06Z" {
 		t.Fatalf("cloud copy: %+v", got)
 	}
 	save(`"title":"  ","description":""`)

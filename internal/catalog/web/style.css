@@ -481,6 +481,20 @@ dialog::backdrop {
 #edit-title {
   overflow-wrap: anywhere;
 }
+#preview-metadata {
+  text-align: center;
+  color: #526365;
+}
+#preview-metadata .date-edit {
+  padding: 2px 7px;
+  font-size: 0.9rem;
+}
+#date-field {
+  margin-top: 8px;
+}
+#date-field:not([hidden]) {
+  display: block;
+}
 dialog #details {
   font-size: 0.72rem;
   overflow-wrap: anywhere;

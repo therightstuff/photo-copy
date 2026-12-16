@@ -311,6 +311,14 @@
           <button type="button" class="secondary dialog-close" id="close-editor" aria-label="Close" title="Close">×</button>
         </div>
         <div id="preview"></div>
+        <div id="preview-metadata" hidden>
+          <span id="media-date-display"></span>
+          <button type="button" class="secondary date-edit" id="edit-date" aria-label="Edit date and time" title="Edit date and time">✎</button>
+          <span id="media-size"></span>
+          <label id="date-field" hidden>Date and time (local)
+            <input id="media-date" type="datetime-local" step="1" />
+          </label>
+        </div>
         <p id="details"></p>
         <section class="warning" id="item-warnings" hidden>
           <h3>Import warnings</h3>

@@ -184,6 +184,17 @@ function edit(ids) {
   $("item-warnings").hidden = !item?.warnings?.length;
   $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
   $("preview").replaceChildren();
+  $("preview-metadata").hidden = !item;
+  $("date-field").hidden = true;
+  $("media-date").required = false;
+  $("edit-date").hidden = false;
+  const date = item ? new Date(item.date) : null;
+  const validDate = date && !Number.isNaN(date.getTime()) && date.getUTCFullYear() > 1;
+  $("media-date-display").textContent = validDate ? date.toLocaleString() : "Date unavailable";
+  $("media-date").value = validDate
+    ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+    : "";
+  $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
   if (item) {
     const isVideo = /\.(mp4|mov|avi|mkv)$/i.test(item.name);
     const preview = node(isVideo ? "video" : "img");
@@ -512,11 +523,17 @@ const unsaved = $("unsaved");
 let originalValues;
 
 function editorValues() {
-  return [$("media-title"), $("media-description"), $("category"), tags].map(
+  return [$("media-title"), $("media-description"), $("category"), tags, $("media-date")].map(
     (field) => field.value,
   );
 }
 
+$("edit-date").onclick = () => {
+  $("date-field").hidden = false;
+  $("edit-date").hidden = true;
+  $("media-date").required = true;
+  $("media-date").focus();
+};
 bindDismissal($("history"));
 bindDismissal($("restart-confirm"));
 bindDismissal(unsaved);
@@ -732,6 +749,8 @@ editForm.addEventListener("submit", (e) => {
     ids: editing,
     title: $("media-details").hidden ? undefined : $("media-title").value,
     description: $("media-details").hidden ? undefined : $("media-description").value,
+    date: $("media-date").value !== originalValues[4] && $("media-date").value
+      ? new Date($("media-date").value).toISOString() : undefined,
     category: $("category").value,
     tags: enteredTags(),
   }));
