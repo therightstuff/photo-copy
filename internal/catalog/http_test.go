@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,39 @@ func TestHTTPLabelSuggestionsAndFiltering(t *testing.T) {
 	if len(result.Items) != 0 || result.Matched != 0 {
 		t.Fatal("tag filter did not apply")
 	}
+}
+
+func TestHTTPForgetTagsAfterLastUseAcrossSources(t *testing.T) {
+	a := openTest(t, nil)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host)
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if err := a.store.PutMany([]Item{
+		{Asset: Asset{ID: first, Tags: []string{"family", "summer"}}, Paths: []string{"sources/home/photo.png"}},
+		{Asset: Asset{ID: second, Tags: []string{"family"}}, Paths: []string{"sources/work/photo.png"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clearAndCheck := func(id string, want []string) {
+		t.Helper()
+		body := `{"ids":["` + id + `"],"tags":[]}`
+		w := request(h, "POST", "/api/edit", host, "http://"+host, "", body)
+		if w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+		w = request(h, "GET", "/api/items?source=home", host, "", "", "")
+		var result struct {
+			Tags []string `json:"tags"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Tags == nil || !slices.Equal(result.Tags, want) {
+			t.Fatalf("got suggestions %v, want %v", result.Tags, want)
+		}
+	}
+	clearAndCheck(first, []string{"family"})
+	clearAndCheck(second, []string{})
 }
 
 func TestHTTPBatchMigrationAndRangePreview(t *testing.T) {

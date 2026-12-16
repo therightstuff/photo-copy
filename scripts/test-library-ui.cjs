@@ -519,8 +519,8 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "cleared labels",
     );
     assert(
-      $("known-tags").querySelector('option[value="family"]'),
-      "removed tags must remain suggestions",
+      !$("known-tags").querySelector("option"),
+      "unused tags must disappear from suggestions",
     );
     assert(
       $("known-categories").querySelector('option[value="Travel"]'),

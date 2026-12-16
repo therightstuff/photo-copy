@@ -67,6 +67,23 @@ func OpenStore(dir, destination string) (*Store, error) {
 				return e
 			}
 		}
+		// Older workspaces saved every tag ever used. Current tags come
+		// directly from items, so only category history needs to persist.
+		vocab := tx.Bucket([]byte("vocabulary"))
+		var obsolete []string
+		if e = vocab.ForEach(func(k, _ []byte) error {
+			if strings.HasPrefix(string(k), "tag:") {
+				obsolete = append(obsolete, string(k))
+			}
+			return nil
+		}); e != nil {
+			return e
+		}
+		for _, key := range obsolete {
+			if e = vocab.Delete([]byte(key)); e != nil {
+				return e
+			}
+		}
 		_, e = tx.CreateBucketIfNotExists([]byte("items"))
 		return e
 	})
@@ -96,7 +113,7 @@ func (s *Store) Get(id string) (Item, error) {
 // Put atomically persists one asset.
 func (s *Store) Put(item Item) error { return s.PutMany([]Item{item}) }
 
-// PutMany commits a label batch and its remembered vocabulary in one transaction.
+// PutMany commits a label batch and its category history in one transaction.
 func (s *Store) PutMany(items []Item) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		vocab := tx.Bucket([]byte("vocabulary"))
@@ -126,11 +143,6 @@ func (s *Store) PutMany(items []Item) error {
 			data, err := json.Marshal(item)
 			if err != nil {
 				return err
-			}
-			for _, tag := range item.Tags {
-				if err = vocab.Put([]byte("tag:"+tag), []byte{1}); err != nil {
-					return err
-				}
 			}
 			if item.Category != "" {
 				if err = vocab.Put([]byte("category:"+item.Category), []byte{1}); err != nil {
@@ -176,16 +188,12 @@ func normalizeTags(tags []string) ([]string, error) {
 	return clean, nil
 }
 
-// Vocabulary returns labels ever saved, including labels no longer on an item.
-func (s *Store) Vocabulary() (tags, categories []string, err error) {
-	tags = []string{}
+// SavedCategories includes categories no longer assigned to any item.
+func (s *Store) SavedCategories() (categories []string, err error) {
 	categories = []string{}
 	err = s.db.View(func(tx *bolt.Tx) error {
 		return tx.Bucket([]byte("vocabulary")).ForEach(func(k, _ []byte) error {
 			key := string(k)
-			if v, ok := strings.CutPrefix(key, "tag:"); ok {
-				tags = append(tags, v)
-			}
 			if v, ok := strings.CutPrefix(key, "category:"); ok {
 				categories = append(categories, v)
 			}

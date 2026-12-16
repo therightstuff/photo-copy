@@ -150,14 +150,11 @@ func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 	if err := a.Edit([]string{i.ID}, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	tags, categories, err := a.store.Vocabulary()
-	if err != nil || !slices.Contains(tags, "holiday") || !slices.Contains(categories, "Family") {
-		t.Fatalf("lost vocabulary: %v %v %v", tags, categories, err)
-	}
-	// Store close/reopen proves both labels and partial-sync state are durable.
-	if err = a.store.Close(); err != nil {
+	// Category history and partial-sync state survive a restart.
+	if err := a.store.Close(); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	a.store, err = OpenStore(a.opts.Workspace, destination(a.opts))
 	if err != nil {
 		t.Fatal(err)
@@ -166,9 +163,9 @@ func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 	if !i.Dirty || !i.Migrated {
 		t.Fatalf("restart lost state: %+v", i)
 	}
-	tags, _, err = a.store.Vocabulary()
-	if err != nil || !slices.Contains(tags, "holiday") {
-		t.Fatalf("restart lost tag suggestions: %v %v", tags, err)
+	categories, err := a.store.SavedCategories()
+	if err != nil || !slices.Contains(categories, "Family") || len(i.Tags) != 0 {
+		t.Fatalf("unexpected labels after restart: %v %v %v", categories, i.Tags, err)
 	}
 }
 

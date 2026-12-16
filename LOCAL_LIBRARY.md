@@ -117,8 +117,9 @@ not a multiuser or LAN server. Local processes can access the app.
    opens all saved suggestions. **All tags** stays unfiltered as you type.
    Click a tag there to add it or click a selected tag to remove it.
    Saving trims, lowercases, and deduplicates tags. Categories keep their
-   capitalization. Saved suggestions remain available after their last use
-   is removed.
+   capitalization. Category suggestions stay available even after their last use.
+   A tag disappears from suggestions when you remove it from the last item
+   in the workspace, across all sources. You can type it again at any time.
 
 Each source gets a stable ID, its own extraction directory under
 `media/sources/<id>/`, and its own import log. Keep separate host directories for
@@ -364,8 +365,8 @@ in S3. Previewing does not automatically download a permanent local copy.
 
 ## Data model and query contract
 
-Local bbolt transactions persist media records, local paths, labels, remembered
-vocabulary, and per-item migration state. DynamoDB stores portable metadata only:
+Local bbolt transactions persist media records, local paths, labels, category
+history, and per-item migration state. DynamoDB stores portable metadata only:
 SHA-256, display filename, byte size, date, category, tags, object key, and opaque
 revision. Private host paths and AWS credentials are never sent in these records.
 

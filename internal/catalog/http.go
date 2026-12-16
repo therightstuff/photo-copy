@@ -206,11 +206,14 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	limit := 40
 	items := []Item{}
 	tags := map[string]bool{}
-	categories := map[string]bool{}
 	total, matched, migrated, dirty := 0, 0, 0, 0
 	err := a.store.Each(func(i Item) error {
 		if err := r.Context().Err(); err != nil {
 			return err
+		}
+		// Suggestions span the workspace, even when viewing one source.
+		for _, tag := range i.Tags {
+			tags[tag] = true
 		}
 		if source := query.Get("source"); source != "" && !sourceMatches(i, source) {
 			return nil
@@ -221,12 +224,6 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		}
 		if i.Dirty {
 			dirty++
-		}
-		for _, t := range i.Tags {
-			tags[t] = true
-		}
-		if i.Category != "" {
-			categories[i.Category] = true
 		}
 		switch query.Get("status") {
 		case "pending":
@@ -276,26 +273,16 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot read local catalog", http.StatusInternalServerError)
 		return
 	}
-	ts, cs, vocabErr := a.store.Vocabulary()
+	cs, vocabErr := a.store.SavedCategories()
 	if vocabErr != nil {
 		http.Error(w, "Cannot read saved labels", http.StatusInternalServerError)
 		return
 	}
-	for _, t := range ts {
-		tags[t] = true
-	}
-	for _, c := range cs {
-		categories[c] = true
-	}
-	ts, cs = []string{}, []string{}
+	ts := make([]string, 0, len(tags))
 	for t := range tags {
 		ts = append(ts, t)
 	}
-	for c := range categories {
-		cs = append(cs, c)
-	}
 	slices.Sort(ts)
-	slices.Sort(cs)
 	writeJSON(w, map[string]any{"items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
