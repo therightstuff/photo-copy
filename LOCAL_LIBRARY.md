@@ -103,7 +103,10 @@ not a multiuser or LAN server. Local processes can access the app.
    For an earlier import with incorrect dates, choose **Re-import dates** with
    the original ZIPs still in the selected source folder. This checks for
    items that used the extraction or ZIP date, and reports how many dates
-   it corrected. It can recover a JPEG’s original EXIF capture date when
+   it corrected. Keep all ZIP parts together so dates can be read from
+   supplemental metadata in a different part, including numbered sidecars
+   such as `photo.supplemental-metadata(12).json` for `photo(12).jpg`.
+   Re-import can recover a JPEG’s original EXIF capture date when
    the sidecar has no usable capture timestamp. If a photo also appears in a
    year folder, re-import can use the sidecar for that copy after matching
    the media by content. It preserves manual dates and labels, and leaves files and cloud

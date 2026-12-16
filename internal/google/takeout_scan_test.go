@@ -504,3 +504,23 @@ func TestScanZips_DedupAcrossZips(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchJSONToMedia_NumberedSupplementalSuffix(t *testing.T) {
+	for _, tc := range []struct {
+		name, sidecar string
+		media         []string
+		want          string
+	}{
+		{"extension elided", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET].jpg", "[UNSET](554).jpg"}, "[UNSET](554).jpg"},
+		{"extension retained", "image.jpg.supplemental-metadata(11).json", []string{"image(11).png", "image(11).jpg"}, "image(11).jpg"},
+		{"number required", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET].jpg", "[UNSET](555).jpg"}, ""},
+		{"ambiguous type", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET](554).jpg", "[UNSET](554).png"}, ""},
+		{"duplicate entries across parts", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET](554).jpg", "[UNSET](554).jpg"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := matchJSONToMedia(tc.sidecar, tc.media); got != tc.want {
+				t.Fatalf("match = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

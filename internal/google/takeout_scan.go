@@ -37,6 +37,8 @@ var editedSuffixes = []string{
 // image.jpg(11).json comes from image(11).jpg
 var bracketSwapRe = regexp.MustCompile(`^(.+)(\.\w+)(\(\d+\))\.json$`)
 
+var numberedSuffix = regexp.MustCompile(`\(\d+\)$`)
+
 // matchJSONToMedia finds the media filename that a JSON sidecar belongs to.
 // Returns empty string if no match is found.
 // Rules applied in order: direct match, truncated (46-char), bracket swap,
@@ -58,6 +60,11 @@ func matchJSONToMedia(jsonName string, mediaNames []string) string {
 	normalizedJSON := jsonName
 	base := strings.TrimSuffix(normalizedJSON, ".json")
 	if i := strings.LastIndex(base, ".supplemental-"); i >= 0 {
+		if suffix := numberedSuffix.FindString(base[i:]); suffix != "" {
+			// Takeout can number the sidecar after the metadata suffix, even
+			// when it omitted the media extension from the sidecar name.
+			return matchNumberedSupplemental(base[:i], suffix, mediaNames)
+		}
 		normalizedJSON = base[:i] + ".json"
 	}
 
@@ -92,6 +99,31 @@ func matchJSONToMedia(jsonName string, mediaNames []string) string {
 	}
 
 	return ""
+}
+
+func matchNumberedSupplemental(base, suffix string, mediaNames []string) string {
+	ext := ""
+	if media.IsSupportedFile(base) {
+		ext = filepath.Ext(base)
+		base = strings.TrimSuffix(base, ext)
+	}
+	wanted := norm.NFC.String(base + suffix + ext)
+	matched := ""
+	for _, name := range mediaNames {
+		candidate := name
+		if ext == "" {
+			candidate = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		if norm.NFC.String(candidate) != wanted {
+			continue
+		}
+		if matched != "" {
+			// A number is only useful when it identifies one entry in the folder.
+			return ""
+		}
+		matched = name
+	}
+	return matched
 }
 
 // findMedia checks if baseName matches a media file directly, or with an

@@ -233,3 +233,79 @@ func TestHTTPImportUsesJPEGCaptureDateBeforeZIPDate(t *testing.T) {
 		t.Fatalf("unexpected Capture/EXIF ordering: %+v", got)
 	}
 }
+
+func TestHTTPNumberedSupplementalSidecarAcrossZIPParts(t *testing.T) {
+	const album = "Trip album"
+	const filename = "[UNSET](554).jpg"
+	const sampleJPEG = "\xff\xd8\xff\xd9"
+	capture := time.Unix(1310904000, 0).UTC()
+	exported := time.Date(2026, 12, 15, 11, 15, 34, 0, time.UTC)
+	dir := t.TempDir()
+	writePart := func(part, name, contents string) {
+		t.Helper()
+		f, err := os.Create(filepath.Join(dir, part))
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(f)
+		entry, err := z.CreateHeader(&zip.FileHeader{
+			Name: "Takeout/Google Photos/" + album + "/" + name, Modified: exported,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(contents)); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePart("002.zip", filename, sampleJPEG)
+	writePart("006.zip", "[UNSET].supplemental-metadata(554).json", `{"title":"[UNSET]","photoTakenTime":{"timestamp":"1310904000"}}`)
+
+	for _, legacy := range []bool{false, true} {
+		name := "import"
+		if legacy {
+			name = "reimport"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := openTest(t, nil)
+			settings, err := a.configureSource("Numbered export", dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacy {
+				path := filepath.Join("sources", settings.Active, album, filename)
+				if err := a.root.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.root.WriteFile(path, []byte(sampleJPEG), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.root.Chtimes(path, exported, exported); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.discover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const host = "127.0.0.1:8787"
+			w := request(a.Handler(host), "POST", "/api/"+name, host, "http://"+host, "", "{}")
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+			}
+			waitJob(t, a)
+			if job := a.jobState(); job.Error != "" {
+				t.Fatal(job.Error)
+			}
+			items := listSortedItems(t, a, "")
+			if len(items) != 1 || items[0].Name != filename || !items[0].Date.Equal(capture) {
+				t.Fatalf("expected the numbered photo with the date from the second ZIP: %+v", items)
+			}
+		})
+	}
+}
