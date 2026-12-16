@@ -10,7 +10,6 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/briandeitte/photo-copy/internal/google"
 	"github.com/briandeitte/photo-copy/internal/jpegmeta"
@@ -58,11 +57,11 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 		return err
 	}
 	log := a.activityLogger()
-	dates := make(map[string]time.Time)
+	dates := make(map[string]google.TakeoutDate)
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
 		log.Info("[catalog] Checking capture dates in %s", source.Name)
-		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, date time.Time) error {
+		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, date google.TakeoutDate) error {
 			if !sizes[f.UncompressedSize64] && (!isJPEG(f.Name) || len(fingerprints) == 0) {
 				return nil
 			}
@@ -73,15 +72,17 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 			if id == "" {
 				return nil
 			}
-			// Older versions also wrote ZIP dates directly into the catalog without
-			// changing the media file. Only replace such a date with better evidence.
-			if !fromFileTime[id] && (f.ModifiedDate == 0 || !items[id].Date.Equal(f.Modified)) {
-				return nil
+			// A previous repair could have saved a ZIP date without changing the file.
+			if f.ModifiedDate != 0 && items[id].Date.Equal(f.Modified) {
+				fromFileTime[id] = true
 			}
-			if previous, exists := dates[id]; exists && !previous.Equal(date) {
+			previous := dates[id]
+			if date.Source > previous.Source {
+				dates[id] = date
+				delete(ambiguous, id)
+			} else if date.Source == previous.Source && !previous.Time.Equal(date.Time) {
 				ambiguous[id] = true
 			}
-			dates[id] = date
 			return nil
 		})
 		if err != nil {
@@ -92,10 +93,10 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	var changes []Item
 	for id, date := range dates {
 		item := items[id]
-		if ambiguous[id] || item.Date.Equal(date) {
+		if !fromFileTime[id] || ambiguous[id] || item.Date.Equal(date.Time) {
 			continue
 		}
-		item.Date = date
+		item.Date = date.Time
 		item.Dirty = true
 		item.Edited = true
 		item.Revision = revision()

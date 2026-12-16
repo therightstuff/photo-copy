@@ -10,9 +10,27 @@ import (
 	"github.com/briandeitte/photo-copy/internal/logging"
 )
 
+// TakeoutDateSource ranks the evidence for a date, from ZIP time to capture metadata.
+type TakeoutDateSource uint8
+
+const (
+	// TakeoutZIPDate is the ZIP entry's modification time.
+	TakeoutZIPDate TakeoutDateSource = iota + 1
+	// TakeoutEXIFDate is the JPEG's original capture time.
+	TakeoutEXIFDate
+	// TakeoutSidecarDate is the capture time Google recorded in the sidecar.
+	TakeoutSidecarDate
+)
+
+// TakeoutDate pairs a recovered timestamp with its source.
+type TakeoutDate struct {
+	Time   time.Time
+	Source TakeoutDateSource
+}
+
 // ScanTakeoutDates visits media with a recoverable date from a sidecar, EXIF, or the ZIP header.
 // The callback can read the original bytes to identify the item.
-func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, time.Time) error) error {
+func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, TakeoutDate) error) error {
 	paths, err := takeoutZIPs(dir)
 	if err != nil {
 		return err
@@ -27,7 +45,7 @@ func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, prog
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := scanDateFallbackGroup(ctx, group, log, visit, func() {
+		err := scanTakeoutDateGroup(ctx, group, log, visit, func() {
 			done++
 			progress(done, len(index.media))
 		})
@@ -38,7 +56,7 @@ func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, prog
 	return ctx.Err()
 }
 
-func scanDateFallbackGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, time.Time) error, advance func()) error {
+func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, TakeoutDate) error, advance func()) error {
 	r, err := zip.OpenReader(group.zipPath)
 	if err != nil {
 		return err
@@ -53,19 +71,19 @@ func scanDateFallbackGroup(ctx context.Context, group zipGroup, log *logging.Log
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !entry.skip {
-			f := files[entry.entryName]
-			if f == nil {
-				return fmt.Errorf("entry %q has disappeared from the ZIP", entry.entryName)
-			}
-			date, err := reimportDate(f, entry, sidecars)
-			if err != nil {
+		f := files[entry.entryName]
+		if f == nil {
+			return fmt.Errorf("entry %q has disappeared from the ZIP", entry.entryName)
+		}
+		date, err := reimportDate(f, entry, sidecars)
+		if err != nil {
+			return err
+		}
+		// Year-folder copies skipped during extraction can still have capture
+		// metadata, but their ZIP modification time is not evidence of capture.
+		if !date.Time.IsZero() {
+			if err := visit(f, date); err != nil {
 				return err
-			}
-			if !date.IsZero() {
-				if err := visit(f, date); err != nil {
-					return err
-				}
 			}
 		}
 		advance()
@@ -73,32 +91,32 @@ func scanDateFallbackGroup(ctx context.Context, group zipGroup, log *logging.Log
 	return nil
 }
 
-func reimportDate(f *zip.File, entry *mediaEntry, sidecars map[zipEntry][]byte) (time.Time, error) {
+func reimportDate(f *zip.File, entry *mediaEntry, sidecars map[zipEntry][]byte) (TakeoutDate, error) {
 	if entry.jsonEntry != nil {
 		data := sidecars[*entry.jsonEntry]
 		if data == nil {
 			// A currently unavailable sidecar may contain a better capture date.
-			return time.Time{}, nil
+			return TakeoutDate{}, nil
 		}
 		if meta, err := parseTakeoutJSON(data); err == nil && !meta.PhotoTakenTime.IsZero() {
-			return meta.PhotoTakenTime, nil
+			return TakeoutDate{Time: meta.PhotoTakenTime, Source: TakeoutSidecarDate}, nil
 		}
 	}
 	if isTakeoutJPEG(f.Name) {
 		reader, err := f.Open()
 		if err != nil {
-			return time.Time{}, err
+			return TakeoutDate{}, err
 		}
 		date := jpegmeta.ReadOriginalDate(reader)
 		if err := reader.Close(); err != nil {
-			return time.Time{}, err
+			return TakeoutDate{}, err
 		}
 		if !date.IsZero() {
-			return date, nil
+			return TakeoutDate{Time: date, Source: TakeoutEXIFDate}, nil
 		}
 	}
-	if f.ModifiedDate != 0 {
-		return f.Modified, nil
+	if !entry.skip && f.ModifiedDate != 0 {
+		return TakeoutDate{Time: f.Modified, Source: TakeoutZIPDate}, nil
 	}
-	return time.Time{}, nil
+	return TakeoutDate{}, nil
 }

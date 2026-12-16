@@ -104,8 +104,9 @@ not a multiuser or LAN server. Local processes can access the app.
    the original ZIPs still in the selected source folder. This checks for
    items that used the extraction or ZIP date, and reports how many dates
    it corrected. It can recover a JPEG’s original EXIF capture date when
-   the sidecar has no usable capture timestamp. It matches the media by
-   content, preserves manual dates and labels, and leaves files and cloud
+   the sidecar has no usable capture timestamp. If a photo also appears in a
+   year folder, re-import can use the sidecar for that copy after matching
+   the media by content. It preserves manual dates and labels, and leaves files and cloud
    records alone. Corrected dates on migrated items are pending until migrated
    again.
 2. Use **Saved Takeout source** to switch between exports without restarting.

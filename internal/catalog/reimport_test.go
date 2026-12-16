@@ -3,14 +3,15 @@ package catalog
 import (
 	"archive/zip"
 	"encoding/hex"
-	"github.com/briandeitte/photo-copy/internal/jpegmeta"
-	"github.com/briandeitte/photo-copy/internal/xmp"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/briandeitte/photo-copy/internal/jpegmeta"
+	"github.com/briandeitte/photo-copy/internal/xmp"
 )
 
 func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
@@ -26,6 +27,13 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 	}
 	z := zip.NewWriter(f)
 	for name, data := range map[string]string{
+		"Album/from-year.png":                                       "same photo in album and year",
+		"Photos from 2011/from-year.png":                            "same photo in album and year",
+		"Photos from 2011/from-year.png.supplemental-metadata.json": `{"photoTakenTime":{"timestamp":"1299456000"}}`,
+		"Album/lookalike.png":                                       "album image",
+		"Photos from 2011/lookalike.png":                            "other image",
+		"Photos from 2011/lookalike.png.json":                       `{"photoTakenTime":{"timestamp":"1299456000"}}`,
+
 		"original.jpg":        string(rawJPEG),
 		"rewritten.jpg":       string(rewrittenJPEG),
 		"rewritten.jpg.json":  `{"title":"A photo without a capture timestamp"}`,
@@ -45,7 +53,7 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 		if name == "original.jpg" {
 			modified = time.Time{}
 		}
-		if name == "rewritten.jpg" {
+		if name == "rewritten.jpg" || name == "Album/from-year.png" {
 			modified = oldDate
 		}
 		if strings.HasPrefix(name, "Folder B/") {
@@ -75,6 +83,8 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 	// Repair must recognize output from the old importer, including renamed files,
 	// without requiring a rewritten extraction log.
 	for name, data := range map[string]string{
+		"Album/from-year.png": "same photo in album and year",
+		"Album/lookalike.png": "album image",
 		"Album/original.jpg":  string(rawJPEG),
 		"Album/rewritten.jpg": string(rewrittenJPEG),
 		"Album/repair_1.png":  "repair me",
@@ -102,7 +112,7 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			}
 		}
 		fileDate := oldDate
-		if name == "Album/rewritten.jpg" {
+		if name == "Album/rewritten.jpg" || name == "Album/from-year.png" {
 			// The earlier repair assigned the ZIP time without updating the file.
 			fileDate = oldDate.Add(time.Hour)
 		}
@@ -125,7 +135,7 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			item.Dirty = false
 			item.Revision = "cloud-revision"
 			item.CloudRevision = "cloud-revision"
-		case "rewritten.jpg":
+		case "rewritten.jpg", "from-year.png":
 			item.Date = oldDate
 		case "manual.png":
 			item.Date = oldDate.AddDate(-1, 0, 0)
@@ -155,16 +165,18 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			t.Fatalf("re-import job: %+v, want %q", job, want)
 		}
 	}
-	reimport("5 dates corrected · 1 skipped with conflicting dates")
+	reimport("7 dates corrected · 1 skipped with conflicting dates")
 	got := listSortedItems(t, a, "")
-	if len(got) != 9 {
+	if len(got) != 11 {
 		t.Fatalf("re-import added or removed media: %d items", len(got))
 	}
 	for _, item := range got {
 		wantDate := oldDate
 		switch item.Name {
-		case "repair_1.png", "bad.png":
+		case "repair_1.png", "bad.png", "lookalike.png":
 			wantDate = date
+		case "from-year.png":
+			wantDate = time.Unix(1299456000, 0)
 		case "original.jpg":
 			wantDate = time.Date(2011, 3, 4, 12, 0, 0, 0, time.UTC)
 		case "rewritten.jpg":
