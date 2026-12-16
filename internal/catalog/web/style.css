@@ -492,6 +492,9 @@ dialog::backdrop {
 #date-field {
   margin-top: 8px;
 }
+#date-field[hidden] {
+  display: none;
+}
 #date-field:not([hidden]) {
   display: block;
 }

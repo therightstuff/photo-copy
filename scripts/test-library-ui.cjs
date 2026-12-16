@@ -324,14 +324,17 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     const dateField = $("media-date");
     const originalDate = dateField.value;
     assert($("date-field").hidden);
+    assert.equal(window.getComputedStyle($("date-field")).display, "none");
     assert.equal(dateButton.getAttribute("aria-expanded"), "false");
     dateButton.click();
     assert(!$("date-field").hidden && !dateButton.hidden);
+    assert.notEqual(window.getComputedStyle($("date-field")).display, "none");
     assert.equal(dateButton.getAttribute("aria-expanded"), "true");
     dateField.value = "2001-02-03T04:05:06";
     const draftDate = dateField.value;
     dateButton.click();
     assert($("date-field").hidden && !dateButton.hidden);
+    assert.equal(window.getComputedStyle($("date-field")).display, "none");
     assert.equal(dateButton.getAttribute("aria-expanded"), "false");
     dateButton.click();
     assert.equal(dateField.value, draftDate);
