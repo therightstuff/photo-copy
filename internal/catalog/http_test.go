@@ -16,24 +16,24 @@ func request(h http.Handler, method, path, host, origin, token, body string) *ht
 	}
 	r.Header.Set("Content-Type", "application/json")
 	if token != "" {
-		r.AddCookie(&http.Cookie{Name: sessionCookie(host), Value: token})
+		r.AddCookie(&http.Cookie{Name: "photo-copy-old-session", Value: token})
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
 }
-func TestHTTPAuthenticationHostOriginAndPrivatePreview(t *testing.T) {
+func TestHTTPLocalAccessHostOriginAndPreview(t *testing.T) {
 	a := openTest(t, nil)
 	i := source(t, a)
 	host := "127.0.0.1:8787"
 	origin := "http://" + host
-	h := a.Handler(host, "secret")
+	h := a.Handler(host)
 	for _, tc := range []struct {
 		method, path, host, origin, token, body string
 		code                                    int
 	}{
-		{"GET", "/api/items", host, "", "", "", 401},
-		{"GET", "/api/media/" + i.ID, host, "", "", "", 401},
+		{"GET", "/api/items", host, "", "", "", 200},
+		{"GET", "/api/media/" + i.ID, host, "", "", "", 200},
 		{"GET", "/api/items", "attacker.example", "", "secret", "", 403},
 		{"POST", "/api/edit", host, "https://attacker.example", "secret", "{}", 403},
 		{"POST", "/api/edit", host, "", "secret", "{}", 403},
@@ -53,25 +53,14 @@ func TestHTTPAuthenticationHostOriginAndPrivatePreview(t *testing.T) {
 			}
 		})
 	}
-	login := httptest.NewRequest("POST", origin+"/api/session", nil)
-	login.Header.Set("Origin", origin)
-	login.Header.Set("X-Session-Token", "secret")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, login)
-	if w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
-	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatal("unsafe session cookie")
-	}
+
 }
 
 func TestHTTPLabelSuggestionsAndFiltering(t *testing.T) {
 	a := openTest(t, nil)
 	i := source(t, a)
 	host := "127.0.0.1:8787"
-	h := a.Handler(host, "secret")
+	h := a.Handler(host)
 	body := `{"ids":["` + i.ID + `"],"category":"Travel","tags":["Summer","family"]}`
 	w := request(h, "POST", "/api/edit", host, "http://"+host, "secret", body)
 	if w.Code != 200 {
@@ -103,7 +92,7 @@ func TestHTTPBatchMigrationAndRangePreview(t *testing.T) {
 	a := openTest(t, c)
 	i := source(t, a)
 	host := "127.0.0.1:8787"
-	h := a.Handler(host, "secret")
+	h := a.Handler(host)
 	w := request(h, "POST", "/api/migrate", host, "http://"+host, "secret", `{"ids":["`+i.ID+`"]}`)
 	if w.Code != 202 {
 		t.Fatal(w.Body.String())
@@ -113,11 +102,41 @@ func TestHTTPBatchMigrationAndRangePreview(t *testing.T) {
 		t.Fatal("HTTP migration did not reach cloud")
 	}
 	r := httptest.NewRequest("GET", "http://"+host+"/api/media/"+i.ID, nil)
-	r.AddCookie(&http.Cookie{Name: sessionCookie(host), Value: "secret"})
+	r.AddCookie(&http.Cookie{Name: "photo-copy-old-session", Value: "secret"})
 	r.Header.Set("Range", "bytes=0-3")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 206 || w.Body.String() != "synt" {
 		t.Fatalf("range preview: %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestLocalPageReloadAndMutationAfterHandlerRestart(t *testing.T) {
+	app := openTest(t, nil)
+	const host = "127.0.0.1:8787"
+	item := source(t, app)
+	for _, handler := range []http.Handler{app.Handler(host), app.Handler(host)} {
+		for _, staleCookie := range []string{"", "expired-launch-token"} {
+			for _, path := range []string{"/", "/api/status", "/api/items"} {
+				w := request(handler, "GET", path, host, "", staleCookie, "")
+				if w.Code != http.StatusOK {
+					t.Fatalf("reload %s: %d %s", path, w.Code, w.Body.String())
+				}
+				if len(w.Result().Cookies()) != 0 {
+					t.Fatal("local access must not require a session cookie")
+				}
+			}
+			w := request(handler, "POST", "/api/edit", host, "http://"+host, staleCookie, `{"ids":["`+item.ID+`"],"tags":["local"]}`)
+			if w.Code != http.StatusOK {
+				t.Fatalf("local action: %d %s", w.Code, w.Body.String())
+			}
+		}
+		r := httptest.NewRequest("GET", "http://"+host+"/api/items", nil)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("cross-site read allowed: %d", w.Code)
+		}
 	}
 }

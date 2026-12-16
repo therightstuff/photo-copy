@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -73,7 +72,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 		return err
 	}
 	defer func() { _ = listener.Close() }()
-	host, token := listener.Addr().String(), rand.Text()
+	host := listener.Addr().String()
 	var mu sync.Mutex
 	var app *catalog.App
 	var handler http.Handler
@@ -134,7 +133,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 			return config.SaveLibraryConfig(config.DefaultDir(), &updated)
 		})
 		app = opened
-		handler = app.Handler(host, token)
+		handler = app.Handler(host)
 		return nil
 	}
 	path := "/"
@@ -151,7 +150,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 		if cfg.Bucket != "" || cfg.Region != "" || cfg.Table != "" {
 			savedDestination = fmt.Sprintf("%s / %s (%s)", cfg.Bucket, cfg.Table, cfg.Region)
 		}
-		handler = catalog.SetupHandler(host, token, workspace, savedDestination, open)
+		handler = catalog.SetupHandler(host, workspace, savedDestination, open)
 		path = "/setup.html"
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), catalog.WorkspaceExplanation)
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Choose your workspace in web setup. No workspace has been opened or created yet.")
@@ -167,7 +166,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 		mu.Unlock()
 		current.ServeHTTP(w, r)
 	}), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Open this private launch URL on the host:\nhttp://%s%s#%s\n", host, path, token)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Open the local app on the host:\nhttp://%s%s\n", host, path)
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Choices are remembered. Use --web for browser setup or --configure for terminal prompts.")
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()

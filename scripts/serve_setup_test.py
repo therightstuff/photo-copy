@@ -115,7 +115,7 @@ class SetupTests(unittest.TestCase):
         process.send(workspace + "!\x1b[D\x1b[3~\x1b[H\x1b[3~/\x1b[FZ\x7f\x1b[D\x1b[C\r")
         process.until("S3 bucket (blank for local-only)")
         process.send("\r")
-        process.until("Open this private launch URL")
+        process.until("Open the local app")
         self.assertEqual(self.settings()["workspace"], workspace)
         self.assertEqual(self.settings()["bucket"], "")
         process.process.send_signal(signal.SIGTERM)
@@ -123,7 +123,7 @@ class SetupTests(unittest.TestCase):
 
         # Bare startup reuses the saved interface without another prompt.
         again = self.terminal([BINARY])
-        again.until("Open this private launch URL")
+        again.until("Open the local app")
         self.assertNotIn(b"Setup interface", again.output)
         self.assertNotIn(b"Workspace directory", again.output)
         self.assertNotIn(b"S3 bucket (blank", again.output)
@@ -140,14 +140,14 @@ class SetupTests(unittest.TestCase):
         configure.send("renamed\r")
         configure.until("S3 prefix")
         configure.send("\r")
-        configure.until("Open this private launch URL")
+        configure.until("Open the local app")
         self.assertEqual(self.settings()["workspace"], changed_workspace)
         self.assertEqual(self.settings()["library"], "renamed")
 
     def test_cancel_reconfiguration_preserves_saved_choices(self):
         workspace = self.root / "workspace"
         process = self.terminal([BINARY, "serve", "--workspace", str(workspace), "--port", "0"])
-        process.until("Open this private launch URL")
+        process.until("Open the local app")
         before = (self.config / "library.json").read_bytes()
         process.process.send_signal(signal.SIGTERM)
         self.assertEqual(process.process.wait(timeout=15), 0)
@@ -171,7 +171,7 @@ class SetupTests(unittest.TestCase):
             self.assertIn(b'123456789012', process.output)
             self.assertIn(b'Block Public Access', process.output)
             process.send("create\r")
-            process.until("Open this private launch URL")
+            process.until("Open the local app")
             settings = self.settings()
             self.assertTrue(settings['bucket'].startswith('photo-copy-test-'))
             self.assertEqual(settings['profile'], 'default')
@@ -189,7 +189,7 @@ class SetupTests(unittest.TestCase):
         process.send("us-east-1\r")
         process.until("DynamoDB table")
         process.send("synthetic-catalog\r")
-        process.until("Open this private launch URL")
+        process.until("Open the local app")
         settings = self.settings()
         self.assertEqual(settings["bucket"], "synthetic-bucket")
         self.assertEqual(settings["region"], "us-east-1")
@@ -210,7 +210,7 @@ class SetupTests(unittest.TestCase):
         process.send("\r")
         process.until("S3 prefix")
         process.send("\r")
-        process.until("Open this private launch URL")
+        process.until("Open the local app")
         self.assertEqual(self.settings()["workspace"], workspace)
         self.assertEqual(self.settings()["library"], "personal")
 
@@ -226,7 +226,7 @@ class SetupTests(unittest.TestCase):
         process.until("Enter an integer between 0 and 65535")
         process.until("Local port")
         process.send("0\r")
-        process.until("Open this private launch URL")
+        process.until("Open the local app")
         self.assertEqual(self.settings()["port"], 0)
 
     def test_local_only_selection_does_not_silently_discard_explicit_cloud_flags(self):
@@ -269,21 +269,15 @@ class SetupTests(unittest.TestCase):
         process.until("Choices are remembered.")
         self.assertNotIn(b"Workspace directory:", process.output)
         self.assertFalse((self.config / "library.json").exists())
-        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html#[^\s]+", process.output).group().decode()
+        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html", process.output).group().decode()
         parsed = urllib.parse.urlsplit(launch)
         origin = f"http://{parsed.netloc}"
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        def call(path, body=None, token=None):
+        def call(path, body=None):
             headers = {"Origin": origin, "Content-Type": "application/json"}
-            if token:
-                headers["X-Session-Token"] = token
             data = None if body is None else json.dumps(body).encode()
             with opener.open(urllib.request.Request(origin + path, data=data, headers=headers), timeout=10) as response:
                 return json.load(response)
-        with self.assertRaises(urllib.error.HTTPError) as denied:
-            call("/api/setup")
-        self.assertEqual(denied.exception.code, 401)
-        call("/api/session", {}, parsed.fragment)
         setup = call("/api/setup")
         self.assertIn("put nothing in it yourself", setup["explanation"])
         self.assertIn("media/", setup["explanation"])
@@ -305,10 +299,17 @@ class SetupTests(unittest.TestCase):
         self.assertIn("requirements", call("/api/storage"))
         process.process.send_signal(signal.SIGTERM)
         self.assertEqual(process.process.wait(timeout=15), 0)
-        again = self.terminal([BINARY, "serve", "--port", "0"])
+        again = self.terminal([BINARY, "serve", "--port", str(parsed.port)])
         again.until("Choices are remembered.")
         self.assertNotIn(b"Setup interface", again.output)
-        self.assertIn(b"/setup.html#", again.output)
+        self.assertIn(b"/setup.html", again.output)
+        # The same address and browser client work after a process restart.
+        self.assertFalse(parsed.fragment)
+        with opener.open(launch, timeout=10) as response:
+            self.assertEqual(response.status, 200)
+        self.assertEqual(call("/api/setup")["workspace"], str(workspace))
+        call("/api/setup", {"workspace": str(workspace)})
+        self.assertEqual(call("/api/items")["total"], 0)
         self.assertEqual(self.settings()["workspace"], str(workspace))
 
     def test_web_new_workspace_can_clear_remembered_destination(self):
@@ -320,18 +321,15 @@ class SetupTests(unittest.TestCase):
         process = self.terminal([BINARY, "serve", "--web"])
         process.until("Choices are remembered.")
         self.assertEqual(self.settings(), original)
-        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html#[^\s]+", process.output).group().decode()
+        launch = re.search(rb"http://127\.0\.0\.1:[0-9]+/setup\.html", process.output).group().decode()
         parsed = urllib.parse.urlsplit(launch)
         origin = f"http://{parsed.netloc}"
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        def call(path, body=None, token=None):
+        def call(path, body=None):
             headers = {"Origin": origin, "Content-Type": "application/json"}
-            if token:
-                headers["X-Session-Token"] = token
             data = None if body is None else json.dumps(body).encode()
             with opener.open(urllib.request.Request(origin + path, data=data, headers=headers), timeout=10) as response:
                 return json.load(response)
-        call("/api/session", {}, parsed.fragment)
         self.assertIn("synthetic-old-bucket", call("/api/setup")["destination"])
         call("/api/setup", {"workspace": str(self.root / "new-local"), "useSavedDestination": False})
         self.assertEqual(self.settings()["bucket"], "")

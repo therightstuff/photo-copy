@@ -35,7 +35,7 @@ func TestWebStorageCreationRequiresConfirmationAndConnectsAfterPersistence(t *te
 		return nil
 	}, cloud: func(context.Context, Options) (Cloud, error) { return backend, nil }}
 	host := "127.0.0.1:8787"
-	handler := a.Handler(host, "secret")
+	handler := a.Handler(host)
 	w := request(handler, "POST", "/api/storage/plan", host, "http://"+host, "secret", `{"create":true,"name":"synthetic","region":"us-east-1","table":"synthetic"}`)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())

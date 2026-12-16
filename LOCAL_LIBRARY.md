@@ -42,6 +42,11 @@ A bare interactive launch immediately offers **Web setup** or **Terminal prompts
 Web is the first-run default; later launches offer your last completed choice as
 the default. Enter accepts it. Both routes explain exactly what the workspace is.
 
+Workspace and Takeout source fields accept pasted paths. **Browse folders…**
+opens the operating system's native folder chooser on the computer running the
+app, without requiring a typed path. Cancel leaves the field unchanged. Linux
+desktops require `zenity`; a host without a desktop cannot display the chooser.
+
 A **workspace** is this host's working folder for extracted media, tags, and
 migration progress. Choose an **empty folder**, a path that does not exist yet,
 or a previous photo-copy workspace. Put nothing in a new workspace yourself:
@@ -51,7 +56,7 @@ source folder **outside** the workspace. Allow space for the extracted library.
 An existing workspace must contain `catalog.db` and `media/`; changing workspace
 opens another library without moving or deleting your files.
 
-- **Web setup:** the private launch URL opens a workspace form before any workspace
+- **Web setup:** the local app address opens a workspace form before any workspace
   is created or opened. Choose **Create / open workspace** to enter the library,
   then configure Takeout sources and S3/DynamoDB using the UI. If a cloud destination
   is remembered, the form shows it and offers to reuse it. For a new workspace,
@@ -84,11 +89,11 @@ keeps a displayed default and `-` at the bucket prompt selects local-only mode.
 The saved file contains preferences, not AWS credentials. Nothing is imported,
 uploaded, or created in AWS until its corresponding action is confirmed.
 
-Open the private launch URL printed in the terminal. Its fragment establishes a
-localhost session; do not share it. The server binds only to `127.0.0.1` and checks
-the exact Host and mutation Origin. A new launch creates a new session. Another
-local process running as your user can still access your files and credentials;
-this is a single-user application, not a multiuser or LAN server.
+Open the local app address printed in the terminal. No session link or login is
+needed; refreshing the same address works after restarting on the same port.
+The server binds only to `127.0.0.1`, checks the exact Host and mutation Origin,
+and rejects cross-site browser requests. This is a single-user local application,
+not a multiuser or LAN server. Local processes can access the app.
 
 1. In **Bring in your media**, enter an **account / export label** and the
    **host path** to a directory containing every ZIP part of one export, then
@@ -404,3 +409,6 @@ scan and complete verification. See the [Go downloads](https://go.dev/dl/),
 
 After setup, startup reuses the saved web or terminal interface without asking
 again. Use `serve --web` or `serve --configure` to switch interfaces.
+
+The Activity banner stays at the top of the browser viewport while you scroll,
+showing job progress, completion, and errors alongside the progress update interval.

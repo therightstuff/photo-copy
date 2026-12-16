@@ -1,58 +1,64 @@
 package catalog
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestFolderPickerInLibraryAndSetup(t *testing.T) {
-	dir := t.TempDir()
-	child := filepath.Join(dir, "Export & photos")
-	if err := os.Mkdir(child, 0700); err != nil {
-		t.Fatal(err)
+func TestNativeFolderPickerSelectionCancellationAndFailure(t *testing.T) {
+	const host = "127.0.0.1:8787"
+	for _, tc := range []struct {
+		name, path string
+		err        error
+		code       int
+		body       string
+	}{
+		{"selection", "/Photos/export", nil, 200, `"path":"/Photos/export"`},
+		{"cancel", "", nil, 200, `"cancelled":true`},
+		{"unavailable", "", errors.New("desktop unavailable"), 503, "desktop unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /api/pick-folder", folderPickerHandler(func(ctx context.Context) (string, error) {
+				calls++
+				if ctx.Err() != nil {
+					t.Fatal(ctx.Err())
+				}
+				return tc.path, tc.err
+			}))
+			handler := localHandler(mux, host)
+			w := request(handler, "POST", "/api/pick-folder", host, "http://"+host, "", "")
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) || calls != 1 {
+				t.Fatalf("response %d: %s, calls %d", w.Code, w.Body.String(), calls)
+			}
+
+		})
 	}
-	if err := os.WriteFile(filepath.Join(dir, "part.zip"), []byte("zip"), 0600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestNativePickerRegisteredInSetupAndLibrary(t *testing.T) {
 	const host = "127.0.0.1:8787"
 	app := openTest(t, nil)
 	for name, handler := range map[string]http.Handler{
-		"library": app.Handler(host, "secret"),
-		"setup":   SetupHandler(host, "secret", "", "", func(string, bool) error { return nil }),
+		"setup":   SetupHandler(host, "", "", func(string, bool) error { return nil }),
+		"library": app.Handler(host),
 	} {
 		t.Run(name, func(t *testing.T) {
-			endpoint := "/api/directories?path=" + url.QueryEscape(dir)
-			if w := request(handler, "GET", endpoint, host, "", "", ""); w.Code != 401 {
-				t.Fatalf("unauthenticated: %d", w.Code)
+			w := request(handler, "PUT", "/api/pick-folder", host, "http://"+host, "secret", "")
+			if w.Code != 405 {
+				t.Fatalf("native picker POST route missing: %d", w.Code)
 			}
-			w := request(handler, "GET", endpoint, host, "", "secret", "")
-			var result struct {
-				Path, Parent string
-				Directories  []struct{ Name, Path string }
+			w = request(handler, "POST", "/api/pick-folder", host, "https://attacker.example", "", "")
+			if w.Code != 403 {
+				t.Fatalf("unprotected picker: %d", w.Code)
 			}
-			if w.Code != 200 {
-				t.Fatal(w.Body.String())
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
-			if result.Path != dir || result.Parent != filepath.Dir(dir) || len(result.Directories) != 1 || result.Directories[0].Path != child {
-				t.Fatalf("unexpected listing: %+v", result)
-			}
-			for _, path := range []string{child, filepath.Dir(dir)} {
-				if w := request(handler, "GET", "/api/directories?path="+url.QueryEscape(path), host, "", "secret", ""); w.Code != 200 {
-					t.Fatal(w.Body.String())
-				}
-			}
-			if w := request(handler, "GET", "/api/directories?path="+url.QueryEscape(filepath.Join(dir, "missing")), host, "", "secret", ""); w.Code != 400 {
-				t.Fatalf("missing: %d", w.Code)
-			}
-			if w := request(handler, "GET", "/picker.js", host, "", "", ""); w.Code != 200 {
-				t.Fatalf("picker script: %d", w.Code)
+			w = request(handler, "GET", "/picker.js", host, "", "", "")
+			if w.Code != 200 || !strings.Contains(w.Body.String(), `fetch("/api/pick-folder", { method: "POST" })`) || strings.Contains(w.Body.String(), `createElement("dialog")`) {
+				t.Fatal("UI must open native picker, not a path dialog")
 			}
 		})
 	}

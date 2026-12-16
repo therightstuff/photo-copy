@@ -101,7 +101,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       child.stdout.on("data", (chunk) => {
         stdout += chunk;
         const match = stdout.match(
-          /http:\/\/127\.0\.0\.1:\d+\/setup\.html#[A-Za-z0-9]+/,
+          /http:\/\/127\.0\.0\.1:\d+\/setup\.html/,
         );
         if (match) {
           clearTimeout(timeout);
@@ -199,12 +199,12 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       );
     await until(
       () => $("cards").textContent.includes("library is empty"),
-      "initial authenticated catalog",
+      "initial local catalog without a session",
     );
     assert.equal(
       window.location.hash,
       "",
-      "launch token must be removed from the URL",
+      "local app must not require a launch token",
     );
     assert.deepEqual(
       Array.from(

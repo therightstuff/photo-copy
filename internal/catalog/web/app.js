@@ -191,7 +191,8 @@ async function status() {
     ? `${s.job.kind}: ${busy ? "running" : "finished"} · ${s.job.done}/${s.job.total}`
     : "Ready. Import an export or refresh your cloud catalog.";
   $("progress").max = Math.max(1, s.job.total);
-  $("progress").value = s.job.done;
+  if (busy && !s.job.total) $("progress").removeAttribute("value");
+  else $("progress").value = s.job.done;
   if (s.job.error) message(s.job.error, true);
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
     lastFinishedJob = s.job.id;
@@ -277,6 +278,7 @@ $("takeout-source").onchange = () =>
   });
 $("import-selected").onclick = () =>
   action(async () => {
+    message("Starting import…");
     await api("import", {});
     message("Import started. Original ZIPs are retained.");
     await status();
@@ -293,6 +295,7 @@ $("reload").onclick = () =>
   });
 $("refresh").onclick = () =>
   action(async () => {
+    message("Starting cloud refresh…");
     await api("refresh", {});
     message(
       "Cloud refresh started; indexed objects will be read and verified.",
@@ -312,6 +315,7 @@ $("select-page").onchange = (e) => {
 $("labels").onclick = () => edit([...selected]);
 $("migrate").onclick = () =>
   action(async () => {
+    message("Starting migration…");
     await api("migrate", { ids: [...selected] });
     message(`Migration started for ${selected.size} items.`);
     await status();
@@ -358,15 +362,6 @@ for (const [button, keepLocal] of [
     });
 $("poll").onchange = schedule;
 action(async () => {
-  const token = location.hash.slice(1);
-  if (token) {
-    const response = await fetch("/api/session", {
-      method: "POST",
-      headers: { "X-Session-Token": token },
-    });
-    if (!response.ok) throw new Error(await response.text());
-    history.replaceState(null, "", "/");
-  }
   await status();
   await loadStorage();
   await load(0);

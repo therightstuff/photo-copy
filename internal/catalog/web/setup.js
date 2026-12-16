@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-async function api(path, body, token) {
+async function api(path, body) {
   const response = await fetch(
     "/api/" + path,
     body === undefined
@@ -9,7 +9,6 @@ async function api(path, body, token) {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(token ? { "X-Session-Token": token } : {}),
           },
           body: JSON.stringify(body),
         },
@@ -19,11 +18,6 @@ async function api(path, body, token) {
 }
 (async () => {
   try {
-    const token = location.hash.slice(1);
-    if (token) {
-      history.replaceState(null, "", location.pathname);
-      await api("session", {}, token);
-    }
     const setup = await api("setup");
     $("workspace-explanation").textContent = setup.explanation;
     $("workspace").value = setup.workspace;

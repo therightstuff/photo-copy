@@ -48,8 +48,8 @@ func ValidateWorkspacePath(path string) (string, error) {
 	return absolute, nil
 }
 
-// SetupHandler provides workspace setup before a catalog exists, using the same private session as the library.
-func SetupHandler(host, token, workspace, destination string, open func(string, bool) error) http.Handler {
+// SetupHandler provides workspace setup before a catalog exists, using the same loopback host and origin checks as the library.
+func SetupHandler(host, workspace, destination string, open func(string, bool) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"workspace": workspace, "explanation": WorkspaceExplanation, "destination": destination})
@@ -76,5 +76,5 @@ func SetupHandler(host, token, workspace, destination string, open func(string, 
 		http.Redirect(w, r, "/setup.html", http.StatusTemporaryRedirect)
 	})
 	staticRoutes(mux)
-	return privateHandler(mux, host, token)
+	return localHandler(mux, host)
 }

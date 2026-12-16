@@ -16,7 +16,7 @@ type startupOutput struct {
 
 func (o *startupOutput) Write(p []byte) (int, error) {
 	n, err := o.Buffer.Write(p)
-	if strings.Contains(o.String(), "Open this private launch URL") {
+	if strings.Contains(o.String(), "Open the local app") {
 		o.cancel()
 	}
 	return n, err
@@ -36,7 +36,7 @@ func TestWebStartupWithoutTerminalDefersWorkspace(t *testing.T) {
 	if err := cmd.ExecuteContext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "/setup.html#") || !strings.Contains(out.String(), "put nothing in it yourself") {
+	if !strings.Contains(out.String(), "/setup.html") || !strings.Contains(out.String(), "put nothing in it yourself") {
 		t.Fatal(out.String())
 	}
 	if _, err := os.Stat(filepath.Join(dir, "library.json")); !os.IsNotExist(err) {

@@ -51,7 +51,7 @@ func TestHTTPSourcesSwitchIsolationDeduplicationAndRestart(t *testing.T) {
 		}
 	}()
 	host := "127.0.0.1:8787"
-	handler := app.Handler(host, "secret")
+	handler := app.Handler(host)
 	call := func(method, path string, body any) []byte {
 		t.Helper()
 		data, e := json.Marshal(body)
@@ -158,16 +158,16 @@ func TestHTTPSourcesSwitchIsolationDeduplicationAndRestart(t *testing.T) {
 	}
 }
 
-func TestSourceValidationAuthenticationAndBusy(t *testing.T) {
+func TestSourceValidationLocalAccessAndBusy(t *testing.T) {
 	app := openTest(t, nil)
 	dir := takeoutFixture(t, map[string]string{"photo.png": "photo"})
 	host := "127.0.0.1:8787"
-	handler := app.Handler(host, "secret")
+	handler := app.Handler(host)
 	for _, tc := range []struct {
 		method, path, origin, token, body string
 		code                              int
 	}{
-		{"GET", "/api/sources", "", "", "", http.StatusUnauthorized},
+		{"GET", "/api/sources", "", "", "", http.StatusOK},
 		{"POST", "/api/sources", "https://attacker.example", "secret", `{}`, http.StatusForbidden},
 		{"POST", "/api/sources/select", "http://" + host, "secret", `{"id":"unknown"}`, http.StatusConflict},
 	} {

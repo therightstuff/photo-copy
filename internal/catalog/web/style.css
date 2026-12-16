@@ -271,8 +271,56 @@ button:disabled {
 .progress select {
   padding: 6px;
 }
-.progress .section-head {
-  margin-bottom: 12px;
+.activity-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #fff;
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 3px 12px #192f3514;
+}
+.activity-content {
+  max-width: 1320px;
+  margin: auto;
+  padding: 12px 32px;
+}
+.activity-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.activity-summary h2,
+.activity-summary p {
+  margin: 0;
+}
+.activity-summary #job {
+  flex: 1 1 240px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.activity-poll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.78rem;
+}
+.activity-poll select {
+  width: auto;
+  margin: 0;
+}
+.activity-banner #message {
+  min-height: 1.5em;
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .activity-content { padding: 10px 20px; }
+  .activity-summary { gap: 4px 12px; }
+  .activity-summary #job { flex-basis: 100%; order: 1; }
+  .activity-poll { margin-left: auto; }
 }
 dialog {
   width: min(680px, calc(100% - 32px));
@@ -355,16 +403,3 @@ footer {
   max-height: 250px;
   overflow: auto;
 }
-
-.folder-picker {
-  width: min(32rem, 90vw);
-  max-height: 85vh;
-  overflow: auto;
-  color: inherit;
-  background: var(--bg, white);
-  border-radius: 12px;
-  padding: 1.5rem;
-}
-.folder-picker::backdrop { background: #0008; }
-.folder-list { max-height: 40vh; overflow: auto; margin-bottom: 1rem; }
-.folder-list button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }

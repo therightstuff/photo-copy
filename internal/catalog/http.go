@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"io"
@@ -14,8 +13,8 @@ import (
 //go:embed web/*
 var web embed.FS
 
-// Handler serves a token-authenticated UI for exactly the listener's loopback host.
-func (a *App) Handler(host, token string) http.Handler {
+// Handler serves the local UI for exactly the listener's loopback host.
+func (a *App) Handler(host string) http.Handler {
 	mux := http.NewServeMux()
 	a.storageRoutes(mux)
 	a.sourceRoutes(mux)
@@ -90,11 +89,11 @@ func (a *App) Handler(host, token string) http.Handler {
 	})
 	mux.HandleFunc("GET /api/media/{id}", a.preview)
 	staticRoutes(mux)
-	return privateHandler(mux, host, token)
+	return localHandler(mux, host)
 }
 
 func staticRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/directories", browseDirectories)
+	mux.HandleFunc("POST /api/pick-folder", folderPickerHandler(nativeFolder))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/index.html"
 		switch r.URL.Path {
@@ -129,15 +128,7 @@ func staticRoutes(mux *http.ServeMux) {
 	})
 }
 
-func privateHandler(mux *http.ServeMux, host, token string) http.Handler {
-	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(token)) != 1 {
-			http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie(host), Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		writeJSON(w, map[string]bool{"ok": true})
-	})
+func localHandler(mux *http.ServeMux, host string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -151,12 +142,9 @@ func privateHandler(mux *http.ServeMux, host, token string) http.Handler {
 			http.Error(w, "Invalid origin", http.StatusForbidden)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" {
-			cookie, err := r.Cookie(sessionCookie(host))
-			if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) != 1 {
-				http.Error(w, "Open the launch URL printed in the terminal.", http.StatusUnauthorized)
-				return
-			}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "Cross-site requests are not allowed", http.StatusForbidden)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -346,5 +334,3 @@ func (a *App) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = io.Copy(w, out.Body)
 }
-
-func sessionCookie(host string) string { return "photo-copy-" + strings.ReplaceAll(host, ":", "-") }

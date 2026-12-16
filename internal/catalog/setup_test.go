@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-func TestWebSetupUsesPrivateSessionAndValidatesBeforeOpening(t *testing.T) {
+func TestWebSetupUsesLocalAccessAndValidatesBeforeOpening(t *testing.T) {
 	host := "127.0.0.1:8787"
 	calls := 0
 	workspace := filepath.Join(t.TempDir(), "new-library")
-	handler := SetupHandler(host, "secret", workspace, "saved-bucket / catalog", func(path string, reuse bool) error {
+	handler := SetupHandler(host, workspace, "saved-bucket / catalog", func(path string, reuse bool) error {
 		calls++
 		if path != workspace || !reuse {
 			t.Fatalf("wrong choices: %q %v", path, reuse)
@@ -24,7 +24,7 @@ func TestWebSetupUsesPrivateSessionAndValidatesBeforeOpening(t *testing.T) {
 		method, path, requestHost, origin, token, body string
 		code                                           int
 	}{
-		{"GET", "/api/setup", host, "", "", "", 401},
+		{"GET", "/api/setup", host, "", "", "", 200},
 		{"GET", "/api/setup", "attacker.example", "", "secret", "", 403},
 		{"POST", "/api/setup", host, "https://attacker.example", "secret", `{}`, 403},
 		{"POST", "/api/setup", host, "http://" + host, "secret", `{"workspace":""}`, 409},

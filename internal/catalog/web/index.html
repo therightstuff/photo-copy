@@ -8,6 +8,23 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <section class="activity-banner progress" aria-labelledby="activity-title">
+      <div class="activity-content">
+        <div class="activity-summary">
+          <h2 id="activity-title">Activity</h2>
+          <p id="job" role="status">Ready. Import an export or refresh your cloud catalog.</p>
+          <label class="activity-poll">Progress updates
+            <select id="poll">
+              <option value="2000">Every 2 seconds</option>
+              <option value="5000">Every 5 seconds</option>
+              <option value="0">Manual</option>
+            </select>
+          </label>
+        </div>
+        <progress id="progress" aria-label="Current activity progress" max="1" value="0"></progress>
+        <p id="message" role="status"></p>
+      </div>
+    </section>
     <header>
       <div>
         <span class="eyebrow">PHOTO COPY / LOCAL WORKSPACE</span>
@@ -205,21 +222,7 @@
           ><button id="next" class="secondary">Next</button>
         </div>
       </section>
-      <section class="panel progress" aria-live="polite">
-        <div class="section-head">
-          <h2>Activity</h2>
-          <label
-            >Progress updates<select id="poll">
-              <option value="2000">Every 2 seconds</option>
-              <option value="5000">Every 5 seconds</option>
-              <option value="0">Manual</option>
-            </select></label
-          >
-        </div>
-        <p id="job">Ready. Import an export or refresh your cloud catalog.</p>
-        <progress id="progress" max="1" value="0"></progress>
-        <p id="message" role="status"></p>
-      </section>
+
     </main>
     <dialog id="editor">
       <form id="edit-form">
