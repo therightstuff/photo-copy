@@ -71,7 +71,7 @@ async function load(offset = page.offset) {
     const check = node("input");
     check.type = "checkbox";
     check.checked = selected.has(item.id);
-    check.setAttribute("aria-label", "Select " + item.name);
+    check.setAttribute("aria-label", "Select " + item.title);
     check.addEventListener("change", () => {
       if (check.checked) selected.add(item.id);
       else selected.delete(item.id);
@@ -86,8 +86,8 @@ async function load(offset = page.offset) {
       ),
     );
     top.append(label);
-    if (item.dirty) top.append(node("span", "Labels pending", "muted"));
-    const name = node("button", item.name, "media-name");
+    if (item.dirty) top.append(node("span", "Changes pending", "muted"));
+    const name = node("button", item.title, "media-name");
     name.addEventListener("click", () => edit([item.id]));
     card.append(
       top,
@@ -150,7 +150,7 @@ async function load(offset = page.offset) {
 function thumbnail(item) {
   const button = node("button", undefined, "thumbnail");
   button.type = "button";
-  button.setAttribute("aria-label", "Preview " + item.name);
+  button.setAttribute("aria-label", "Preview " + item.title);
   button.addEventListener("click", () => edit([item.id]));
   const image = node("img");
   image.alt = "";
@@ -170,13 +170,17 @@ function edit(ids) {
   $("edit-title").textContent = item
     ? item.name
     : `Edit ${ids.length} selected items`;
+  $("media-details").hidden = !item;
+  $("media-title").value = item?.title || "";
+  $("media-title").placeholder = item?.name || "";
+  $("media-description").value = item?.description || "";
   $("category").value = item?.category || "";
   $("tags").value = item?.tags?.join(", ") || "";
   $("all-tags").replaceChildren();
   updateTagList();
   $("details").textContent = item
     ? `SHA-256: ${item.id}`
-    : "These labels will replace the labels on every selected item.";
+    : "Saving replaces the category and tags on every selected item. Titles and descriptions stay unchanged.";
   $("item-error").textContent = item?.error || "";
   $("item-warnings").hidden = !item?.warnings?.length;
   $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
@@ -188,7 +192,7 @@ function edit(ids) {
       preview.controls = true;
       preview.preload = "none";
     } else {
-      preview.alt = item.name;
+      preview.alt = item.title;
       preview.loading = "lazy";
     }
     preview.src = "/api/media/" + item.id;
@@ -652,12 +656,14 @@ $("edit-form").addEventListener("submit", (e) => {
   action(async () => {
     await api("edit", {
       ids: editing,
+      title: $("media-details").hidden ? undefined : $("media-title").value,
+      description: $("media-details").hidden ? undefined : $("media-description").value,
       category: $("category").value,
       tags: enteredTags(),
     });
     $("editor").close();
     message(
-      "Labels saved locally. Migrate the selection to sync them to DynamoDB.",
+      "Changes saved locally. Migrate the selection to sync them to DynamoDB.",
     );
     await load();
   });

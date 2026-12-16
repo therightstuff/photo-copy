@@ -146,7 +146,8 @@ func (a *App) discover(ctx context.Context) error {
 		}
 		item, err := a.store.Get(id)
 		if errors.Is(err, os.ErrNotExist) {
-			item = Item{Asset: Asset{ID: id, Name: filepath.Base(path), Size: n, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
+			name := filepath.Base(path)
+			item = Item{Asset: Asset{ID: id, Name: name, Title: name, Size: n, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
 		} else if err != nil {
 			return err
 		}
@@ -160,17 +161,44 @@ func (a *App) discover(ctx context.Context) error {
 	})
 }
 
+const (
+	maxTitleBytes       = 1024
+	maxDescriptionBytes = 16384
+)
+
+type metadataEdit struct {
+	IDs         []string `json:"ids"`
+	Title       *string  `json:"title"`
+	Description *string  `json:"description"`
+	Category    string   `json:"category"`
+	Tags        []string `json:"tags"`
+}
+
 // Edit remembers manual labels; migrated records become dirty until synchronized.
 func (a *App) Edit(ids []string, category string, tags []string) error {
+	return a.edit(metadataEdit{IDs: ids, Category: category, Tags: tags})
+}
+
+func (a *App) edit(change metadataEdit) error {
+	ids := change.IDs
+	if (change.Title != nil || change.Description != nil) && len(ids) != 1 {
+		return fmt.Errorf("edit the title and description one item at a time")
+	}
+	if change.Title != nil && len(*change.Title) > maxTitleBytes {
+		return fmt.Errorf("title must be at most %d bytes", maxTitleBytes)
+	}
+	if change.Description != nil && len(*change.Description) > maxDescriptionBytes {
+		return fmt.Errorf("description must be at most %d bytes", maxDescriptionBytes)
+	}
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
 	defer a.gate.Unlock()
-	clean, err := normalizeTags(tags)
+	clean, err := normalizeTags(change.Tags)
 	if err != nil {
 		return err
 	}
-	category = strings.TrimSpace(category)
+	category := strings.TrimSpace(change.Category)
 	if len(category) > 100 {
 		return fmt.Errorf("category must be at most 100 bytes")
 	}
@@ -184,6 +212,15 @@ func (a *App) Edit(ids []string, category string, tags []string) error {
 		items = append(items, i)
 	}
 	for n := range items {
+		if change.Title != nil {
+			items[n].Title = strings.TrimSpace(*change.Title)
+			if items[n].Title == "" {
+				items[n].Title = items[n].Name
+			}
+		}
+		if change.Description != nil {
+			items[n].Description = strings.TrimSpace(*change.Description)
+		}
 		items[n].Tags = clean
 		items[n].Category = category
 		items[n].Dirty = true
@@ -327,7 +364,7 @@ func (a *App) Refresh() error {
 			}
 			if item.Dirty && item.Edited && item.CloudRevision != asset.Revision && item.Revision != asset.Revision {
 				item.Conflict = true
-				item.Error = "Cloud metadata differs from local edits. Keep local labels and use Resolve with local labels, or discard edits to use cloud labels."
+				item.Error = "Cloud metadata differs from local edits. Choose which metadata to keep."
 			} else {
 				item.Conflict = false
 				if !item.Dirty || !item.Edited || item.Revision == asset.Revision {
@@ -360,7 +397,7 @@ func (a *App) Refresh() error {
 	})
 }
 
-// Resolve explicitly keeps local labels or replaces them with the latest cloud labels.
+// Resolve explicitly keeps local metadata or replaces it with the latest cloud metadata.
 func (a *App) Resolve(id string, keepLocal bool) error {
 	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured")
@@ -409,7 +446,8 @@ func destination(opts Options) string {
 	return string(data)
 }
 func (a *App) validAsset(asset Asset) bool {
-	if !validID(asset.ID) || asset.Key != a.objectKey(asset.ID) || asset.Size < 0 || asset.Revision == "" || len(asset.Name) > 1024 || !media.IsSupportedFile(asset.Name) || len(asset.Category) > 100 {
+	if !validID(asset.ID) || asset.Key != a.objectKey(asset.ID) || asset.Size < 0 || asset.Revision == "" || len(asset.Name) > 1024 || !media.IsSupportedFile(asset.Name) || len(asset.Category) > 100 ||
+		len(asset.Title) > maxTitleBytes || len(asset.Description) > maxDescriptionBytes {
 		return false
 	}
 	_, err := normalizeTags(asset.Tags)

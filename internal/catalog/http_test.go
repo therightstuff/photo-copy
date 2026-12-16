@@ -174,3 +174,84 @@ func TestLocalPageReloadAndMutationAfterHandlerRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaDetailsEditSearchAndSync(t *testing.T) {
+	cloud := newFake()
+	a := openTest(t, cloud)
+	i := source(t, a)
+	if i.Title != "photo.png" || i.Description != "" {
+		t.Fatalf("initial details: %+v", i)
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	save := func(fields string) {
+		t.Helper()
+		w := request(h, "POST", "/api/edit", host, "http://"+host, "", `{"ids":["`+i.ID+`"],`+fields+`}`)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	save(`"title":"Sunset","description":"Last night\non the coast"`)
+	save(`"category":"Travel","tags":["family"]`)
+	for _, q := range []string{"sunset", "COAST", "photo.png"} {
+		w := request(h, "GET", "/api/items?q="+q, host, "", "", "")
+		var result struct {
+			Items []Item `json:"items"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 || result.Items[0].Title != "Sunset" || result.Items[0].Description != "Last night\non the coast" {
+			t.Fatalf("search %q: %s", q, w.Body.String())
+		}
+	}
+	if err := a.Migrate([]string{i.ID}); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, a)
+	b := openTest(t, cloud)
+	if err := b.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, b)
+	got := onlyItem(t, b)
+	if got.Name != i.Name || got.Title != "Sunset" || got.Description != "Last night\non the coast" || got.Category != "Travel" {
+		t.Fatalf("cloud copy: %+v", got)
+	}
+	save(`"title":"  ","description":""`)
+	got = onlyItem(t, a)
+	if got.Title != i.Name || got.Description != "" || !got.Dirty || !got.Edited {
+		t.Fatalf("cleared details: %+v", got)
+	}
+}
+
+func TestBulkEditPreservesMediaDetails(t *testing.T) {
+	a := openTest(t, nil)
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if err := a.store.PutMany([]Item{
+		{Asset: Asset{ID: first, Name: "one.png", Title: "One", Description: "First"}},
+		{Asset: Asset{ID: second, Name: "two.mov"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	ids := `{"ids":["` + first + `","` + second + `"],`
+	w := request(h, "POST", "/api/edit", host, "http://"+host, "", ids+`"title":"shared"}`)
+	if w.Code != http.StatusConflict {
+		t.Fatal(w.Code)
+	}
+	w = request(h, "POST", "/api/edit", host, "http://"+host, "", ids+`"category":"Trip"}`)
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	for id, title := range map[string]string{first: "One", second: "two.mov"} {
+		got, err := a.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Title != title || got.Category != "Trip" || (id == first && got.Description != "First") {
+			t.Fatalf("bulk edit: %+v", got)
+		}
+	}
+}

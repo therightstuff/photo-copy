@@ -45,15 +45,11 @@ func (a *App) Handler(host string) http.Handler {
 	})
 	mux.HandleFunc("POST /api/refresh", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.Refresh()) })
 	mux.HandleFunc("POST /api/edit", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			IDs      []string `json:"ids"`
-			Category string   `json:"category"`
-			Tags     []string `json:"tags"`
-		}
+		var body metadataEdit
 		if !decode(w, r, &body) || !selection(w, body.IDs) {
 			return
 		}
-		if err := a.Edit(body.IDs, body.Category, body.Tags); err != nil {
+		if err := a.edit(body); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -199,6 +195,7 @@ func accepted(w http.ResponseWriter, err error) {
 
 func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	q := strings.ToLower(query.Get("q"))
 	offset, _ := strconv.Atoi(query.Get("offset"))
 	if offset < 0 {
 		offset = 0
@@ -253,8 +250,11 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if cat := query.Get("category"); cat != "" && i.Category != cat {
 			return nil
 		}
-		if q := strings.ToLower(query.Get("q")); q != "" && !strings.Contains(strings.ToLower(i.Name+" "+strings.Join(i.Paths, " ")+" "+i.Category+" "+strings.Join(i.Tags, " ")), q) {
-			return nil
+		if q != "" {
+			fields := []string{i.Name, i.Title, i.Description, strings.Join(i.Paths, " "), i.Category, strings.Join(i.Tags, " ")}
+			if !strings.Contains(strings.ToLower(strings.Join(fields, " ")), q) {
+				return nil
+			}
 		}
 		date := i.Date.Format("2006-01-02")
 		if after := query.Get("after"); after != "" && date < after {

@@ -15,14 +15,16 @@ import (
 
 // Asset is the portable metadata stored in DynamoDB. ID is the media SHA-256.
 type Asset struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Size     int64     `json:"size"`
-	Date     time.Time `json:"date"`
-	Category string    `json:"category"`
-	Tags     []string  `json:"tags"`
-	Key      string    `json:"key"`
-	Revision string    `json:"revision"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Size        int64     `json:"size"`
+	Date        time.Time `json:"date"`
+	Category    string    `json:"category"`
+	Tags        []string  `json:"tags"`
+	Key         string    `json:"key"`
+	Revision    string    `json:"revision"`
 }
 
 // Item adds device-local paths and migration bookkeeping to an asset.
@@ -105,9 +107,20 @@ func (s *Store) Get(id string) (Item, error) {
 		if b == nil {
 			return os.ErrNotExist
 		}
-		return json.Unmarshal(b, &item)
+		return decodeItem(b, &item)
 	})
 	return item, err
+}
+
+// Older workspaces and cloud records may have no title.
+func decodeItem(data []byte, item *Item) error {
+	if err := json.Unmarshal(data, item); err != nil {
+		return err
+	}
+	if item.Title == "" {
+		item.Title = item.Name
+	}
+	return nil
 }
 
 // Put atomically persists one asset.
@@ -162,7 +175,7 @@ func (s *Store) Each(fn func(Item) error) error {
 	return s.db.View(func(tx *bolt.Tx) error {
 		return tx.Bucket([]byte("items")).ForEach(func(_, v []byte) error {
 			var i Item
-			if err := json.Unmarshal(v, &i); err != nil {
+			if err := decodeItem(v, &i); err != nil {
 				return err
 			}
 			return fn(i)

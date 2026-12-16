@@ -61,7 +61,7 @@ preserving the original Takeout archives, a trial upload, and content verificati
 
 Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
-manual tags/categories, lets you migrate selected batches to S3 + DynamoDB, and
+titles, descriptions, tags and categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
 Bare app launches offer web setup or terminal prompts and remember your choices.
 Use `serve --web` to choose the workspace in the browser, or `serve --configure`

@@ -102,11 +102,14 @@ not a multiuser or LAN server. Local processes can access the app.
    Choose **Import selected source** when ready; import stays local.
 2. Use **Saved Takeout source** to switch between exports without restarting.
    Switching also selects that source in the library filter. Choose **All sources**
-   to see the combined library. Search by filename, album path, category, or tag;
-   filter by exact tag/category, date, and migration state. Source-filtered totals
+   to see the combined library. Search by title, description, filename, album path, category, or tag.
+   Filter by exact tag/category, date, and migration state. Source-filtered totals
    show that source's unique media; results are paginated, 40 items per page.
-3. Click a filename to preview and edit its labels, or select several items and
-   choose **Edit labels**. Bulk editing replaces labels on the entire selection.
+3. Click a title or thumbnail to preview the item and edit its details.
+   **Title** starts with the full filename. Clear it and save to restore the
+   filename. **Description** is optional and can span multiple lines. These
+   edits leave the original file unchanged. Select several items and choose
+   **Edit details** to replace only their categories and tags.
 4. **Category** is one broad group, such as Travel. **Tags** are searchable
    details, such as `family, beach, summer`. Both are optional. The note below
    the fields explains how saving affects the selection.
@@ -126,7 +129,7 @@ Each source gets a stable ID, its own extraction directory under
 separate accounts **and separate export snapshots**; do not replace ZIPs in an
 already imported source directory. Two accounts can use identical media filenames
 without colliding. Media with identical imported bytes shares one content hash,
-labels, S3 object, and migration status, and appears under both source filters.
+title, description, labels, S3 object, and migration status, and appears under both source filters.
 Source names, paths, and membership are local workspace settings, not DynamoDB
 account metadata; cloud-only media is visible under **All sources**. Renaming a
 source by saving the same directory with a new label preserves its ID and resume
@@ -345,16 +348,16 @@ multipart lifecycle removes abandoned upload parts after a crash.
 4. If S3 succeeds and DynamoDB fails, the item stays pending with an error. Retry
    reuses and verifies the existing object. If a DynamoDB response is lost, the
    adapter checks for that exact saved revision before reporting failure.
-5. Editing a migrated item's labels marks its metadata unsynced. Select it and
-   migrate again to sync the new labels; existing media is verified and reused.
+5. Editing a migrated item's details marks its metadata unsynced. Select it and
+   migrate again to sync the changes; existing media is verified and reused.
 6. **Refresh & verify cloud** reads every catalog page for this library and
    verifies every referenced S3 object's actual bytes. It imports cloud-only
    metadata into the local catalog, detects missing/corrupt objects and missing
-   DynamoDB records, and preserves unsynced local labels. This is explicit, not
+   DynamoDB records, and preserves unsynced local metadata. This is explicit, not
    continuous background synchronization; states describe the last checked state.
-7. When another device has changed labels, a conditional DynamoDB write prevents
-   silently overwriting them. Refresh, open the affected item, and choose either
-   **Resolve with local labels** or **Use cloud labels**. Keeping local labels
+7. When another device has changed metadata, a conditional DynamoDB write prevents
+   silently overwriting it. Refresh, open the affected item, and choose either
+   **Keep local metadata** or **Use cloud metadata**. Keeping local changes
    requires another migration to publish them. If a newer edit races that write,
    the version check fails again.
 
@@ -366,9 +369,9 @@ in S3. Previewing does not automatically download a permanent local copy.
 ## Data model and query contract
 
 Local bbolt transactions persist media records, local paths, labels, category
-history, and per-item migration state. DynamoDB stores portable metadata only:
-SHA-256, display filename, byte size, date, category, tags, object key, and opaque
-revision. Private host paths and AWS credentials are never sent in these records.
+history, and per-item migration state. DynamoDB stores the SHA-256, filename, title,
+description, byte size, date, category, tags, object key, and opaque revision.
+Private host paths and AWS credentials are never sent in these records.
 
 DynamoDB keys are `PK = LIBRARY#<library>` and `SK = MEDIA#<sha256>`.
 A library name within a table identifies one bucket/prefix destination; use a

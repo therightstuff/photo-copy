@@ -174,8 +174,8 @@
           <h2>Bring in your media</h2>
           <p>
             Save named exports and switch accounts without restarting. Imports
-            stay local; tags and migration progress are shared across identical
-            media.
+            stay local. Identical media share titles, descriptions, categories,
+            tags and migration progress.
           </p>
         </div>
         <div>
@@ -229,7 +229,7 @@
           Cloud refresh downloads indexed media to verify its content. Cloud
           thumbnails, previews and verification can incur S3 request and
           data-transfer charges. Image thumbnails load original files on the
-          current page as you scroll; click one to preview and edit labels.
+          current page as you scroll; click one to preview and edit details.
         </p>
         <form id="filters" class="filters">
           <label
@@ -240,13 +240,13 @@
           <label
             >Search<input
               name="q"
-              placeholder="Filename, album, category or tag" /></label
+              placeholder="Title, description, filename or labels" /></label
           ><label
             >Migration<select name="status">
               <option value="">All media</option>
               <option value="pending">Not migrated</option>
               <option value="migrated">Migrated</option>
-              <option value="dirty">Unsynced labels</option>
+              <option value="dirty">Unsynced changes</option>
               <option value="error">Needs attention</option>
               <option value="warnings">Import warnings</option>
             </select></label
@@ -268,7 +268,7 @@
           <label class="check"
             ><input id="select-page" type="checkbox" /> Select page</label
           ><span id="selected">0 selected</span
-          ><button id="labels" class="secondary" disabled>Edit labels</button
+          ><button id="labels" class="secondary" disabled>Edit details</button
           ><button id="migrate" disabled>Migrate selection</button>
         </div>
         <nav class="pagination pagination-before" aria-label="Pagination before media">
@@ -295,7 +295,7 @@
     <dialog id="editor">
       <form id="edit-form">
         <div class="section-head">
-          <h2 id="edit-title">Edit labels</h2>
+          <h2 id="edit-title">Edit details</h2>
           <button type="button" id="close-editor" class="secondary">
             Close
           </button>
@@ -307,6 +307,14 @@
           <ul id="warning-list"></ul>
         </section>
         <p id="item-error" class="error"></p>
+        <div id="media-details">
+          <label class="label-field">Title
+            <input id="media-title" maxlength="1024" />
+          </label>
+          <label class="label-field">Description
+            <textarea id="media-description" rows="3" maxlength="16384"></textarea>
+          </label>
+        </div>
         <div class="label-field">
           <label for="category">Category</label>
           <span class="note" id="category-help">One broad group, such as Travel.</span>
@@ -333,15 +341,14 @@
           <span class="note" id="empty-tags">Tags you enter will appear here.</span>
         </section>
         <p class="note">
-          Saving replaces the category and tags on every selected item.
           Changes stay local until you migrate those items.
         </p>
         <div class="inline">
-          <button>Save labels locally</button
+          <button>Save changes locally</button
           ><button id="keep-local" type="button" class="secondary">
-            Resolve with local labels</button
+            Keep local metadata</button
           ><button id="use-cloud" type="button" class="secondary">
-            Use cloud labels
+            Use cloud metadata
           </button>
         </div>
       </form>

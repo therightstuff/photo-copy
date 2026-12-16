@@ -460,6 +460,12 @@ dialog::backdrop {
   min-height: 34px;
   overflow-wrap: anywhere;
 }
+#media-description {
+  resize: vertical;
+}
+#edit-title {
+  overflow-wrap: anywhere;
+}
 dialog #details {
   font-size: 0.72rem;
   overflow-wrap: anywhere;
