@@ -34,15 +34,19 @@ func chooseStartupMode(cmd *cobra.Command, configure, web bool) (mode string, er
 			return "terminal", nil
 		}
 	}
+	saved, loadErr := config.LoadLibraryConfig(config.DefaultDir())
+	if loadErr != nil && !errors.Is(loadErr, config.ErrNotConfigured) {
+		return "", fmt.Errorf("loading startup preference (use --configure to replace malformed settings): %w", loadErr)
+	}
+	if loadErr == nil && (saved.SetupMode == "web" || saved.SetupMode == "terminal") {
+		return saved.SetupMode, nil
+	}
 	session, err := newSetupTerminal(cmd)
 	if err != nil {
 		return "", fmt.Errorf("choose setup interactively, or run 'photo-copy serve --web' to configure in the browser, 'photo-copy serve --configure' for prompts, or supply --workspace PATH and cloud flags: %w", err)
 	}
 	defer func() { err = errors.Join(err, session.close()) }()
 	current := "web"
-	if saved, e := config.LoadLibraryConfig(config.DefaultDir()); e == nil && saved.SetupMode == "terminal" {
-		current = "terminal"
-	}
 	for {
 		answer, e := session.ask("Setup interface (web / terminal)", "Configure your photo library in the web interface, or use terminal prompts / CLI flags.\n"+catalog.WorkspaceExplanation+"\nWeb setup lets you choose the workspace before configuring sources and storage. Choices are remembered; no import or AWS creation happens automatically.", current)
 		if e != nil {

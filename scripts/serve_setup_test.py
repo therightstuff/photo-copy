@@ -121,11 +121,10 @@ class SetupTests(unittest.TestCase):
         process.process.send_signal(signal.SIGTERM)
         self.assertEqual(process.process.wait(timeout=15), 0)
 
-        # Bare startup offers the choice again, remembering the last selected interface.
+        # Bare startup reuses the saved interface without another prompt.
         again = self.terminal([BINARY])
-        again.until("Setup interface (web / terminal) [terminal]")
-        again.send("\r")
         again.until("Open this private launch URL")
+        self.assertNotIn(b"Setup interface", again.output)
         self.assertNotIn(b"Workspace directory", again.output)
         self.assertNotIn(b"S3 bucket (blank", again.output)
         again.process.send_signal(signal.SIGTERM)
@@ -306,7 +305,7 @@ class SetupTests(unittest.TestCase):
         self.assertIn("requirements", call("/api/storage"))
         process.process.send_signal(signal.SIGTERM)
         self.assertEqual(process.process.wait(timeout=15), 0)
-        again = self.terminal([BINARY, "serve", "--web", "--port", "0"])
+        again = self.terminal([BINARY, "serve", "--port", "0"])
         again.until("Choices are remembered.")
         self.assertNotIn(b"Setup interface", again.output)
         self.assertIn(b"/setup.html#", again.output)

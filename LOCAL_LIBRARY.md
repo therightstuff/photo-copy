@@ -401,3 +401,6 @@ is Go 1.27.5 and patched networking/text/system dependencies, followed by a fres
 scan and complete verification. See the [Go downloads](https://go.dev/dl/),
 [Go HTTP advisory](https://pkg.go.dev/vuln/GO-2026-7052), and
 [Unicode normalization advisory](https://pkg.go.dev/vuln/GO-2026-5970).
+
+After setup, startup reuses the saved web or terminal interface without asking
+again. Use `serve --web` or `serve --configure` to switch interfaces.
