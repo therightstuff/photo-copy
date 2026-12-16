@@ -1,5 +1,20 @@
 # CLAUDE.md
 
+## Always build before reporting work complete
+
+After every piece of work, run `scripts/build-host.sh` inside the devcontainer
+from the final checkout. Rebuild the requested or saved host target and every
+existing host target in `dist/`. Use explicit OS and architecture arguments
+with a temporary `PHOTO_COPY_CONFIG_DIR` for additional targets to preserve
+the user's saved choice.
+
+Verify each resulting executable in `dist/` and report its path. For web UI
+changes, verify that the executable embeds the updated assets and remind the
+user to restart any running app after active work finishes. The temporary
+binary built by `scripts/verify.sh` does not satisfy this requirement. If a
+host build or verification fails, resolve it or report the blocker before
+claiming completion.
+
 ## Always commit changes
 
 After any loop of work, always commit the changes. This allows usage of roborev to review the changes.
