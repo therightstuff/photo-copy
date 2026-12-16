@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +65,14 @@ func chooseStartupMode(cmd *cobra.Command, configure, web bool) (mode string, er
 }
 
 // serveLibrary starts the private listener before opening a workspace when using web setup.
-func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) error {
+func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (result error) {
+	restartRequested := false
+	restartPort := ""
+	defer func() {
+		if restartRequested && result == nil && cmd.Context().Err() == nil {
+			result = relaunchLibrary(restartPort)
+		}
+	}()
 	if cfg.Port < 0 || cfg.Port > 65535 {
 		return fmt.Errorf("port must be between 0 and 65535; pass --port to correct it")
 	}
@@ -73,15 +82,31 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 	}
 	defer func() { _ = listener.Close() }()
 	host := listener.Addr().String()
+	_, restartPort, err = net.SplitHostPort(host)
+	if err != nil {
+		return err
+	}
+	restart := make(chan struct{}, 1)
+	var restarting bool
 	var mu sync.Mutex
 	var app *catalog.App
+	requestRestart := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if restarting || app == nil {
+			return false
+		}
+		restarting = true
+		restart <- struct{}{}
+		return true
+	}
 	var handler http.Handler
 	defer func() {
 		mu.Lock()
 		running := app
 		mu.Unlock()
 		if running != nil {
-			_ = running.Close()
+			result = errors.Join(result, running.Close())
 		}
 	}()
 	open := func(workspace string, reuseDestination bool) error {
@@ -133,7 +158,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 			return config.SaveLibraryConfig(config.DefaultDir(), &updated)
 		})
 		app = opened
-		handler = app.Handler(host)
+		handler = catalog.RestartHandler(host, app.Handler(host), requestRestart)
 		return nil
 	}
 	path := "/"
@@ -172,7 +197,15 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 	go func() { serveErr <- server.Serve(listener) }()
 	select {
 	case err = <-serveErr:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-restart:
+		restartRequested = true
 	case <-cmd.Context().Done():
+	}
+	if restartRequested || cmd.Context().Err() != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if e := server.Shutdown(shutdownCtx); e != nil {
@@ -184,4 +217,21 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) e
 		return nil
 	}
 	return err
+}
+
+func relaunchLibrary(port string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if _, err = strconv.Atoi(port); err != nil {
+		return err
+	}
+	args := []string{"serve", "--resume-after-restart", "--port", port}
+	child := exec.Command(executable, args...)
+	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err = child.Start(); err != nil {
+		return fmt.Errorf("restart failed; launch the app from the terminal: %w", err)
+	}
+	return child.Process.Release()
 }

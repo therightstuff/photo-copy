@@ -130,3 +130,51 @@ func TestStorageSaveFailureKeepsOfflineWorkspaceAndReportsCreatedBucket(t *testi
 		t.Fatalf("invalid failure recovery state: %+v", a.jobState())
 	}
 }
+
+type creatingCatalog struct {
+	*fakeCloud
+	created int
+	err     error
+}
+
+func (c *creatingCatalog) CreateCatalog(context.Context) error { c.created++; return c.err }
+
+func TestWebStorageCreatesTableOnlyAfterConfirmation(t *testing.T) {
+	for _, failure := range []bool{false, true} {
+		t.Run(fmt.Sprint(failure), func(t *testing.T) {
+			a := openTest(t, nil)
+			cloud := &creatingCatalog{fakeCloud: newFake()}
+			if failure {
+				cloud.err = errors.New("synthetic creation failure")
+			}
+			bucket := &fakeBucketSetup{}
+			saved := false
+			a.storage = &StorageManager{app: a, factory: func(context.Context, string) (BucketProvisioner, error) { return bucket, nil }, save: func(Options, string) error { saved = true; return nil }, cloud: func(context.Context, Options) (Cloud, error) { return cloud, nil }}
+			host := "127.0.0.1:8787"
+			h := a.Handler(host)
+			w := request(h, "POST", "/api/storage/plan", host, "http://"+host, "", `{"create":true,"createTable":true,"name":"synthetic","region":"us-east-1","table":"synthetic"}`)
+			if w.Code != 200 || cloud.created != 0 {
+				t.Fatalf("review: %d %s", w.Code, w.Body.String())
+			}
+			w = request(h, "POST", "/api/storage/apply", host, "http://"+host, "", fmt.Sprintf(`{"id":%q,"confirmed":false}`, a.storage.pending.id))
+			if w.Code != 400 || cloud.created != 0 {
+				t.Fatal("created table without confirmation")
+			}
+			w = request(h, "POST", "/api/storage/apply", host, "http://"+host, "", fmt.Sprintf(`{"id":%q,"confirmed":true}`, a.storage.pending.id))
+			if w.Code != 202 {
+				t.Fatal(w.Body.String())
+			}
+			waitJob(t, a)
+			if cloud.created != 1 {
+				t.Fatal("table not created")
+			}
+			if failure {
+				if saved || bucket.created != 0 || a.cloudClient() != nil || a.jobState().Error == "" {
+					t.Fatal("table failure did not stop setup")
+				}
+			} else if !saved || bucket.created != 1 || a.cloudClient() == nil || a.jobState().Error != "" {
+				t.Fatalf("setup failed: %+v", a.jobState())
+			}
+		})
+	}
+}

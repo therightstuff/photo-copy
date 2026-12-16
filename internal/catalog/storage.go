@@ -5,16 +5,18 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 )
 
 // StorageRequest describes the destination reviewed in the UI.
 type StorageRequest struct {
-	Create bool   `json:"create"`
-	Name   string `json:"name"`
-	Region string `json:"region"`
-	Table  string `json:"table"`
+	CreateTable bool   `json:"createTable"`
+	Create      bool   `json:"create"`
+	Name        string `json:"name"`
+	Region      string `json:"region"`
+	Table       string `json:"table"`
 }
 
 type reviewedStorage struct {
@@ -45,7 +47,10 @@ func (a *App) EnableStorageSetup(save func(Options, string) error) {
 // Review identifies the default profile and validates the local binding without creating resources.
 func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[string]any, error) {
 	if r.Region == "" || r.Name == "" || r.Table == "" {
-		return nil, fmt.Errorf("bucket name/prefix, region and existing DynamoDB table are required")
+		return nil, fmt.Errorf("bucket name/prefix, region and DynamoDB table are required")
+	}
+	if r.CreateTable && !regexp.MustCompile(`^[A-Za-z0-9_.-]{3,255}$`).MatchString(r.Table) {
+		return nil, fmt.Errorf("new DynamoDB table names must be 3–255 letters, digits, underscores, hyphens or periods")
 	}
 	p, err := s.factory(ctx, r.Region)
 	if err != nil {
@@ -70,7 +75,7 @@ func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
+	return map[string]any{"httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
 }
 
 // Apply consumes one reviewed proposal and schedules provisioning/validation, then connects the catalog.
@@ -81,7 +86,7 @@ func (s *StorageManager) Apply(id string) error {
 	if p == nil || p.id != id || time.Now().After(p.expires) {
 		return fmt.Errorf("storage proposal expired or was replaced; review the settings again")
 	}
-	err := s.app.start("Configure storage", func(ctx context.Context) error {
+	err := s.app.start("Configure storage", func(ctx context.Context) (result error) {
 		opts := s.app.optionsSnapshot()
 		opts.Region = p.bucket.Region
 		opts.Bucket = p.bucket.Name
@@ -92,6 +97,20 @@ func (s *StorageManager) Apply(id string) error {
 		cloud, err := s.cloud(ctx, opts)
 		if err != nil {
 			return fmt.Errorf("prepare access to bucket %s and its catalog: %w", p.bucket.Name, err)
+		}
+		if p.request.CreateTable {
+			creator, ok := cloud.(interface{ CreateCatalog(context.Context) error })
+			if !ok {
+				return fmt.Errorf("catalog creation is unavailable")
+			}
+			if err = creator.CreateCatalog(ctx); err != nil {
+				return err
+			}
+			defer func() {
+				if result != nil {
+					result = fmt.Errorf("table %s was created and was not deleted; use the existing-table option when retrying setup: %w", opts.Table, result)
+				}
+			}()
 		}
 		if err = cloud.ValidateCatalog(ctx); err != nil {
 			return err

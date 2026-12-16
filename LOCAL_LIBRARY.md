@@ -147,13 +147,15 @@ to an unintended destination.
 ## Prepare AWS
 
 Use a dedicated private, general-purpose S3 bucket (create one through the app
-or supply your own) and an existing DynamoDB table in the same region. The table must have **string `PK` partition key and string
+or supply your own) and a DynamoDB table in the same region. Web Storage setup
+can create a new on-demand table or connect an existing one. The table must have
+**string `PK` partition key and string
 `SK` sort key**, without a TTL on these records. No GSI is required. The optional
 [CloudFormation template](infra/catalog.yaml) creates only a retained, encrypted,
 on-demand DynamoDB table; it does not create or modify your bucket. Deploy it
 through your normal AWS infrastructure process, then pass its table-name output.
-The app can provision an S3 bucket after confirmation; it does not create the
-DynamoDB table.
+The web app can provision both an S3 bucket and a DynamoDB table after
+confirmation. Terminal setup requires an existing table.
 
 Use `serve --configure` to add the bucket, region, and table to an offline
 workspace after creating the resources; its existing labels remain intact.
@@ -185,8 +187,10 @@ Both entry points support this:
   the bucket prompt. Enter a name prefix, region and existing catalog table. Review
   the generated bucket name and AWS account, then type `create` to confirm.
 - **Web interface:** open **Storage setup**, choose **Create a new bucket**, enter
-  the prefix, region and existing catalog table, and choose **Review storage setup**.
-  Review the account, name and costs, then choose **Create & configure bucket**.
+  the prefix, select a region (shown by ID and name), and choose an existing
+  table or **Create a new on-demand table**. Enter the table name and choose
+  **Review storage setup**.
+  Review the account, name and costs, then choose **Create & configure storage**.
   An offline workspace connects without a restart after setup succeeds.
   Expand **Storage setup** to reveal its controls; a configured library keeps
   this optional workflow collapsed.
@@ -224,6 +228,18 @@ the existing-bucket flow; retrying creation proposes a new random name.
 If the app stops before reporting a result, inspect buckets matching your chosen
 prefix in the default account's S3 console, then check their properties before
 using the existing-bucket flow. Creation is never resumed automatically.
+
+### Create a catalog table in the browser
+
+Web table creation uses on-demand billing with string partition key `PK` and
+sort key `SK`. Review shows whether the table will be created or reused, together
+with its name, region, account and AWS costs. Creation requires
+`dynamodb:CreateTable` and `dynamodb:DescribeTable`; the setup policy example
+scopes these to the selected table. The app waits for the new table to become
+ACTIVE before proceeding. Existing tables are inspected without modification.
+If a later setup step fails, created resources remain in AWS: inspect them and
+retry with the existing-table/bucket options. Creation is never resumed
+automatically and the app never deletes tables.
 
 ### Properties required when creating a bucket yourself
 
@@ -282,7 +298,8 @@ bound destination; the app rejects that change before creating a new bucket.
 ### Setup permissions versus transfer permissions
 
 The default profile needs the bucket-level create/configuration and inspection
-permissions plus `dynamodb:DescribeTable` in [the setup policy example](infra/bucket-setup-policy.example.json).
+permissions plus `dynamodb:DescribeTable` (and `dynamodb:CreateTable` when
+creating a table) in [the setup policy example](infra/bucket-setup-policy.example.json).
 Replace placeholders and scope creation rights to your chosen name prefix. For
 existing-bucket validation, only its bucket and catalog inspection statements are needed. These are
 in addition to the runtime permissions below. IAM ownership/policy boundaries may
@@ -412,3 +429,12 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 
 The Activity banner stays at the top of the browser viewport while you scroll,
 showing job progress, completion, and errors alongside the progress update interval.
+
+### Restart from the browser
+
+Choose **Restart app** and confirm to stop active work, close the workspace, and
+relaunch the same executable on the same local port. The browser reconnects and
+reloads automatically. Completed checkpoints and labels are retained; retry
+pending or interrupted work after restart. Keep the launching terminal open.
+If relaunch fails, the browser reports that it could not reconnect; check the
+terminal and start the executable again.

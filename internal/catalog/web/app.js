@@ -399,7 +399,11 @@ async function loadStorage() {
   $("bucket-requirements").replaceChildren(
     ...setup.requirements.map((text) => node("li", text)),
   );
-  $("storage-region").value = setup.options.Region || "";
+  const region = setup.options.Region || "";
+  if (region && !Array.from($("storage-region").options).some(option => option.value === region)) {
+    $("storage-region").add(new Option(region, region));
+  }
+  $("storage-region").value = region;
   $("storage-table").value = setup.options.Table || "";
   $("storage-name").value = setup.options.Bucket || "";
 }
@@ -431,6 +435,7 @@ $("storage-form").addEventListener("submit", async (event) => {
       "Identifying the default AWS profile and preparing a proposal…",
     );
     const plan = await api("storage/plan", {
+      createTable: $("table-source").value === "create",
       create: $("bucket-source").value === "create",
       name: $("storage-name").value,
       region: $("storage-region").value,
@@ -438,20 +443,20 @@ $("storage-form").addEventListener("submit", async (event) => {
     });
     storageProposal = plan;
     $("storage-proposal").textContent =
-      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. Catalog table: ${plan.table}.`;
+      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}.`;
     $("storage-cost").textContent = plan.cost;
     $("storage-policy").textContent = JSON.stringify(
       JSON.parse(plan.httpsPolicy),
       null,
       2,
     );
-    $("apply-storage").textContent = plan.create
-      ? "Create & configure bucket"
+    $("apply-storage").textContent = (plan.create || plan.createTable)
+      ? "Create & configure storage"
       : "Check & use existing bucket";
     $("storage-confirm-error").textContent = "";
     $("storage-confirm").showModal();
     storageFeedback(
-      "Review the proposal before confirming. No bucket has been created yet.",
+      "Review the proposal before confirming. No resources have been created yet.",
     );
   } catch (error) {
     storageFeedback(error.message, true);
@@ -462,7 +467,7 @@ $("storage-form").addEventListener("submit", async (event) => {
 $("cancel-storage").onclick = () => {
   $("storage-confirm").close();
   storageProposal = null;
-  storageFeedback("Storage setup canceled. No bucket was created.");
+  storageFeedback("Storage setup canceled. No resources were created.");
 };
 $("apply-storage").onclick = async () => {
   if (!storageProposal) return;
@@ -484,5 +489,28 @@ $("apply-storage").onclick = async () => {
 
 $("storage-confirm").addEventListener("cancel", () => {
   storageProposal = null;
-  storageFeedback("Storage setup canceled. No bucket was created.");
+  storageFeedback("Storage setup canceled. No resources were created.");
 });
+
+$("restart-app").onclick = async () => {
+  if (!window.confirm("Restart Photo Copy? Active work will be canceled; completed progress is saved. Pending items can be retried after restart.")) return;
+  $("restart-app").disabled = true;
+  try {
+    const previous = await api("restart", { confirmed: true });
+    $("restart-feedback").textContent = "Restarting… waiting for the app to reconnect.";
+    const deadline = Date.now() + 120000;
+    const reconnect = async () => {
+      try {
+        const current = await api("instance");
+        if (current.instance !== previous.instance) { window.location.reload(); return; }
+      } catch { /* The listener is unavailable while the process restarts. */ }
+      if (Date.now() < deadline) { setTimeout(reconnect, 1000); return; }
+      $("restart-feedback").textContent = "The app has not reconnected. Check the terminal and launch it again if needed.";
+      $("restart-app").disabled = false;
+    };
+    setTimeout(reconnect, 1000);
+  } catch (error) {
+    $("restart-feedback").textContent = error.message;
+    $("restart-app").disabled = false;
+  }
+};

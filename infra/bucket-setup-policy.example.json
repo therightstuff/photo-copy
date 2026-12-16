@@ -37,6 +37,12 @@
       "Effect": "Allow",
       "Action": "dynamodb:DescribeTable",
       "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
+    },
+    {
+      "Sid": "CreateNewCatalog",
+      "Effect": "Allow",
+      "Action": "dynamodb:CreateTable",
+      "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
     }
   ]
 }

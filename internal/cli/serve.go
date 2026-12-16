@@ -9,8 +9,20 @@ import (
 func newServeCmd() *cobra.Command {
 	provided := config.DefaultLibraryConfig()
 	var reconfigure bool
-	var createBucket, yes, webSetup bool
+	var createBucket, yes, webSetup, resume bool
 	cmd := &cobra.Command{Use: "serve", Short: "Manage a local Takeout library, labels, and S3/DynamoDB migration", Long: "Manage Takeout imports, labels and selected migration batches.\nChoose web setup or terminal prompts on interactive startup.\nThe workspace stores catalog.db and extracted media/, not original Takeout ZIPs.\nChoices are remembered; --web opens setup in the browser and --configure uses prompts.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if resume {
+			for _, name := range []string{"configure", "web", "workspace", "bucket", "region", "table", "library", "prefix", "create-bucket", "yes"} {
+				if cmd.Flags().Changed(name) {
+					return fmt.Errorf("--resume-after-restart only accepts --port")
+				}
+			}
+			cfg, err := loadLibraryChoices(cmd, provided, false)
+			if err != nil {
+				return err
+			}
+			return serveLibrary(cmd, cfg, false)
+		}
 		provided.NewBucket = createBucket
 		mode, err := chooseStartupMode(cmd, reconfigure, webSetup)
 		if err != nil {
@@ -40,6 +52,8 @@ func newServeCmd() *cobra.Command {
 		}
 		return serveLibrary(cmd, cfg, false)
 	}}
+	cmd.Flags().BoolVar(&resume, "resume-after-restart", false, "Resume the saved workspace after a browser restart")
+	cmd.Flags().Lookup("resume-after-restart").Hidden = true
 	cmd.Flags().BoolVar(&webSetup, "web", false, "Open web setup immediately, including workspace selection; no terminal prompts")
 	cmd.Flags().BoolVar(&createBucket, "create-bucket", false, "Create a private bucket with a random suffix using profile default; --bucket is the name prefix")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm bucket creation in an unattended, fully specified invocation")

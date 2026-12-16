@@ -144,6 +144,34 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.settings()["workspace"], changed_workspace)
         self.assertEqual(self.settings()["library"], "renamed")
 
+    def test_browser_restart_releases_workspace_and_relaunches_same_port(self):
+        process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"), "--port", "0"])
+        # Complete startup output provides the listening address without sleeps.
+        process.until("Choices are remembered.")
+        origin = re.search(rb"http://127\.0\.0\.1:[0-9]+", process.output).group().decode()
+        def read_instance():
+            with urllib.request.urlopen(origin + "/api/instance", timeout=5) as response:
+                return json.load(response)["instance"]
+        before = read_instance()
+        request = urllib.request.Request(origin + "/api/restart",
+            data=b'{"confirmed":true}', headers={"Origin": origin, "Content-Type": "application/json"})
+        # The child inherits this PTY. Always terminate the whole process group,
+        # including the replacement process after its parent exits.
+        def stop_replacement():
+            try:
+                os.killpg(process.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        self.addCleanup(stop_replacement)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 202)
+            self.assertEqual(json.load(response)["instance"], before)
+        process.until("Choices are remembered.")
+        self.assertEqual(process.process.wait(timeout=15), 0)
+        self.assertNotEqual(read_instance(), before)
+        with urllib.request.urlopen(origin + "/api/status", timeout=5) as response:
+            self.assertEqual(json.load(response)["library"], "personal")
+
     def test_cancel_reconfiguration_preserves_saved_choices(self):
         workspace = self.root / "workspace"
         process = self.terminal([BINARY, "serve", "--workspace", str(workspace), "--port", "0"])

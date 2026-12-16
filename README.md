@@ -68,6 +68,9 @@ Use `serve --web` to choose the workspace in the browser, or `serve --configure`
 for prompts. Bare builds guide the host target; use `--configure` to change it.
 Startup and the web UI can create a private S3 bucket using the default AWS
 profile, or explain/check the required properties of a bucket you provide.
+Web Storage setup can also create an on-demand DynamoDB table, and lists AWS
+regions by ID and name. Use **Restart app** in the browser to relaunch the app
+and reconnect on the same port.
 See [the local library guide](LOCAL_LIBRARY.md) for builds, setup, cloud schema,
 verification costs, and recovery.
 
