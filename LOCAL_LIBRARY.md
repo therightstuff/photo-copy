@@ -473,8 +473,11 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 files processed once scanning establishes the total. The final summary separates
 extracted, skipped and failed files. Catalog registration follows extraction.
 
-Expand **Activity log** to review the output. Large logs have **Earlier** and
-**Later** pages. Collapse the log to keep just the summary. The latest result
+Expand **Activity log** to review the output. Choose **Warnings and errors**
+under **Log level** to focus on problems, or choose an individual level. Large
+logs have **Earlier** and **Later** pages that skip pages without matching
+entries. The same filter is available when you expand a job in **Activity history**.
+Collapse the log to keep just the summary. The latest result
 stays visible until you dismiss it or start another job. **Activity history**
 in the header reopens completed, failed and cancelled jobs, newest first.
 Dismissal hides the banner and preserves the history.

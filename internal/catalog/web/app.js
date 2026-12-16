@@ -235,6 +235,21 @@ function jobSummary(job) {
 // Only the live edge follows new output. Reading an older page or scrolling
 // back keeps the current position even when the next poll arrives.
 function logViewer(container) {
+  const filterLabel = node("label", "Log level", "log-filter");
+  const filter = node("select");
+  for (const [value, text] of [
+    ["", "All levels"],
+    ["problems", "Warnings and errors"],
+    ["warning", "Warnings"],
+    ["error", "Errors"],
+    ["info", "Info"],
+    ["debug", "Debug"],
+  ]) {
+    const option = node("option", text);
+    option.value = value;
+    filter.append(option);
+  }
+  filterLabel.append(filter);
   const log = node("pre", "", "activity-log");
   log.tabIndex = 0;
   const controls = node("div", undefined, "inline");
@@ -242,42 +257,64 @@ function logViewer(container) {
   const next = node("button", "Later", "secondary");
   const label = node("span", "", "note");
   controls.append(previous, label, next);
-  container.append(log, controls);
-  let job, current = 0, request = 0;
+  container.append(filterLabel, log, controls);
+  let job, current = 0, pages = 0, request = 0, loading = false;
   function atEnd() {
     return log.scrollHeight - log.scrollTop - log.clientHeight < 4;
   }
-  async function read(number, follow) {
+  function pagination() {
+    previous.disabled = loading || current <= 1;
+    next.disabled = loading || current >= pages;
+    label.textContent = "Page " + current + " of " + pages;
+    controls.hidden = pages <= 1;
+  }
+  async function read(number, follow, reset = false) {
     const token = ++request;
-    const changed = number !== current;
+    const level = filter.value;
+    if (reset || number !== Math.max(current, 1) || !log.textContent) {
+      loading = true;
+      log.textContent = "Loading log…";
+    }
     current = number;
-    previous.disabled = number <= 1;
-    next.disabled = number >= job.pages;
-    label.textContent = "Page " + number + " of " + job.pages;
-    controls.hidden = job.pages <= 1;
-    if (changed) log.textContent = "Loading log…";
+    pagination();
     try {
-      const text = await api("activity/" + job.id + "/" + number);
+      const query = level ? "?" + new URLSearchParams({ level, tail: follow }) : "";
+      const data = await api("activity/" + job.id + "/" + number + query);
       if (token !== request) return;
+      const changed = loading || (level && number !== Math.max(data.page, 1));
       const scroll = follow && (changed || atEnd());
+      current = level ? data.page : number;
+      pages = level ? data.pages : job.pages;
+      const text = level ? data.text || "No log entries match this level." : data;
       if (log.textContent !== text) log.textContent = text;
       if (scroll) log.scrollTop = log.scrollHeight;
       else if (changed) log.scrollTop = 0;
     } catch (error) {
       if (token === request) log.textContent = "Cannot load log. " + error.message;
+    } finally {
+      if (token === request) {
+        loading = false;
+        pagination();
+      }
     }
   }
   previous.onclick = () => read(current - 1, false);
   next.onclick = () => read(current + 1, false);
+  filter.onchange = () => {
+    pages = 0;
+    if (job.pages) read(1, false, true);
+  };
   return (update) => {
-    const follow = !job || (current === job.pages && atEnd());
+    const follow = !job || (job.running && !loading && current === pages && atEnd());
     job = update;
+    filter.disabled = !job.pages;
     if (!job.pages) {
+      request++;
       log.textContent = "Waiting for log entries…";
       controls.hidden = true;
       return;
     }
-    read(follow ? job.pages : current, follow);
+    read(follow && !filter.value ? job.pages : Math.max(current, 1), follow);
   };
 }
 

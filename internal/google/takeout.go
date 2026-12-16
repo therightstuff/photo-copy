@@ -300,7 +300,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			}
 
 			if err := appendImportLog(root, relPath); err != nil {
-				log.Error("writing import log for %s: %v", relPath, err)
+				log.Warn("writing import log for %s: %v", relPath, err)
 				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Import checkpoint could not be saved"})
 			}
 
@@ -342,7 +342,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 
 	meta, err := parseTakeoutJSON(jsonData)
 	if err != nil {
-		log.Error("parsing JSON sidecar for %s: %v", entry.basename, err)
+		log.Warn("parsing JSON sidecar for %s: %v", entry.basename, err)
 		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not read the metadata JSON. Check the date and description."})
 		return time.Time{}
 	}
@@ -365,7 +365,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	// Set MP4 container creation time before XMP (gomp4 can't parse UUID boxes).
 	if !photoDate.IsZero() && (ext == ".mp4" || ext == ".mov") {
 		if err := mp4meta.SetCreationTimeInRoot(root, destPath, photoDate); err != nil {
-			log.Error("setting MP4 metadata for %s: %v", entry.basename, err)
+			log.Warn("setting MP4 metadata for %s: %v", entry.basename, err)
 			result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not set the video creation date."})
 		}
 	}
@@ -379,12 +379,12 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 		switch ext {
 		case ".jpg", ".jpeg":
 			if err := jpegmeta.SetMetadataInRoot(root, destPath, xmpMeta); err != nil {
-				log.Error("setting JPEG XMP metadata for %s: %v", entry.basename, err)
+				log.Warn("setting JPEG XMP metadata for %s: %v", entry.basename, err)
 				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not embed JPEG title and description."})
 			}
 		case ".mp4", ".mov":
 			if err := mp4meta.SetXMPMetadataInRoot(root, destPath, xmpMeta); err != nil {
-				log.Error("setting MP4 XMP metadata for %s: %v", entry.basename, err)
+				log.Warn("setting MP4 XMP metadata for %s: %v", entry.basename, err)
 				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not embed video title and description."})
 			}
 		}
@@ -392,7 +392,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 
 	if !photoDate.IsZero() {
 		if err := root.Chtimes(destPath, photoDate, photoDate); err != nil {
-			log.Error("setting file time for %s: %v", entry.basename, err)
+			log.Warn("setting file time for %s: %v", entry.basename, err)
 			result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not set the file modification date."})
 		}
 	}
@@ -426,7 +426,7 @@ func isTakeoutJPEG(path string) bool {
 
 func setTakeoutFileTime(log *logging.Logger, root *os.Root, path string, date time.Time, result *transfer.Result) {
 	if err := root.Chtimes(path, date, date); err != nil {
-		log.Error("setting file time for %s: %v", path, err)
+		log.Warn("setting file time for %s: %v", path, err)
 		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: path, Message: "Could not set the file modification date."})
 	}
 }
@@ -473,7 +473,7 @@ func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*medi
 		}
 		r, err := zip.OpenReader(zp)
 		if err != nil {
-			log.Error("opening zip for sidecars %s: %v", zp, err)
+			log.Warn("opening zip for sidecars %s: %v", zp, err)
 			continue
 		}
 		lookup := make(map[string]*zip.File, len(r.File))
@@ -503,14 +503,14 @@ func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*medi
 func readZipEntry(ctx context.Context, log *logging.Logger, f *zip.File, name string) []byte {
 	rc, err := f.Open()
 	if err != nil {
-		log.Error("opening JSON sidecar %s: %v", name, err)
+		log.Warn("opening JSON sidecar %s: %v", name, err)
 		return nil
 	}
 	data := bytes.NewBuffer(make([]byte, 0, 512))
 	_, err = copyWithContext(ctx, data, rc)
 	_ = rc.Close()
 	if err != nil {
-		log.Error("reading JSON sidecar %s: %v", name, err)
+		log.Warn("reading JSON sidecar %s: %v", name, err)
 		return nil
 	}
 	return data.Bytes()

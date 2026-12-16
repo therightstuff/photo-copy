@@ -393,16 +393,26 @@ button.dialog-close {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
-.activity-poll {
+.activity-poll,
+.log-filter {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
   font-size: 0.78rem;
 }
-.activity-poll select {
+.activity-poll select,
+.log-filter select {
   width: auto;
   margin: 0;
+}
+.log-filter {
+  flex-direction: row;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.log-filter select {
+  padding: 6px;
 }
 #message {
   margin: 0 0 16px;

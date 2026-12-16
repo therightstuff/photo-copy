@@ -279,6 +279,19 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert($("cards").textContent.includes("Import warnings"));
     $("job-details").open = true;
     await until(() => $("job-log").textContent.includes("parsing JSON sidecar"), "expand log");
+    function filterLog(container, level) {
+      const select = container.querySelector(".log-filter select");
+      select.value = level;
+      select.dispatchEvent(new window.Event("change"));
+      return container.querySelector(".activity-log");
+    }
+    const currentLog = filterLog($("job-log"), "problems");
+    await until(() => currentLog.textContent.includes("WARNING: parsing JSON sidecar"), "show problems");
+    assert.doesNotMatch(currentLog.textContent, /Import Takeout started/);
+    filterLog($("job-log"), "error");
+    await until(() => currentLog.textContent === "No log entries match this level.", "show empty error filter");
+    filterLog($("job-log"), "");
+    await until(() => currentLog.textContent.includes("Import Takeout started"), "clear log filter");
     $("job-details").open = false;
     await window.eval("status()");
     assert(!$("job-details").open);
@@ -290,6 +303,9 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     await until(() => $("history-list").querySelector("details"), "activity history");
     $("history-list").querySelector("details").open = true;
     await until(() => $("history-list").textContent.includes("parsing JSON sidecar"), "recover dismissed log");
+    const historyLog = filterLog($("history-list"), "warning");
+    await until(() => historyLog.textContent.includes("WARNING: parsing JSON sidecar"), "filter recovered log");
+    assert.doesNotMatch(historyLog.textContent, /Import Takeout started/);
     function backdrop(dialog) {
       const { left, top } = dialog.getBoundingClientRect();
       for (const type of ["pointerdown", "click"]) {

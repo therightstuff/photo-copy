@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/briandeitte/photo-copy/internal/logging"
 )
 
 func TestImportActivityAndWarningsSurviveDismissalAndRestart(t *testing.T) {
@@ -86,6 +88,62 @@ func TestImportActivityAndWarningsSurviveDismissalAndRestart(t *testing.T) {
 			t.Fatalf("missing %q in %s", line, text)
 		}
 	}
+	var filtered filteredLogPage
+	call("GET", "/api/activity/"+first.ID+"/1?level=warning", &filtered)
+	if filtered.Page != 1 || filtered.Pages != 1 ||
+		!strings.Contains(filtered.Text, "WARNING: parsing JSON sidecar") ||
+		strings.Contains(filtered.Text, "Import Takeout started") {
+		t.Fatalf("warning filter after restart: %+v", filtered)
+	}
+}
+
+func TestActivityLogFiltersAcrossStoredPagesAndLiveTail(t *testing.T) {
+	app := openTest(t, nil)
+	ready := make(chan struct{})
+	finish := make(chan struct{})
+	defer close(finish)
+	if err := app.start("Test operation", func(context.Context) error {
+		log := logging.New(true, activityWriter{app})
+		log.Warn("first warning")
+		log.Info("%s", strings.Repeat("x", 32<<10))
+		log.Debug("later debug")
+		log.Error("later error")
+		close(ready)
+		<-finish
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-ready
+	job := app.jobState()
+	if job.Pages != 3 {
+		t.Fatalf("expected three storage pages, got %d", job.Pages)
+	}
+	const host = "127.0.0.1:8787"
+	handler := app.Handler(host)
+	for _, tc := range []struct {
+		query string
+		want  filteredLogPage
+	}{
+		{"1?level=problems", filteredLogPage{Text: "WARNING: first warning\n", Page: 1, Pages: 2}},
+		{"2?level=problems", filteredLogPage{Text: "ERROR: later error\n", Page: 2, Pages: 2}},
+		{"1?level=problems&tail=true", filteredLogPage{Text: "ERROR: later error\n", Page: 2, Pages: 2}},
+		{"1?level=error", filteredLogPage{Text: "ERROR: later error\n", Page: 1, Pages: 1}},
+		{"1?level=debug", filteredLogPage{Text: "[DEBUG] later debug\n", Page: 1, Pages: 1}},
+		{"2?level=info", filteredLogPage{Text: strings.Repeat("x", 32<<10) + "\n", Page: 2, Pages: 2}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			w := request(handler, http.MethodGet, "/api/activity/"+job.ID+"/"+tc.query, host, "", "", "")
+			var got filteredLogPage
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("page %d of %d with %d bytes, want page %d of %d with %d bytes",
+					got.Page, got.Pages, len(got.Text), tc.want.Page, tc.want.Pages, len(tc.want.Text))
+			}
+		})
+	}
 }
 
 func TestActivityLogPagesAndFailure(t *testing.T) {
@@ -128,5 +186,21 @@ func TestActivityLogPagesAndFailure(t *testing.T) {
 	}
 	if len(history) != 2 || !strings.Contains(history[0].Error, "must contain ZIP") {
 		t.Fatalf("failure missing: %+v", history)
+	}
+	w = request(handler, http.MethodGet, "/api/activity/"+job.ID+"/1?level=problems", host, "", "", "")
+	var filtered filteredLogPage
+	if err := json.Unmarshal(w.Body.Bytes(), &filtered); err != nil {
+		t.Fatal(err)
+	}
+	if filtered != (filteredLogPage{}) {
+		t.Fatalf("expected an empty problems filter for a clean job: %+v", filtered)
+	}
+	w = request(handler, http.MethodGet, "/api/activity/"+history[0].ID+"/1?level=error", host, "", "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &filtered); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(filtered.Text, "ERROR: [catalog] Import Takeout failed") ||
+		strings.Contains(filtered.Text, "Import Takeout started") {
+		t.Fatalf("failure missing from error-only log: %+v", filtered)
 	}
 }

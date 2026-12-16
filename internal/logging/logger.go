@@ -35,6 +35,12 @@ func (l *Logger) Info(format string, args ...any) {
 	_, _ = fmt.Fprintf(l.writer, "%s\n", msg)
 }
 
+// Warn writes a recoverable problem to the log.
+func (l *Logger) Warn(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	_, _ = fmt.Fprintf(l.writer, "WARNING: %s\n", msg)
+}
+
 func (l *Logger) Error(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	_, _ = fmt.Fprintf(l.writer, "ERROR: %s\n", msg)

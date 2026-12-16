@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,9 +121,9 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 		case cancelled:
 			log.Info("[catalog] %s cancelled", kind)
 		case err != nil:
-			log.Info("[catalog] %s failed; see Activity for details", kind)
+			log.Error("[catalog] %s failed; see Activity for details", kind)
 		case a.jobState().Warnings > 0:
-			log.Info("[catalog] %s completed with warnings", kind)
+			log.Warn("[catalog] %s completed with warnings", kind)
 		default:
 			log.Info("[catalog] %s completed successfully", kind)
 		}
@@ -144,6 +145,80 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 	return nil
 }
 
+type filteredLogPage struct {
+	Text  string `json:"text"`
+	Page  int    `json:"page"`
+	Pages int    `json:"pages"`
+}
+
+func logLineMatches(line []byte, level string) bool {
+	switch {
+	case bytes.HasPrefix(line, []byte("WARNING: ")):
+		return level == "warning" || level == "problems"
+	case bytes.HasPrefix(line, []byte("ERROR: ")):
+		return level == "error" || level == "problems"
+	case bytes.HasPrefix(line, []byte("[DEBUG] ")):
+		return level == "debug"
+	default:
+		return level == "info" && len(bytes.TrimSpace(line)) > 0
+	}
+}
+
+func (a *App) filteredLog(ctx context.Context, id string, number int, level string, tail bool) (filteredLogPage, bool, error) {
+	a.jobMu.Lock()
+	job := a.job
+	var live []byte
+	if job.ID == id {
+		live = bytes.Clone(a.logTail)
+	}
+	a.jobMu.Unlock()
+
+	var result filteredLogPage
+	err := a.store.db.View(func(tx *bolt.Tx) error {
+		if job.ID != id {
+			data := tx.Bucket([]byte("activity")).Get([]byte(id))
+			if data == nil {
+				return nil
+			}
+			if err := json.Unmarshal(data, &job); err != nil {
+				return err
+			}
+		}
+		bucket := tx.Bucket([]byte("activity-log"))
+		var selected []byte
+		// Keep the existing page size and order. Count only storage pages
+		// containing matches and render text only for the requested page.
+		for i := 1; i <= job.Pages; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			page := bucket.Get(logKey(id, i))
+			if i == job.Pages && len(live) != 0 {
+				page = live
+			}
+			for line := range bytes.Lines(page) {
+				if logLineMatches(line, level) {
+					result.Pages++
+					if tail || result.Pages <= number {
+						selected = page
+						result.Page = result.Pages
+					}
+					break
+				}
+			}
+		}
+		var text bytes.Buffer
+		for line := range bytes.Lines(selected) {
+			if logLineMatches(line, level) {
+				text.Write(line)
+			}
+		}
+		result.Text = text.String()
+		return nil
+	})
+	return result, job.ID == id, err
+}
+
 func (a *App) activityRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/activity", func(w http.ResponseWriter, _ *http.Request) {
 		jobs, err := a.store.history(false)
@@ -158,6 +233,26 @@ func (a *App) activityRoutes(mux *http.ServeMux) {
 		page, err := strconv.Atoi(r.PathValue("page"))
 		if err != nil || page < 1 {
 			http.Error(w, "Invalid log page", http.StatusBadRequest)
+			return
+		}
+		query := r.URL.Query()
+		if level := query.Get("level"); level != "" {
+			switch level {
+			case "info", "warning", "error", "debug", "problems":
+			default:
+				http.Error(w, "Invalid log level", http.StatusBadRequest)
+				return
+			}
+			filtered, found, err := a.filteredLog(r.Context(), id, page, level, query.Get("tail") == "true")
+			if err != nil {
+				http.Error(w, "Cannot read activity log", http.StatusInternalServerError)
+				return
+			}
+			if !found {
+				http.Error(w, "Log page unavailable", http.StatusNotFound)
+				return
+			}
+			writeJSON(w, filtered)
 			return
 		}
 		a.jobMu.Lock()
