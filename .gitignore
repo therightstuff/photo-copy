@@ -12,3 +12,6 @@ __pycache__/
 
 # Cross-compiled host executables.
 dist/
+
+# Local communication with agents outside the workspace
+/handovers/
