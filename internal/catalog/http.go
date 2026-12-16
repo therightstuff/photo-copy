@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"io"
@@ -263,9 +264,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if before := query.Get("before"); before != "" && date > before {
 			return nil
 		}
-		if matched >= offset && len(items) < limit {
-			items = append(items, i)
-		}
+		items = append(items, i)
 		matched++
 		return nil
 	})
@@ -273,6 +272,42 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot read local catalog", http.StatusInternalServerError)
 		return
 	}
+	orders := query["sort"]
+	if len(orders) == 0 {
+		orders = []string{"timestamp:desc"}
+	}
+	slices.SortStableFunc(items, func(a, b Item) int {
+		for _, order := range orders {
+			parts := strings.SplitN(order, ":", 2)
+			var c int
+			switch parts[0] {
+			case "category":
+				c = strings.Compare(a.Category, b.Category)
+			case "mediaType":
+				c = strings.Compare(strings.Split(mediaType(a.Name), "/")[0], strings.Split(mediaType(b.Name), "/")[0])
+			case "migration":
+				c = cmp.Compare(boolInt(a.Migrated), boolInt(b.Migrated))
+			case "size":
+				c = cmp.Compare(a.Size, b.Size)
+			case "timestamp":
+				c = a.Date.Compare(b.Date)
+			case "title":
+				c = strings.Compare(a.Title, b.Title)
+			}
+			if len(parts) == 2 && parts[1] == "desc" {
+				c = -c
+			}
+			if c != 0 {
+				return c
+			}
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if offset > len(items) {
+		offset = len(items)
+	}
+	end := min(offset+limit, len(items))
+	items = items[offset:end]
 	cs, vocabErr := a.store.SavedCategories()
 	if vocabErr != nil {
 		http.Error(w, "Cannot read saved labels", http.StatusInternalServerError)
@@ -284,6 +319,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(ts)
 	writeJSON(w, map[string]any{"items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func (a *App) preview(w http.ResponseWriter, r *http.Request) {

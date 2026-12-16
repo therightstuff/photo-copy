@@ -7,6 +7,8 @@ let lastFinishedJob = "";
 let timer;
 let busy = false;
 let sourceSignature = "";
+let loadSequence = 0;
+let sorts = [{ field: "timestamp", direction: "desc" }];
 let savedSources = { sources: [], active: "" };
 async function api(path, body) {
   const options =
@@ -58,7 +60,11 @@ function selectionState() {
 async function load(offset = page.offset) {
   const query = new URLSearchParams(new FormData($("filters")));
   query.set("offset", offset);
-  page = await api("items?" + query);
+  for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
+  const sequence = ++loadSequence;
+  const result = await api("items?" + query);
+  if (sequence !== loadSequence) return;
+  page = result;
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
   $("pending").textContent = page.total - page.migrated;
   choices("known-tags", page.tags);
@@ -456,11 +462,49 @@ $("import-selected").onclick = () =>
     message("");
     await status();
   });
-$("filters").addEventListener("submit", (e) => {
-  e.preventDefault();
+const sortFields = [["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
+function refreshFilters() {
   selected.clear();
   action(() => load(0));
-});
+}
+function renderSorts() {
+  const container = $("sorts");
+  container.replaceChildren();
+  sorts.forEach((sort, index) => {
+    const row = node("div", undefined, "sort-row");
+    const label = node("label", "Sort by ");
+    const field = node("select");
+    field.setAttribute("aria-label", "Sort field " + (index + 1));
+    for (const [value, text] of sortFields) {
+      if (value !== sort.field && sorts.some((s) => s.field === value)) continue;
+      const option = node("option", text); option.value = value; field.append(option);
+    }
+    field.value = sort.field;
+    field.onchange = () => { sort.field = field.value; renderSorts(); refreshFilters(); };
+    const direction = node("select");
+    direction.setAttribute("aria-label", "Sort direction " + (index + 1));
+    for (const [value, text] of [["asc", "Ascending"], ["desc", "Descending"]]) {
+      const option = node("option", text); option.value = value; direction.append(option);
+    }
+    direction.value = sort.direction;
+    direction.onchange = () => { sort.direction = direction.value; refreshFilters(); };
+    label.append(field); row.append(label, direction);
+    const remove = node("button", "×", "secondary"); remove.type = "button";
+    remove.setAttribute("aria-label", "Remove sort " + (index + 1));
+    remove.disabled = sorts.length === 1;
+    remove.onclick = () => { sorts.splice(index, 1); renderSorts(); refreshFilters(); };
+    row.append(remove);
+    if (index === sorts.length - 1 && sorts.length < sortFields.length) {
+      const add = node("button", "+", "secondary"); add.type = "button"; add.setAttribute("aria-label", "Add sort");
+      add.onclick = () => { sorts.push({ field: sortFields.find(([value]) => !sorts.some((s) => s.field === value))[0], direction: "asc" }); renderSorts(); refreshFilters(); };
+      row.append(add);
+    }
+    container.append(row);
+  });
+}
+renderSorts();
+$("filters").addEventListener("submit", (e) => e.preventDefault());
+$("filters").addEventListener("input", (e) => { if (!e.target.closest("#sorts")) refreshFilters(); });
 $("reload").onclick = () =>
   action(async () => {
     await status();
