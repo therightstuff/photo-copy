@@ -274,6 +274,9 @@ button:disabled {
   align-items: center;
   margin-top: 24px;
 }
+.pagination-before {
+  margin: 0 0 20px;
+}
 .note {
   font-size: 0.78rem;
   color: #657577;

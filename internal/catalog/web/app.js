@@ -135,11 +135,13 @@ async function load(offset = page.offset) {
           : "Your library is empty. Import Takeout ZIPs to get started.",
       ),
     );
-  $("page").textContent = page.matched
-    ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.matched)} of ${page.matched}`
-    : "0 results";
-  $("previous").disabled = !page.offset;
-  $("next").disabled = page.offset + page.limit >= page.matched;
+  for (const suffix of ["", "-top"]) {
+    $("page" + suffix).textContent = page.matched
+      ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.matched)} of ${page.matched}`
+      : "0 results";
+    $("previous" + suffix).disabled = !page.offset;
+    $("next" + suffix).disabled = page.offset + page.limit >= page.matched;
+  }
   selectionState();
 }
 function thumbnail(item) {
@@ -321,9 +323,11 @@ $("refresh").onclick = () =>
     );
     await status();
   });
-$("previous").onclick = () =>
-  action(() => load(Math.max(0, page.offset - page.limit)));
-$("next").onclick = () => action(() => load(page.offset + page.limit));
+for (const suffix of ["", "-top"]) {
+  $("previous" + suffix).onclick = () =>
+    action(() => load(Math.max(0, page.offset - page.limit)));
+  $("next" + suffix).onclick = () => action(() => load(page.offset + page.limit));
+}
 $("select-page").onchange = (e) => {
   for (const i of page.items) {
     if (e.target.checked) selected.add(i.id);

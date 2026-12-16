@@ -216,12 +216,17 @@
           ><button id="labels" class="secondary" disabled>Edit labels</button
           ><button id="migrate" disabled>Migrate selection</button>
         </div>
+        <nav class="pagination pagination-before" aria-label="Pagination before media">
+          <button id="previous-top" class="secondary">Previous</button
+          ><span id="page-top">No media yet</span
+          ><button id="next-top" class="secondary">Next</button>
+        </nav>
         <div id="cards" class="cards" aria-live="polite"></div>
-        <div class="pagination">
+        <nav class="pagination" aria-label="Pagination after media">
           <button id="previous" class="secondary">Previous</button
           ><span id="page">No media yet</span
           ><button id="next" class="secondary">Next</button>
-        </div>
+        </nav>
       </section>
 
     </main>
