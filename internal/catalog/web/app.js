@@ -187,7 +187,7 @@ function edit(ids) {
   $("preview-metadata").hidden = !item;
   $("date-field").hidden = true;
   $("media-date").required = false;
-  $("edit-date").hidden = false;
+  $("edit-date").setAttribute("aria-expanded", "false");
   const date = item ? new Date(item.date) : null;
   const validDate = date && !Number.isNaN(date.getTime()) && date.getUTCFullYear() > 1;
   $("media-date-display").textContent = validDate ? date.toLocaleString() : "Date unavailable";
@@ -529,10 +529,12 @@ function editorValues() {
 }
 
 $("edit-date").onclick = () => {
-  $("date-field").hidden = false;
-  $("edit-date").hidden = true;
-  $("media-date").required = true;
-  $("media-date").focus();
+  const opening = $("date-field").hidden;
+  if (!opening && !$("media-date").value) $("media-date").value = originalValues[4];
+  $("date-field").hidden = !opening;
+  $("edit-date").setAttribute("aria-expanded", String(opening));
+  $("media-date").required = opening;
+  if (opening) $("media-date").focus();
 };
 bindDismissal($("history"));
 bindDismissal($("restart-confirm"));
