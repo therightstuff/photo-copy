@@ -4,7 +4,7 @@ All contributions welcome!
 
 ## Architecture
 
-See [CLAUDE.md](CLAUDE.md#architecture) for architecture details.
+See [AGENTS.md](AGENTS.md#architecture) for architecture details.
 
 ## Development container
 
