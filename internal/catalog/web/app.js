@@ -169,7 +169,8 @@ function edit(ids) {
     : `Edit ${ids.length} selected items`;
   $("category").value = item?.category || "";
   $("tags").value = item?.tags?.join(", ") || "";
-  hideTagOptions();
+  $("all-tags").replaceChildren();
+  updateTagList();
   $("details").textContent = item
     ? `SHA-256: ${item.id}`
     : "These labels will replace the labels on every selected item.";
@@ -345,19 +346,11 @@ $("migrate").onclick = () =>
   });
 $("close-editor").onclick = () => $("editor").close();
 $("editor").addEventListener("close", () => {
+  if ($("editor").open) return;
   $("preview").replaceChildren();
 });
 const tags = $("tags");
-const tagOptions = $("tag-options");
-let activeTag = -1;
-
-function hideTagOptions() {
-  activeTag = -1;
-  tags.removeAttribute("aria-activedescendant");
-  tags.setAttribute("aria-expanded", "false");
-  tagOptions.hidden = true;
-  tagOptions.replaceChildren();
-}
+const editor = $("editor");
 
 function currentTag() {
   const start = tags.value.slice(0, tags.selectionStart).lastIndexOf(",") + 1;
@@ -366,75 +359,167 @@ function currentTag() {
   return { start, end, text: tags.value.slice(start, end).trim() };
 }
 
-function showTagOptions() {
-  hideTagOptions();
-  const query = currentTag().text.toLowerCase();
-  if (!query) return;
-  for (const tag of page.tags) {
-    if (!tag.toLowerCase().includes(query)) continue;
-    const option = node("div", tag);
-    option.id = "tag-option-" + tagOptions.childElementCount;
-    option.setAttribute("role", "option");
-    option.setAttribute("aria-selected", "false");
-    option.onclick = () => completeTag(tag);
-    tagOptions.append(option);
-  }
-  tagOptions.hidden = !tagOptions.childElementCount;
-  tags.setAttribute("aria-expanded", String(!tagOptions.hidden));
-  tagOptions.scrollTop = 0;
-}
-
 function completeTag(value) {
   const { start, end } = currentTag();
-  if (!value) return;
   const after = tags.value.slice(end + 1).trimStart();
   const before = tags.value.slice(0, start) + (start ? " " : "");
   const prefix = before + value + ", ";
   tags.value = prefix + after;
-  tags.focus();
   tags.setSelectionRange(prefix.length, prefix.length);
-  hideTagOptions();
+  updateTagList();
 }
 
-tags.oninput = showTagOptions;
-tags.onclick = showTagOptions;
-tags.onblur = hideTagOptions;
-// Keep the caret in the field until the option click completes.
-tagOptions.onmousedown = (event) => event.preventDefault();
-tags.onkeydown = (event) => {
-  if (event.isComposing) return;
-  const { key } = event;
-  if (key === "Enter") {
-    event.preventDefault();
-    completeTag(tagOptions.children[activeTag]?.textContent ?? currentTag().text);
-    return;
+function enteredTags() {
+  return tags.value.split(",").map((tag) => tag.trim()).filter(Boolean);
+}
+
+function updateTagList() {
+  const selected = new Set(enteredTags().map((tag) => tag.toLowerCase()));
+  const list = $("all-tags");
+  const values = new Set([...page.tags, ...selected]);
+  // Keep existing buttons mounted while typing or toggling a tag.
+  for (const button of Array.from(list.children)) {
+    if (!values.delete(button.value)) button.remove();
+    else button.setAttribute("aria-pressed", String(selected.has(button.value)));
   }
-  if (key === "Escape" && !tagOptions.hidden) {
-    event.preventDefault();
-    hideTagOptions();
-    return;
+  for (const value of values) {
+    const button = node("button", value, "chip");
+    button.type = "button";
+    button.value = value;
+    button.setAttribute("aria-pressed", String(selected.has(value)));
+    button.onclick = () => {
+      const entries = enteredTags();
+      const remaining = entries.filter((tag) => tag.toLowerCase() !== value);
+      if (remaining.length === entries.length) remaining.push(value);
+      tags.value = remaining.length ? remaining.join(", ") + ", " : "";
+      updateTagList();
+    };
+    list.append(button);
   }
-  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) hideTagOptions();
-  if (key !== "ArrowDown" && key !== "ArrowUp") return;
-  if (tagOptions.hidden) showTagOptions();
-  const options = tagOptions.children;
-  if (!options.length) return;
-  event.preventDefault();
-  options[activeTag]?.setAttribute("aria-selected", "false");
-  if (key === "ArrowDown") activeTag = (activeTag + 1) % options.length;
-  else activeTag = activeTag <= 0 ? options.length - 1 : activeTag - 1;
-  const option = options[activeTag];
-  option.setAttribute("aria-selected", "true");
-  tags.setAttribute("aria-activedescendant", option.id);
-  option.scrollIntoView?.({ block: "nearest" });
-};
+  $("empty-tags").hidden = list.childElementCount > 0;
+}
+
+function labelCombobox(input, vocabulary, query, commit) {
+  const list = $(input.getAttribute("aria-controls"));
+  let active = -1;
+
+  function hide() {
+    active = -1;
+    input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    list.replaceChildren();
+  }
+
+  function position() {
+    if (list.hidden) return;
+    const field = input.getBoundingClientRect();
+    const dialog = editor.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? window.innerHeight);
+    // Leave the tag buttons accessible while suggestions are open.
+    const limit = Math.min(
+      dialog.bottom,
+      bottom,
+      $("tag-bank").getBoundingClientRect().top,
+    );
+    const below = limit - field.bottom - 6;
+    const above = field.top - Math.max(dialog.top, top) - 6;
+    list.style.setProperty("--input-height", field.height + "px");
+    list.style.maxHeight = "";
+    const height = list.offsetHeight;
+    const row = list.firstElementChild.offsetHeight;
+    const flip = height > below && (above >= row || above > below);
+    list.classList.toggle("above", flip);
+    const room = Math.max(0, flip ? above : below);
+    if (room < height) list.style.maxHeight = room + "px";
+  }
+
+  function accept(value) {
+    hide();
+    input.focus();
+    if (value) commit(value);
+  }
+
+  function show() {
+    hide();
+    const search = query().toLowerCase();
+    for (const value of vocabulary()) {
+      if (!value.toLowerCase().includes(search)) continue;
+      const option = node("div", value);
+      option.id = list.id + "-" + list.childElementCount;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.onclick = () => accept(value);
+      list.append(option);
+    }
+    if (!list.childElementCount) return;
+    input.setAttribute("aria-expanded", "true");
+    list.hidden = false;
+    list.scrollTop = 0;
+    position();
+  }
+
+  input.addEventListener("input", show);
+  input.onclick = show;
+  input.onblur = hide;
+  editor.addEventListener("close", () => {
+    if (!editor.open) hide();
+  });
+  editor.addEventListener("scroll", position);
+  window.addEventListener("resize", position);
+  window.visualViewport?.addEventListener("resize", position);
+  window.visualViewport?.addEventListener("scroll", position);
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(position);
+    observer.observe(editor);
+    observer.observe($("preview"));
+  }
+  // Keep the caret in the field until the option click completes.
+  list.onmousedown = (event) => event.preventDefault();
+  input.onkeydown = (event) => {
+    if (event.isComposing) return;
+    const { key } = event;
+    const options = list.children;
+    if (key === "Enter" || (key === "Tab" && !event.shiftKey && active >= 0)) {
+      event.preventDefault();
+      accept(options[active]?.textContent ?? query());
+      return;
+    }
+    if (key === "Escape" && !list.hidden) {
+      event.preventDefault();
+      hide();
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) hide();
+    if (key !== "ArrowDown" && key !== "ArrowUp") return;
+    if (list.hidden) show();
+    if (!options.length) return;
+    event.preventDefault();
+    options[active]?.setAttribute("aria-selected", "false");
+    if (key === "ArrowDown") active = (active + 1) % options.length;
+    else active = active <= 0 ? options.length - 1 : active - 1;
+    const option = options[active];
+    option.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView?.({ block: "nearest" });
+  };
+}
+
+const category = $("category");
+labelCombobox(category, () => page.categories, () => category.value.trim(), (value) => {
+  category.value = value;
+});
+tags.addEventListener("input", updateTagList);
+labelCombobox(tags, () => page.tags, () => currentTag().text, completeTag);
 $("edit-form").addEventListener("submit", (e) => {
   e.preventDefault();
   action(async () => {
     await api("edit", {
       ids: editing,
       category: $("category").value,
-      tags: tags.value.split(",").filter((tag) => tag.trim()),
+      tags: enteredTags(),
     });
     $("editor").close();
     message(

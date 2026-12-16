@@ -110,12 +110,15 @@ not a multiuser or LAN server. Local processes can access the app.
 4. **Category** is one broad group, such as Travel. **Tags** are searchable
    details, such as `family, beach, summer`. Both are optional. The note below
    the fields explains how saving affects the selection.
-5. Type in **Tags** to see saved tags matching the current entry. Click a match
-   or use the arrow keys and Enter to insert it followed by a comma and space.
-   For a new tag, type it and press Enter or type a comma. Escape dismisses
-   suggestions. Saving trims, lowercases, and deduplicates tags. Categories
-   keep their capitalization and also have suggestions. Suggestions remain
-   available even after the last use of a label is removed.
+5. In **Category** or **Tags**, type to filter saved values or press ↓ on an
+   empty entry to see them all. Click a match or highlight it with ↑ or ↓
+   and press Enter or Tab. Escape closes the list. You can also type a new value.
+6. Choosing a tag adds a comma and space for the next one. Typing a comma
+   opens all saved suggestions. **All tags** stays unfiltered as you type.
+   Click a tag there to add it or click a selected tag to remove it.
+   Saving trims, lowercases, and deduplicates tags. Categories keep their
+   capitalization. Saved suggestions remain available after their last use
+   is removed.
 
 Each source gets a stable ID, its own extraction directory under
 `media/sources/<id>/`, and its own import log. Keep separate host directories for

@@ -354,32 +354,58 @@ dialog {
 dialog::backdrop {
   background: #112c35aa;
 }
-dialog label {
-  margin: 16px 0;
-}
-.tag-menu {
+.label-field {
   position: relative;
-  top: -12px;
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  font-size: 0.8rem;
 }
-#tag-options {
+.label-field [role="listbox"] {
+  top: calc(100% + 4px);
+  z-index: 1;
   position: absolute;
   width: 100%;
-  max-height: 7rem;
+  max-height: 14rem;
   overflow-y: auto;
   background: white;
   border: 1px solid var(--border);
   border-radius: 7px;
   box-shadow: 0 4px 12px #112c3522;
 }
-#tag-options [role="option"] {
+.label-field [role="listbox"].above {
+  top: auto;
+  bottom: calc(var(--input-height) + 4px);
+}
+.label-field [role="option"] {
   padding: 10px;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-#tag-options [role="option"]:hover,
-#tag-options [aria-selected="true"] {
+.label-field [role="option"]:hover,
+.label-field [aria-selected="true"],
+#all-tags [aria-pressed="true"] {
   background: var(--accent);
   color: white;
+}
+#tag-bank h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+#all-tags {
+  max-height: 10rem;
+  overflow-y: auto;
+  padding: 6px;
+  margin: 4px -6px;
+}
+#all-tags [aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#all-tags .chip {
+  border-color: var(--border);
+  min-height: 34px;
+  overflow-wrap: anywhere;
 }
 dialog #details {
   font-size: 0.72rem;

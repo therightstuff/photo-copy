@@ -286,21 +286,31 @@
         <div id="preview"></div>
         <p id="details"></p>
         <p id="item-error" class="error"></p>
-        <label for="category"><span id="category-label">Category</span>
+        <div class="label-field">
+          <label for="category">Category</label>
           <span class="note" id="category-help">One broad group, such as Travel.</span>
-          <input id="category" list="known-categories" maxlength="100"
-            placeholder="Travel" aria-labelledby="category-label" aria-describedby="category-help" />
-        </label>
-        <label for="tags"><span id="tags-label">Tags</span>
-          <span class="note" id="tags-help">Searchable details, separated by commas. Click a match or use ↑ and ↓ then Enter. You can also type a new tag.</span>
+          <input id="category" role="combobox" autocomplete="off" maxlength="100"
+            aria-autocomplete="list" aria-controls="category-options"
+            aria-expanded="false" aria-describedby="category-help"
+            placeholder="Travel" />
+          <div id="category-options" role="listbox" aria-label="Category suggestions" hidden></div>
+        </div>
+        <div class="label-field">
+          <label for="tags">Tags</label>
+          <span class="note" id="tags-help">Searchable details, separated by commas.</span>
           <input id="tags" role="combobox" autocomplete="off"
             aria-autocomplete="list" aria-controls="tag-options"
-            aria-expanded="false" aria-labelledby="tags-label" aria-describedby="tags-help"
+            aria-expanded="false" aria-describedby="tags-help"
             placeholder="family, beach, summer" />
-        </label>
-        <div class="tag-menu">
-          <div id="tag-options" role="listbox" aria-label="Saved tags" hidden></div>
+          <div id="tag-options" role="listbox" aria-label="Tags suggestions" hidden></div>
         </div>
+        <p class="note">Type a new value or press ↓ to browse. Click a match or use ↑ and ↓, then Enter or Tab.</p>
+        <section id="tag-bank" aria-labelledby="tag-bank-title">
+          <h3 id="tag-bank-title">All tags</h3>
+          <span class="note">Click a tag to add or remove it. Highlighted tags are selected.</span>
+          <div class="chips" id="all-tags"></div>
+          <span class="note" id="empty-tags">Tags you enter will appear here.</span>
+        </section>
         <p class="note">
           Saving replaces the category and tags on every selected item.
           Changes stay local until you migrate those items.
