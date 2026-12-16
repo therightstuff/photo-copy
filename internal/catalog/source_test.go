@@ -4,11 +4,14 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func takeoutFixture(t *testing.T, entries map[string]string) string {
@@ -237,5 +240,162 @@ func TestLegacyImportGainsSourceWithoutLosingMigrationState(t *testing.T) {
 	item := onlyItem(t, app)
 	if item.ID != original.ID || !item.Migrated || item.Category != "Archive" || len(item.Tags) != 1 || len(item.Paths) != 2 || !sourceMatches(item, settings.Active) {
 		t.Fatalf("legacy state lost: %+v", item)
+	}
+}
+
+func TestHTTPImportRecoversDatesAndReplacesOnlyConfirmedSource(t *testing.T) {
+	a := openTest(t, nil)
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "takeout.zip")
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	for name, data := range map[string]string{
+		"Album/photo.png":                 "identical image",
+		"Photos from 2010/photo.png":      "identical image",
+		"Photos from 2010/photo.png.json": `{"photoTakenTime":{"timestamp":"1287876367"}}`,
+	} {
+		w, err := z.Create("Google Photos/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archiveBytes, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := a.ConfigureSource("Album", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	plan := func(replace bool) {
+		t.Helper()
+		w := request(h, "GET", "/api/import/plan", host, "", "", "")
+		var got importPlan
+		if w.Code != http.StatusOK {
+			t.Fatalf("plan: %d %s", w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.SourceID != settings.Active || got.Replace != replace {
+			t.Fatalf("plan = %+v, want selected source and replace=%t", got, replace)
+		}
+	}
+	importAndWait := func(sourceID string, replace bool) Job {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"sourceId": sourceID, "replace": replace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := request(h, "POST", "/api/import", host, "http://"+host, "", string(body))
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("import: %d %s", w.Code, w.Body)
+		}
+		waitJob(t, a)
+		return a.jobState()
+	}
+	plan(false)
+	if job := importAndWait(settings.Active, false); job.Error != "" || !strings.Contains(job.Detail, "1 dates corrected") {
+		t.Fatalf("clean import did not include date recovery: %+v", job)
+	}
+	item := onlyItem(t, a)
+	want := time.Unix(1287876367, 0)
+	if !item.Date.Equal(want) {
+		t.Fatalf("single import date = %s, want %s", item.Date, want)
+	}
+	if err := a.Edit([]string{item.ID}, "Keep", []string{"memory"}); err != nil {
+		t.Fatal(err)
+	}
+	obsolete := filepath.Join("sources", settings.Active, "obsolete.png")
+	other := filepath.Join("sources", "other-source", "other.png")
+	for _, path := range []string{obsolete, other} {
+		if err := a.root.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.root.WriteFile(path, []byte(path), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.discover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	plan(true)
+	assertOldFile := func() {
+		t.Helper()
+		if _, err := a.root.Stat(obsolete); err != nil {
+			t.Fatalf("lost previous media: %v", err)
+		}
+	}
+	if job := importAndWait(settings.Active, false); !strings.Contains(job.Error, "confirm") {
+		t.Fatalf("replacement without confirmation: %+v", job)
+	}
+	assertOldFile()
+	if job := importAndWait("another-source", true); !strings.Contains(job.Error, "source changed") {
+		t.Fatalf("replacement accepted a stale source: %+v", job)
+	}
+	assertOldFile()
+	if err := os.WriteFile(archive, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if job := importAndWait(settings.Active, true); job.Error == "" {
+		t.Fatalf("invalid archive replaced good media: %+v", job)
+	}
+	assertOldFile()
+	if err := os.WriteFile(archive, archiveBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if job := importAndWait(settings.Active, true); job.Error != "" {
+		t.Fatalf("confirmed import failed: %+v", job)
+	}
+	if _, err := a.root.Stat(obsolete); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("obsolete media remains after confirmation: %v", err)
+	}
+	if _, err := a.root.Stat(other); err != nil {
+		t.Fatalf("other source was affected: %v", err)
+	}
+	items := listSortedItems(t, a, "")
+	if len(items) != 2 {
+		t.Fatalf("expected refreshed photo and other source, got %d records", len(items))
+	}
+	refreshed, err := a.store.Get(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !refreshed.Date.Equal(want) || refreshed.Category != "Keep" || !slices.Equal(refreshed.Tags, []string{"memory"}) {
+		t.Fatalf("replacement did not retain date or labels: %+v", refreshed)
+	}
+	manual := time.Date(2009, 4, 5, 11, 30, 0, 0, time.UTC)
+	body, err := json.Marshal(metadataEdit{IDs: []string{item.ID}, Date: &manual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := request(h, "POST", "/api/edit", host, "http://"+host, "", string(body))
+	if w.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", w.Code, w.Body)
+	}
+	if job := importAndWait(settings.Active, true); job.Error != "" {
+		t.Fatalf("replacement after manual edit failed: %+v", job)
+	}
+	got, err := a.store.Get(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Date.Equal(manual) || !got.DateEdited {
+		t.Fatalf("new import overwrote a manual date: %+v", got)
 	}
 }

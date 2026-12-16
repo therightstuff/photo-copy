@@ -125,7 +125,11 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	}
 	log.Info("[catalog] %s", detail)
 	a.jobMu.Lock()
-	a.job.Detail = detail
+	if a.job.Detail == "" {
+		a.job.Detail = detail
+	} else {
+		a.job.Detail += " · " + detail
+	}
 	a.jobMu.Unlock()
 	return nil
 }

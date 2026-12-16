@@ -370,9 +370,7 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  for (const id of ["import-selected", "reimport-dates"]) {
-    $(id).disabled = busy || !savedSources.active;
-  }
+  $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
@@ -457,20 +455,55 @@ $("takeout-source").onchange = () =>
       throw error;
     }
   });
+const importDialog = $("import-confirm");
+let importPlan;
+let requestingImport = false;
+
+async function startImport(plan, replace) {
+  if (requestingImport) return;
+  requestingImport = true;
+  $("confirm-import").disabled = true;
+  const issue = $("import-confirm-error");
+  issue.hidden = true;
+  try {
+    await api("import", { sourceId: plan.sourceId, replace });
+    if (importDialog.open) importDialog.close();
+    message("");
+    await status();
+  } catch (error) {
+    if (!importDialog.open) throw error;
+    issue.textContent = error.message;
+    issue.hidden = false;
+  } finally {
+    requestingImport = false;
+    $("confirm-import").disabled = false;
+  }
+}
 $("import-selected").onclick = () =>
   action(async () => {
-    message("Starting import…");
-    await api("import", {});
-    message("");
-    await status();
+    if (requestingImport || importDialog.open) return;
+    const plan = await api("import/plan");
+    if (plan.sourceId !== savedSources.active || importDialog.open) return;
+    if (!plan.replace) {
+      await startImport(plan, false);
+      return;
+    }
+    importPlan = plan;
+    $("import-confirm-error").hidden = true;
+    $("import-confirm-message").textContent =
+      `“${plan.sourceName}” already has imported files. Confirm to rebuild this source from its Takeout ZIPs and replace its extracted copies.`;
+    importDialog.showModal();
   });
-$("reimport-dates").onclick = () =>
-  action(async () => {
-    message("Checking original ZIP dates…");
-    await api("reimport", {});
-    message("");
-    await status();
-  });
+$("confirm-import").onclick = () => action(() => startImport(importPlan, true));
+function cancelImport() {
+  if (!requestingImport) importDialog.close();
+}
+$("cancel-import").onclick = cancelImport;
+bindDismissal(importDialog, cancelImport);
+importDialog.addEventListener("close", () => {
+  importPlan = null;
+  if (!$("import-selected").disabled) $("import-selected").focus();
+});
 const sortFields = [["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
 function refreshFilters() {
   selected.clear();

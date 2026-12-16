@@ -126,40 +126,48 @@ func (a *App) discover(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if d.IsDir() && filepath.Dir(path) == "." && strings.HasPrefix(path, ".takeout-") {
+			return fs.SkipDir
+		}
 		if d.IsDir() || !d.Type().IsRegular() || !media.IsSupportedFile(path) {
 			return nil
 		}
-		f, err := a.root.Open(path)
+		fresh, err := a.catalogFile(ctx, a.root, path)
 		if err != nil {
 			return err
 		}
-		id, n, err := hashReader(ctx, f)
-		info, statErr := f.Stat()
-		closeErr := f.Close()
-		if err != nil {
-			return err
-		}
-		if statErr != nil {
-			return statErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		item, err := a.store.Get(id)
+		item, err := a.store.Get(fresh.ID)
 		if errors.Is(err, os.ErrNotExist) {
-			name := filepath.Base(path)
-			item = Item{Asset: Asset{ID: id, Name: name, Title: name, Size: n, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
+			item = fresh
 		} else if err != nil {
 			return err
 		}
 		if !slices.Contains(item.Paths, path) {
 			item.Paths = append(item.Paths, path)
 		}
-		if n == 0 {
-			item.Error = "Empty media file; re-export or replace the source before migration"
+		if fresh.Size == 0 {
+			item.Error = fresh.Error
 		}
 		return a.store.Put(item)
 	})
+}
+
+func (a *App) catalogFile(ctx context.Context, root *os.Root, path string) (Item, error) {
+	f, err := root.Open(path)
+	if err != nil {
+		return Item{}, err
+	}
+	id, size, readErr := hashReader(ctx, f)
+	info, statErr := f.Stat()
+	if err := errors.Join(readErr, statErr, f.Close()); err != nil {
+		return Item{}, err
+	}
+	name := filepath.Base(path)
+	item := Item{Asset: Asset{ID: id, Name: name, Title: name, Size: size, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
+	if size == 0 {
+		item.Error = "Empty media file; re-export or replace the source before migration"
+	}
+	return item, nil
 }
 
 const (

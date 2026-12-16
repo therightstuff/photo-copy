@@ -99,22 +99,15 @@ not a multiuser or LAN server. Local processes can access the app.
    **host path** to a directory containing every ZIP part of one export, then
    choose **Save & select source**. Source configuration is live and remembered
    per workspace. Saving validates the directory without importing or uploading.
-   Choose **Import selected source** when ready; import stays local.
-   For an earlier import with incorrect dates, choose **Re-import dates** with
-   the original ZIPs still in the selected source folder. This checks for
-   items that used the extraction or ZIP date, and reports how many dates
-   it corrected. Keep all ZIP parts together so dates can be read from
-   supplemental metadata in a different part, including numbered sidecars
-   such as `photo.supplemental-metadata(12).json` for `photo(12).jpg`.
-   If Takeout includes an edited copy without its own sidecar, it can use the
-   capture date from the uniquely matched original in the same folder.
-   Re-import can recover a JPEG’s original EXIF capture date when
-   the sidecar has no usable capture timestamp. If a photo also appears in a
-   year folder, re-import can use the sidecar for that copy after matching
-   the media by content. If another catalog copy has rewritten XMP, re-import
-   also checks the expected extraction path and the JPEG content outside XMP.
-   It preserves manual dates and labels, and leaves files and cloud records alone. Corrected dates on migrated items are pending until migrated
-   again.
+   Choose **Import** to extract the ZIPs and recover capture dates in one job.
+   Keep all ZIP parts together so dates can be read from sidecars in other
+   parts. The job also checks dates in duplicate year-folder copies and
+   can match a JPEG whose XMP was rewritten during import.
+   If the selected source already has an import, **Cancel** leaves it in
+   place. **Confirm** prepares a fresh extraction and replaces that source after
+   the extraction succeeds. Other sources and cloud records remain available.
+   Local edits are kept for matching content. Local-only records and edits for
+   content that no longer matches can be removed.
 2. Use **Saved Takeout source** to switch between exports without restarting.
    Switching also selects that source in the library filter. Choose **All sources**
    to see the combined library. Search by title, description, filename, album path, category, or tag.
@@ -418,8 +411,10 @@ The web importer reuses the existing Takeout importer, including JPEG/MP4 metada
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
 including sidecars and unsupported formats. New imports prefer the capture timestamp from a usable sidecar, then the
-JPEG’s original EXIF capture timestamp, then the ZIP entry's modification time. Use **Re-import dates** to repair earlier
-imports, or edit an individual date in the item's details. ZIP parts from
+JPEG’s original EXIF capture timestamp, then the ZIP entry's modification time.
+The web app's **Import** also checks stronger date evidence from matching
+duplicates and edited copies. Corrected dates for migrated items are pending
+until migrated again. ZIP parts from
 unrelated exports must be in separate source directories. The web app isolates
 each named source's extraction and resume log within the shared workspace. The
 legacy `google download` CLI still requires separate output directories for

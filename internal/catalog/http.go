@@ -32,11 +32,30 @@ func (a *App) Handler(host string) http.Handler {
 		opts, cloud := a.storageSnapshot()
 		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "table": opts.Table})
 	})
+	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
+		source, err := a.selectedSource()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		plan, err := a.planImport(source)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, plan)
+	})
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Path string `json:"path"`
+			Path     string `json:"path"`
+			SourceID string `json:"sourceId"`
+			Replace  bool   `json:"replace"`
 		}
 		if !decode(w, r, &body) {
+			return
+		}
+		if body.SourceID != "" {
+			accepted(w, a.importSelected(body.SourceID, body.Replace))
 			return
 		}
 		if strings.TrimSpace(body.Path) == "" {

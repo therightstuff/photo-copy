@@ -215,7 +215,7 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 	if result.Failed > 0 {
 		return fmt.Errorf("%d files could not be imported. Review the activity log and retry", result.Failed)
 	}
-	return nil
+	return a.reimportDates(ctx, source)
 }
 
 func sourceMatches(item Item, id string) bool {
