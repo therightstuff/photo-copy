@@ -94,12 +94,16 @@ func (a *App) Handler(host, token string) http.Handler {
 }
 
 func staticRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/directories", browseDirectories)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/index.html"
 		switch r.URL.Path {
 		case "/":
 		case "/app.js":
 			name = "web/app.js"
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case "/picker.js":
+			name = "web/picker.js"
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "/setup.js":
 			name = "web/setup.js"
