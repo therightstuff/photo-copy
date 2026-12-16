@@ -1,6 +1,7 @@
 package jpegmeta
 
 import (
+	"io"
 	"os"
 	"time"
 
@@ -28,14 +29,8 @@ func ReadDate(filePath string) (time.Time, error) {
 		return time.Time{}, nil
 	}
 
-	// Try DateTimeOriginal first (camera capture date), then DateTime (last modified)
-	tag, err := x.Get(exif.DateTimeOriginal)
-	if err == nil {
-		if sv, err := tag.StringVal(); err == nil {
-			if t, err := time.Parse("2006:01:02 15:04:05", sv); err == nil {
-				return t, nil
-			}
-		}
+	if date := originalDate(x); !date.IsZero() {
+		return date, nil
 	}
 
 	// Fallback to DateTime
@@ -45,4 +40,26 @@ func ReadDate(filePath string) (time.Time, error) {
 	}
 
 	return t, nil
+}
+
+// ReadOriginalDate reads the JPEG's EXIF capture timestamp, interpreted as UTC. It ignores the EXIF modification date.
+func ReadOriginalDate(r io.Reader) time.Time {
+	x, err := exif.Decode(r)
+	if err != nil {
+		return time.Time{}
+	}
+	return originalDate(x)
+}
+
+func originalDate(x *exif.Exif) time.Time {
+	tag, err := x.Get(exif.DateTimeOriginal)
+	if err != nil {
+		return time.Time{}
+	}
+	value, err := tag.StringVal()
+	if err != nil {
+		return time.Time{}
+	}
+	date, _ := time.Parse("2006:01:02 15:04:05", value)
+	return date
 }

@@ -2,6 +2,9 @@ package catalog
 
 import (
 	"archive/zip"
+	"encoding/hex"
+	"github.com/briandeitte/photo-copy/internal/jpegmeta"
+	"github.com/briandeitte/photo-copy/internal/xmp"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +16,8 @@ import (
 func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 	a := openTest(t, nil)
 	date := time.Date(2017, 8, 9, 12, 0, 0, 0, time.UTC)
+	rawJPEG := jpegWithCaptureDate(t, "2011:03:04 12:00:00")
+	rewrittenJPEG := jpegWithCaptureDate(t, "2011:04:05 12:00:00")
 	oldDate := time.Date(2025, 10, 5, 19, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	f, err := os.Create(filepath.Join(dir, "takeout.zip"))
@@ -21,6 +26,9 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 	}
 	z := zip.NewWriter(f)
 	for name, data := range map[string]string{
+		"original.jpg":        string(rawJPEG),
+		"rewritten.jpg":       string(rewrittenJPEG),
+		"rewritten.jpg.json":  `{"title":"A photo without a capture timestamp"}`,
 		"repair.png":          "repair me",
 		"bad.png":             "broken JSON",
 		"bad.png.json":        "",
@@ -34,6 +42,12 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 		"unused.png":          "not imported",
 	} {
 		modified := date
+		if name == "original.jpg" {
+			modified = time.Time{}
+		}
+		if name == "rewritten.jpg" {
+			modified = oldDate
+		}
 		if strings.HasPrefix(name, "Folder B/") {
 			modified = date.AddDate(0, 0, 1)
 		}
@@ -61,6 +75,8 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 	// Repair must recognize output from the old importer, including renamed files,
 	// without requiring a rewritten extraction log.
 	for name, data := range map[string]string{
+		"Album/original.jpg":  string(rawJPEG),
+		"Album/rewritten.jpg": string(rewrittenJPEG),
 		"Album/repair_1.png":  "repair me",
 		"Album/bad.png":       "broken JSON",
 		"Album/manual.png":    "legacy manual date",
@@ -80,7 +96,17 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(path, oldDate, oldDate); err != nil {
+		if name == "Album/rewritten.jpg" {
+			if err := jpegmeta.SetMetadata(path, xmp.Metadata{Title: "A photo without a capture timestamp", CreateDate: oldDate}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fileDate := oldDate
+		if name == "Album/rewritten.jpg" {
+			// The earlier repair assigned the ZIP time without updating the file.
+			fileDate = oldDate.Add(time.Hour)
+		}
+		if err := os.Chtimes(path, fileDate, fileDate); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,6 +125,8 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			item.Dirty = false
 			item.Revision = "cloud-revision"
 			item.CloudRevision = "cloud-revision"
+		case "rewritten.jpg":
+			item.Date = oldDate
 		case "manual.png":
 			item.Date = oldDate.AddDate(-1, 0, 0)
 		case "override.png":
@@ -127,9 +155,9 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			t.Fatalf("re-import job: %+v, want %q", job, want)
 		}
 	}
-	reimport("2 dates corrected · 1 skipped with conflicting ZIP dates")
+	reimport("5 dates corrected · 1 skipped with conflicting dates")
 	got := listSortedItems(t, a, "")
-	if len(got) != 7 {
+	if len(got) != 9 {
 		t.Fatalf("re-import added or removed media: %d items", len(got))
 	}
 	for _, item := range got {
@@ -137,6 +165,12 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 		switch item.Name {
 		case "repair_1.png", "bad.png":
 			wantDate = date
+		case "original.jpg":
+			wantDate = time.Date(2011, 3, 4, 12, 0, 0, 0, time.UTC)
+		case "rewritten.jpg":
+			wantDate = time.Date(2011, 4, 5, 12, 0, 0, 0, time.UTC)
+		case "good.png":
+			wantDate = time.Unix(1600000000, 0)
 		case "manual.png":
 			wantDate = oldDate.AddDate(-1, 0, 0)
 		}
@@ -157,5 +191,33 @@ func TestHTTPReimportDatesRepairsLegacyCatalog(t *testing.T) {
 			}
 		}
 	}
-	reimport("0 dates corrected · 1 skipped with conflicting ZIP dates")
+	reimport("0 dates corrected · 1 skipped with conflicting dates")
+}
+
+func jpegWithCaptureDate(t *testing.T, date string) []byte {
+	t.Helper()
+	// JPEG SOI and APP1, then a little-endian TIFF with DateTimeOriginal in its EXIF IFD.
+	header, err := hex.DecodeString("ffd8ffe1004845786966000049492a0008000000010069870400010000001a00000000000000010003900200140000002c00000000000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(append(header, date...), 0, 0xff, 0xd9)
+}
+
+func TestHTTPImportUsesJPEGCaptureDateBeforeZIPDate(t *testing.T) {
+	a := openTest(t, nil)
+	dir := takeoutFixture(t, map[string]string{
+		"original.jpg":          string(jpegWithCaptureDate(t, "2011:03:04 12:00:00")),
+		"with-sidecar.jpg":      string(jpegWithCaptureDate(t, "2011:04:05 12:00:00")),
+		"with-sidecar.jpg.json": `{"photoTakenTime":{"timestamp":"1600000000"}}`,
+	})
+	if err := a.ImportTakeout(dir); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, a)
+	got := listSortedItems(t, a, "")
+	if len(got) != 2 || got[1].Name != "original.jpg" || !got[1].Date.Equal(time.Date(2011, 3, 4, 12, 0, 0, 0, time.UTC)) ||
+		!got[0].Date.Equal(time.Unix(1600000000, 0)) {
+		t.Fatalf("unexpected Capture/EXIF ordering: %+v", got)
+	}
 }

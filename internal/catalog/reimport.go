@@ -3,14 +3,17 @@ package catalog
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/briandeitte/photo-copy/internal/google"
+	"github.com/briandeitte/photo-copy/internal/jpegmeta"
 )
 
 // ReimportSource repairs eligible dates for the selected Takeout source.
@@ -27,13 +30,28 @@ func (a *App) ReimportSource() error {
 func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	items := make(map[string]Item)
 	sizes := make(map[uint64]bool)
+	fromFileTime := make(map[string]bool)
+	fingerprints := make(map[string]string)
 	if err := a.store.Each(func(item Item) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !item.DateEdited && !item.Conflict && item.Size > 0 && a.matchesImportedDate(item, source) {
+		if item.DateEdited || item.Conflict || item.Size <= 0 {
+			return nil
+		}
+		if path, matches := a.importedDatePath(item, source); path != "" {
 			items[item.ID] = item
 			sizes[uint64(item.Size)] = true
+			fromFileTime[item.ID] = matches
+			if isJPEG(path) {
+				if fingerprint := a.importedJPEGFingerprint(ctx, item.ID, path); fingerprint != "" {
+					if _, exists := fingerprints[fingerprint]; exists {
+						fingerprints[fingerprint] = ""
+					} else {
+						fingerprints[fingerprint] = item.ID
+					}
+				}
+			}
 		}
 		return nil
 	}); err != nil {
@@ -43,20 +61,21 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	dates := make(map[string]time.Time)
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
-		log.Info("[catalog] Checking ZIP dates in %s", source.Name)
-		err := google.ScanTakeoutDateFallbacks(ctx, source.Path, log, a.progress, func(f *zip.File, date time.Time) error {
-			if !sizes[f.UncompressedSize64] {
+		log.Info("[catalog] Checking capture dates in %s", source.Name)
+		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, date time.Time) error {
+			if !sizes[f.UncompressedSize64] && (!isJPEG(f.Name) || len(fingerprints) == 0) {
 				return nil
 			}
-			reader, err := f.Open()
+			id, err := matchReimportEntry(ctx, f, items, fingerprints)
 			if err != nil {
 				return err
 			}
-			id, _, readErr := hashReader(ctx, reader)
-			if err := errors.Join(readErr, reader.Close()); err != nil {
-				return fmt.Errorf("reading %s: %w", f.Name, err)
+			if id == "" {
+				return nil
 			}
-			if _, ok := items[id]; !ok {
+			// Older versions also wrote ZIP dates directly into the catalog without
+			// changing the media file. Only replace such a date with better evidence.
+			if !fromFileTime[id] && (f.ModifiedDate == 0 || !items[id].Date.Equal(f.Modified)) {
 				return nil
 			}
 			if previous, exists := dates[id]; exists && !previous.Equal(date) {
@@ -92,7 +111,7 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	}
 	detail := fmt.Sprintf("%d dates corrected", len(changes))
 	if len(ambiguous) > 0 {
-		detail += fmt.Sprintf(" · %d skipped with conflicting ZIP dates", len(ambiguous))
+		detail += fmt.Sprintf(" · %d skipped with conflicting dates", len(ambiguous))
 	}
 	log.Info("[catalog] %s", detail)
 	a.jobMu.Lock()
@@ -101,14 +120,78 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	return nil
 }
 
-func (a *App) matchesImportedDate(item Item, source TakeoutSource) bool {
+func (a *App) importedDatePath(item Item, source TakeoutSource) (string, bool) {
 	prefix := "sources/" + source.ID + "/"
-	return slices.ContainsFunc(item.Paths, func(path string) bool {
+	var candidate string
+	for _, path := range item.Paths {
 		if !strings.HasPrefix(filepath.ToSlash(path), prefix) {
-			return false
+			continue
 		}
 		// Legacy date edits changed the catalog date without touching the media file.
 		info, err := a.root.Stat(path)
-		return err == nil && info.Mode().IsRegular() && info.ModTime().Equal(item.Date)
-	})
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if info.ModTime().Equal(item.Date) {
+			return path, true
+		}
+		candidate = path
+	}
+	return candidate, false
+}
+
+func isJPEG(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".jpg" || ext == ".jpeg"
+}
+
+func (a *App) importedJPEGFingerprint(ctx context.Context, id, path string) string {
+	file, err := a.root.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = file.Close() }()
+	h := sha256.New()
+	fingerprint, err := jpegmeta.FingerprintWithoutXMP(ctx, io.TeeReader(file, h))
+	if err != nil || hex.EncodeToString(h.Sum(nil)) != id {
+		return ""
+	}
+	return fingerprint
+}
+
+func matchReimportEntry(ctx context.Context, f *zip.File, items map[string]Item, fingerprints map[string]string) (string, error) {
+	reader, err := f.Open()
+	if err != nil {
+		return "", err
+	}
+	id, _, readErr := hashReader(ctx, reader)
+	if err := errors.Join(readErr, reader.Close()); err != nil {
+		return "", fmt.Errorf("reading %s: %w", f.Name, err)
+	}
+	if _, ok := items[id]; ok {
+		return id, nil
+	}
+	if !isJPEG(f.Name) || len(fingerprints) == 0 {
+		return "", nil
+	}
+
+	// The old importer could rewrite XMP even when its sidecar had no useful date.
+	reader, err = f.Open()
+	if err != nil {
+		return "", err
+	}
+	fingerprint, fingerprintErr := jpegmeta.FingerprintWithoutXMP(ctx, reader)
+	if err := reader.Close(); err != nil {
+		return "", err
+	}
+	if fingerprintErr != nil {
+		return "", ctx.Err()
+	}
+	id = fingerprints[fingerprint]
+	if id != "" && !strings.EqualFold(items[id].Name, filepath.Base(f.Name)) {
+		// The weaker fingerprint deliberately omits XMP. Also require the
+		// filename so a different export of the same image cannot supply a date.
+		return "", nil
+	}
+	return id, nil
 }

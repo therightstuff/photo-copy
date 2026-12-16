@@ -300,9 +300,11 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 					result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Metadata sidecar unavailable"})
 				}
 				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result)
-				if photoDate.IsZero() && !me.zipModTime.IsZero() {
-					photoDate = me.zipModTime
-					setTakeoutFileTime(log, root, destPath, photoDate, result)
+				if photoDate.IsZero() {
+					photoDate = takeoutFileFallback(root, destPath, me.zipModTime)
+					if !photoDate.IsZero() {
+						setTakeoutFileTime(log, root, destPath, photoDate, result)
+					}
 				}
 			}
 
@@ -355,8 +357,8 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	}
 
 	photoDate := meta.PhotoTakenTime
-	if photoDate.IsZero() && !entry.zipModTime.IsZero() {
-		photoDate = entry.zipModTime
+	if photoDate.IsZero() {
+		photoDate = takeoutFileFallback(root, destPath, entry.zipModTime)
 	}
 
 	ext := strings.ToLower(filepath.Ext(destPath))
@@ -397,6 +399,30 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	}
 
 	return photoDate
+}
+
+func takeoutFileFallback(root *os.Root, path string, zipDate time.Time) time.Time {
+	if !isTakeoutJPEG(path) {
+		return zipDate
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return zipDate
+	}
+	defer func() { _ = file.Close() }()
+	if date := jpegmeta.ReadOriginalDate(file); !date.IsZero() {
+		return date
+	}
+	return zipDate
+}
+
+func isTakeoutJPEG(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".jpg", ".jpeg":
+		return true
+	default:
+		return false
+	}
 }
 
 func setTakeoutFileTime(log *logging.Logger, root *os.Root, path string, date time.Time, result *transfer.Result) {

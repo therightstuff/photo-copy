@@ -102,8 +102,9 @@ not a multiuser or LAN server. Local processes can access the app.
    Choose **Import selected source** when ready; import stays local.
    For an earlier import with incorrect dates, choose **Re-import dates** with
    the original ZIPs still in the selected source folder. This checks for
-   items that previously used extraction time because a sidecar was missing
-   or invalid, and reports how many dates it corrected. It matches the media by
+   items that used the extraction or ZIP date, and reports how many dates
+   it corrected. It can recover a JPEG’s original EXIF capture date when
+   the sidecar has no usable capture timestamp. It matches the media by
    content, preserves manual dates and labels, and leaves files and cloud
    records alone. Corrected dates on migrated items are pending until migrated
    again.
@@ -409,8 +410,8 @@ local source records. Preserve your workspace and original exports.
 The web importer reuses the existing Takeout importer, including JPEG/MP4 metadata
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
-including sidecars and unsupported formats. New imports use the capture timestamp from a usable sidecar, falling back to the
-ZIP entry's modification time when available. Use **Re-import dates** to repair earlier
+including sidecars and unsupported formats. New imports prefer the capture timestamp from a usable sidecar, then the
+JPEG’s original EXIF capture timestamp, then the ZIP entry's modification time. Use **Re-import dates** to repair earlier
 imports, or edit an individual date in the item's details. ZIP parts from
 unrelated exports must be in separate source directories. The web app isolates
 each named source's extraction and resume log within the shared workspace. The

@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/briandeitte/photo-copy/internal/jpegmeta"
 	"github.com/briandeitte/photo-copy/internal/logging"
 )
 
-// ScanTakeoutDateFallbacks visits media whose old import could have omitted the
-// ZIP date. The callback can read the original bytes to identify the item.
-func ScanTakeoutDateFallbacks(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, time.Time) error) error {
+// ScanTakeoutDates visits media with a recoverable date from a sidecar, EXIF, or the ZIP header.
+// The callback can read the original bytes to identify the item.
+func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, time.Time) error) error {
 	paths, err := takeoutZIPs(dir)
 	if err != nil {
 		return err
@@ -57,8 +58,12 @@ func scanDateFallbackGroup(ctx context.Context, group zipGroup, log *logging.Log
 			if f == nil {
 				return fmt.Errorf("entry %q has disappeared from the ZIP", entry.entryName)
 			}
-			if f.ModifiedDate != 0 && !f.Modified.IsZero() && needsZIPDate(entry, sidecars) {
-				if err := visit(f, f.Modified); err != nil {
+			date, err := reimportDate(f, entry, sidecars)
+			if err != nil {
+				return err
+			}
+			if !date.IsZero() {
+				if err := visit(f, date); err != nil {
 					return err
 				}
 			}
@@ -68,15 +73,32 @@ func scanDateFallbackGroup(ctx context.Context, group zipGroup, log *logging.Log
 	return nil
 }
 
-func needsZIPDate(entry *mediaEntry, sidecars map[zipEntry][]byte) bool {
-	if entry.jsonEntry == nil {
-		return true
+func reimportDate(f *zip.File, entry *mediaEntry, sidecars map[zipEntry][]byte) (time.Time, error) {
+	if entry.jsonEntry != nil {
+		data := sidecars[*entry.jsonEntry]
+		if data == nil {
+			// A currently unavailable sidecar may contain a better capture date.
+			return time.Time{}, nil
+		}
+		if meta, err := parseTakeoutJSON(data); err == nil && !meta.PhotoTakenTime.IsZero() {
+			return meta.PhotoTakenTime, nil
+		}
 	}
-	data := sidecars[*entry.jsonEntry]
-	if data == nil {
-		// An I/O failure while reading a sidecar is not evidence it was unusable at import time.
-		return false
+	if isTakeoutJPEG(f.Name) {
+		reader, err := f.Open()
+		if err != nil {
+			return time.Time{}, err
+		}
+		date := jpegmeta.ReadOriginalDate(reader)
+		if err := reader.Close(); err != nil {
+			return time.Time{}, err
+		}
+		if !date.IsZero() {
+			return date, nil
+		}
 	}
-	_, err := parseTakeoutJSON(data)
-	return err != nil
+	if f.ModifiedDate != 0 {
+		return f.Modified, nil
+	}
+	return time.Time{}, nil
 }
