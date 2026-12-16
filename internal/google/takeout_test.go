@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/briandeitte/photo-copy/internal/logging"
+	"github.com/briandeitte/photo-copy/internal/transfer"
 )
 
 func createTestZip(t *testing.T, dir string, files map[string]string) string {
@@ -1125,5 +1127,168 @@ func TestImportTakeoutDoesNotOverwriteRacingDestination(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != "sentinel" {
 		t.Fatalf("overwrote existing file: %q, %v", data, err)
+	}
+}
+
+func TestImportTakeoutLifecycleLogs(t *testing.T) {
+	for _, scenario := range []string{"success", "empty", "resumed", "failure", "cancelled", "deadline", "partial", "zip-unavailable", "checkpoint", "metadata"} {
+		t.Run(scenario, func(t *testing.T) {
+			takeout, output := t.TempDir(), t.TempDir()
+			files := map[string]string{"Google Photos/Photos from 2024/photo.jpg": "synthetic image"}
+			if scenario == "empty" {
+				files = map[string]string{"readme.txt": "no media"}
+			}
+			createTestZip(t, takeout, files)
+			if scenario == "zip-unavailable" {
+				if err := os.Rename(filepath.Join(takeout, "takeout.zip"), filepath.Join(takeout, "a.zip")); err != nil {
+					t.Fatal(err)
+				}
+				createTestZip(t, takeout, map[string]string{"Google Photos/Photos from 2024/second.jpg": "other image"})
+			}
+			if scenario == "metadata" {
+				files["Google Photos/Photos from 2024/photo.jpg.json"] = "invalid JSON"
+				createTestZip(t, takeout, files)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var opts []importOption
+			want := "completed successfully"
+			switch scenario {
+			case "resumed":
+				if _, err := ImportTakeout(ctx, takeout, output, logging.New(false, io.Discard), true); err != nil {
+					t.Fatal(err)
+				}
+			case "failure":
+				takeout = filepath.Join(takeout, "missing")
+				want = "failed"
+			case "cancelled":
+				opts = append(opts, withBeforeExtract(cancel))
+				want = "cancelled"
+			case "deadline":
+				deadlineCtx, stop := context.WithDeadline(ctx, time.Unix(1, 0))
+				defer stop()
+				ctx = deadlineCtx
+				want = "cancelled"
+			case "zip-unavailable":
+				opts = append(opts, withAfterExtract(func() {
+					if err := os.Remove(filepath.Join(takeout, "takeout.zip")); err != nil {
+						t.Fatal(err)
+					}
+				}))
+				want = "completed with errors"
+			case "checkpoint":
+				opts = append(opts, withBeforeExtract(func() {
+					if err := os.Mkdir(filepath.Join(output, importLogFile), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}))
+				want = "completed with warnings"
+			case "metadata":
+				want = "completed with warnings"
+			case "partial":
+				opts = append(opts, withBeforeExtract(func() {
+					if err := os.WriteFile(filepath.Join(output, "photo.jpg"), []byte("existing"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}))
+				want = "completed with errors"
+			}
+			var logs bytes.Buffer
+			var progress [][2]int
+			opts = append(opts, WithImportProgress(func(done, total int) {
+				progress = append(progress, [2]int{done, total})
+			}))
+			result, err := ImportTakeout(ctx, takeout, output, logging.New(false, &logs), scenario != "metadata", opts...)
+			if (err != nil) != (scenario == "failure" || scenario == "cancelled" || scenario == "deadline") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if err == nil {
+				if len(progress) != result.Expected+1 {
+					t.Fatalf("progress missing: %v", progress)
+				}
+				for i, pair := range progress {
+					if pair != [2]int{i, result.Expected} {
+						t.Fatalf("unexpected progress: %v", progress)
+					}
+				}
+			}
+			lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+			if lines[0] != "[google-takeout] Import started" {
+				t.Fatalf("missing start: %s", logs.String())
+			}
+			last := lines[len(lines)-1]
+			if !strings.HasPrefix(last, "[google-takeout] Import "+want+":") ||
+				!strings.Contains(last, fmt.Sprintf("extracted=%d, skipped=%d, failed=%d, expected=%d", result.Succeeded, result.Skipped, result.Failed, result.Expected)) {
+				t.Fatalf("incorrect terminal summary: %s", logs.String())
+			}
+			if result.EndTime.IsZero() {
+				t.Fatal("result was not finished")
+			}
+		})
+	}
+}
+
+func TestImportTakeoutUnavailableSidecarWarning(t *testing.T) {
+	takeout, output := t.TempDir(), t.TempDir()
+	path := createTestZip(t, takeout, map[string]string{
+		"Google Photos/Photos from 2024/photo.jpg":      "image",
+		"Google Photos/Photos from 2024/photo.jpg.json": `{"title":"Synthetic"}`,
+	})
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offset int64
+	for _, entry := range archive.File {
+		if strings.HasSuffix(entry.Name, ".json") {
+			offset, err = entry.DataOffset()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[offset] ^= 0xff
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	result, err := ImportTakeout(context.Background(), takeout, output, logging.New(false, &logs), false)
+	if err != nil || result.Succeeded != 1 || len(result.Warnings) != 1 || result.Warnings[0].Message != "Metadata sidecar unavailable" {
+		t.Fatalf("missing sidecar warning: %+v, %v", result, err)
+	}
+	if !strings.Contains(logs.String(), "Import completed with warnings:") {
+		t.Fatal(logs.String())
+	}
+}
+
+func TestApplyTakeoutMetadataRecordsWriteWarnings(t *testing.T) {
+	for _, name := range []string{"photo.jpg", "video.mp4", "missing.png"} {
+		t.Run(name, func(t *testing.T) {
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			result := transfer.NewResult("test", "import", "")
+			entry := &mediaEntry{basename: name}
+			applyTakeoutMetadata(logging.New(false, io.Discard), entry, root, name, []byte(`{"title":"Synthetic","photoTakenTime":{"timestamp":"1640000000"}}`), result)
+			want := 1
+			if name == "photo.jpg" {
+				want = 2
+			}
+			if name == "video.mp4" {
+				want = 3
+			}
+			if len(result.Warnings) != want {
+				t.Fatalf("got %d warnings, want %d", len(result.Warnings), want)
+			}
+		})
 	}
 }

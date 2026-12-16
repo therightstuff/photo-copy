@@ -27,16 +27,6 @@ type Options struct {
 	Prefix    string
 }
 
-// Job reports the currently running or most recently completed operation.
-type Job struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Running bool   `json:"running"`
-	Done    int    `json:"done"`
-	Total   int    `json:"total"`
-	Error   string `json:"error"`
-}
-
 // App coordinates serialized mutations and a durable local catalog.
 type App struct {
 	stateMu sync.RWMutex
@@ -50,6 +40,7 @@ type App struct {
 	gate    sync.Mutex
 	jobMu   sync.Mutex
 	job     Job
+	logTail []byte
 	wg      sync.WaitGroup
 }
 
@@ -74,8 +65,16 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	jobs, err := store.history(true)
+	if err != nil {
+		return nil, errors.Join(err, root.Close(), store.Close())
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &App{store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}, nil
+	app := &App{store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}
+	if len(jobs) > 0 {
+		app.job = jobs[0]
+	}
+	return app, nil
 }
 
 // Close cancels work, waits for checkpointing, and releases the workspace.
@@ -94,27 +93,6 @@ func (a *App) objectKey(id string) string {
 	return a.opts.Prefix + "/" + a.opts.Library + "/media/" + id
 }
 
-func (a *App) start(kind string, fn func(context.Context) error) error {
-	if !a.gate.TryLock() {
-		return fmt.Errorf("another operation is running")
-	}
-	a.jobMu.Lock()
-	a.job = Job{ID: revision(), Kind: kind, Running: true}
-	a.jobMu.Unlock()
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		defer a.gate.Unlock()
-		err := fn(a.ctx)
-		a.jobMu.Lock()
-		a.job.Running = false
-		if err != nil {
-			a.job.Error = err.Error()
-		}
-		a.jobMu.Unlock()
-	}()
-	return nil
-}
 func (a *App) progress(done, total int) {
 	a.jobMu.Lock()
 	a.job.Done = done
@@ -235,6 +213,7 @@ func (a *App) Migrate(ids []string) error {
 			err = a.migrateOne(ctx, &item)
 			if err != nil {
 				item.Error = err.Error()
+				a.activityLogger().Error("[catalog] Migration failed for %s: %v", item.Name, err)
 				failed++
 			} else {
 				item.Error = ""
@@ -363,6 +342,7 @@ func (a *App) Refresh() error {
 			if err = a.cloudClient().Verify(ctx, asset); err != nil {
 				item.Migrated = false
 				item.Error = "Cloud object verification failed: " + err.Error()
+				a.activityLogger().Error("[catalog] Verification failed for %s: %v", item.Name, err)
 				failed++
 			} else {
 				item.Migrated = true

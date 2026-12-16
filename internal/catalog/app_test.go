@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 type fakeCloud struct {
@@ -475,5 +477,79 @@ func TestEmptyMediaCannotBeMigrated(t *testing.T) {
 	waitJob(t, a)
 	if onlyItem(t, a).Migrated || len(c.objects) != 0 || len(c.records) != 0 {
 		t.Fatal("empty media was uploaded")
+	}
+}
+
+func TestImportTakeoutJobLifecycleLogs(t *testing.T) {
+	for _, scenario := range []string{"success", "failure", "cancelled", "deadline", "warnings"} {
+		t.Run(scenario, func(t *testing.T) {
+			a := openTest(t, nil)
+			capture, err := os.CreateTemp(t.TempDir(), "logs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = capture.Close() }()
+			original := os.Stderr
+			os.Stderr = capture
+			defer func() { os.Stderr = original }()
+			dir := t.TempDir()
+			if scenario != "failure" {
+				f, err := os.Create(filepath.Join(dir, "takeout.zip"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				z := zip.NewWriter(f)
+				if scenario == "warnings" {
+					for name, data := range map[string]string{
+						"Google Photos/Photos from 2024/photo.jpg":      "synthetic image",
+						"Google Photos/Photos from 2024/photo.jpg.json": "invalid JSON",
+					} {
+						w, err := z.Create(name)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if _, err := io.WriteString(w, data); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if err := z.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "deadline" {
+				ctx, stop := context.WithDeadline(a.ctx, time.Unix(1, 0))
+				defer stop()
+				a.ctx = ctx
+			}
+			if scenario == "cancelled" {
+				a.cancel()
+			}
+			if err := a.ImportTakeout(dir); err != nil {
+				t.Fatal(err)
+			}
+			waitJob(t, a)
+			data, err := os.ReadFile(capture.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome := "failed; see Activity for details"
+			if scenario == "warnings" {
+				outcome = "completed with warnings"
+			}
+			if scenario == "success" {
+				outcome = "completed successfully"
+			}
+			if scenario == "cancelled" || scenario == "deadline" {
+				outcome = "cancelled"
+			}
+			logs := string(data)
+			if !strings.HasPrefix(logs, "[catalog] Import Takeout started\n") || !strings.HasSuffix(logs, "[catalog] Import Takeout "+outcome+"\n") {
+				t.Fatalf("missing job boundaries: %s", logs)
+			}
+		})
 	}
 }

@@ -28,6 +28,7 @@ type Asset struct {
 // Item adds device-local paths and migration bookkeeping to an asset.
 type Item struct {
 	Asset
+	Warnings      []string `json:"warnings,omitempty"`
 	Paths         []string `json:"paths"`
 	CloudRevision string   `json:"cloudRevision"`
 	Edited        bool     `json:"edited"`
@@ -61,8 +62,10 @@ func OpenStore(dir, destination string) (*Store, error) {
 		if e = meta.Put([]byte("destination"), []byte(destination)); e != nil {
 			return e
 		}
-		if _, e = tx.CreateBucketIfNotExists([]byte("vocabulary")); e != nil {
-			return e
+		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary"} {
+			if _, e = tx.CreateBucketIfNotExists([]byte(name)); e != nil {
+				return e
+			}
 		}
 		_, e = tx.CreateBucketIfNotExists([]byte("items"))
 		return e
@@ -98,6 +101,28 @@ func (s *Store) PutMany(items []Item) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		vocab := tx.Bucket([]byte("vocabulary"))
 		for _, item := range items {
+			// Bind pending warnings to the content hash in the same transaction
+			// that saves the item. Two sources can share a hash or a basename.
+			pending := tx.Bucket([]byte("pending-warnings"))
+			for _, path := range item.Paths {
+				key := []byte(filepath.ToSlash(path))
+				raw := pending.Get(key)
+				if raw == nil {
+					continue
+				}
+				var messages []string
+				if err := json.Unmarshal(raw, &messages); err != nil {
+					return err
+				}
+				for _, message := range messages {
+					if !slices.Contains(item.Warnings, message) {
+						item.Warnings = append(item.Warnings, message)
+					}
+				}
+				if err := pending.Delete(key); err != nil {
+					return err
+				}
+			}
 			data, err := json.Marshal(item)
 			if err != nil {
 				return err
@@ -245,4 +270,25 @@ func CheckWorkspaceDestination(opts Options) error {
 	defer func() { _ = db.Close() }()
 	opts.Prefix = normalizedPrefix(opts.Prefix)
 	return db.View(func(tx *bolt.Tx) error { return checkDestination(tx, destination(opts)) })
+}
+
+// Queue warnings before discovery so cancellation and resumed imports cannot
+// lose metadata issues for files already recorded in the extraction log.
+func (s *Store) queueWarnings(warnings map[string][]string) error {
+	if len(warnings) == 0 {
+		return nil
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte("pending-warnings"))
+		for path, messages := range warnings {
+			data, err := json.Marshal(messages)
+			if err != nil {
+				return err
+			}
+			if err = b.Put([]byte(path), data); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

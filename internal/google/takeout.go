@@ -24,7 +24,14 @@ const importLogFile = ".photo-copy-import.log"
 // importOption configures optional ImportTakeout behavior.
 type importOption func(*importConfig)
 
+// WithImportProgress reports processed entries (including skips and failures)
+// against the scan total. The callback runs on the importing goroutine.
+func WithImportProgress(fn func(done, total int)) importOption {
+	return func(cfg *importConfig) { cfg.progress = fn }
+}
+
 type importConfig struct {
+	progress      func(int, int)
 	afterExtract  func() // called after each successful file extraction; nil in production
 	beforeExtract func() // called before each extractFile call; nil in production
 }
@@ -45,7 +52,7 @@ func withBeforeExtract(fn func()) importOption {
 // into outputDir. Album folders are preserved as subdirectories, year folders are
 // flattened, and duplicate year-folder entries are skipped. If noMetadata is false,
 // JSON sidecar metadata is embedded into extracted files.
-func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *logging.Logger, noMetadata bool, opts ...importOption) (*transfer.Result, error) {
+func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *logging.Logger, noMetadata bool, opts ...importOption) (result *transfer.Result, importErr error) {
 	var cfg importConfig
 	for _, o := range opts {
 		o(&cfg)
@@ -54,7 +61,23 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		log = logging.New(false, nil)
 	}
 
-	result := transfer.NewResult("google-takeout", "import", outputDir)
+	result = transfer.NewResult("google-takeout", "import", outputDir)
+	log.Info("[google-takeout] Import started")
+	defer func() {
+		result.Finish()
+		outcome := "completed successfully"
+		switch {
+		case errors.Is(importErr, context.Canceled), errors.Is(importErr, context.DeadlineExceeded):
+			outcome = "cancelled"
+		case importErr != nil:
+			outcome = "failed"
+		case result.Failed > 0:
+			outcome = "completed with errors"
+		case len(result.Warnings) > 0:
+			outcome = "completed with warnings"
+		}
+		log.Info("[google-takeout] Import %s: extracted=%d, skipped=%d, failed=%d, expected=%d, warnings=%d", outcome, result.Succeeded, result.Skipped, result.Failed, result.Expected, len(result.Warnings))
+	}()
 
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
 		return result, fmt.Errorf("creating output dir: %w", err)
@@ -106,9 +129,14 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 	}
 
 	result.Expected = len(toExtract)
+	reportProgress := func() {
+		if cfg.progress != nil {
+			cfg.progress(result.Succeeded+result.Skipped+result.Failed, result.Expected)
+		}
+	}
+	reportProgress()
 
 	if len(toExtract) == 0 {
-		result.Finish()
 		return result, nil
 	}
 
@@ -142,6 +170,13 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		r, err := zip.OpenReader(g.zipPath)
 		if err != nil {
 			log.Error("opening zip %s: %v", g.zipPath, err)
+			for _, entry := range g.entries {
+				if err := ctx.Err(); err != nil {
+					return result, err
+				}
+				result.RecordError(entry.basename, "opening zip: "+err.Error())
+				reportProgress()
+			}
 			continue
 		}
 
@@ -170,6 +205,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			f, ok := zipLookup[me.entryName]
 			if !ok {
 				result.RecordError(me.basename, "entry not found in zip")
+				reportProgress()
 				estimator.Tick()
 				processed := result.Succeeded + result.Skipped + result.Failed
 				log.Error("[%d/%d] %sentry %s not found in zip %s", processed, result.Expected, estimator.Estimate(result.Expected-processed), me.entryName, g.zipPath)
@@ -192,6 +228,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			if imported[relPath] {
 				log.Debug("skipping %s (already imported)", relPath)
 				result.RecordSkip(1)
+				reportProgress()
 				zipSkipped++
 				continue
 			}
@@ -203,6 +240,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				destDir := me.folderName
 				if err := root.MkdirAll(me.folderName, 0755); err != nil {
 					result.RecordError(me.basename, err.Error())
+					reportProgress()
 					estimator.Tick()
 					processed := result.Succeeded + result.Skipped + result.Failed
 					log.Error("[%d/%d] %screating album dir %s: %v", processed, result.Expected, estimator.Estimate(result.Expected-processed), destDir, err)
@@ -223,6 +261,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 						break
 					} else if serr != nil {
 						result.RecordError(me.basename, fmt.Sprintf("checking destination: %v", serr))
+						reportProgress()
 						estimator.Tick()
 						processed := result.Succeeded + result.Skipped + result.Failed
 						log.Error("[%d/%d] %schecking destination %s: %v", processed, result.Expected, estimator.Estimate(result.Expected-processed), destPath, serr)
@@ -244,6 +283,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				log.Debug("duplicate filename %s, saving as %s", me.basename, filepath.Base(destPath))
 			} else if !errors.Is(err, os.ErrNotExist) {
 				result.RecordError(me.basename, err.Error())
+				reportProgress()
 				estimator.Tick()
 				processed := result.Succeeded + result.Skipped + result.Failed
 				log.Error("[%d/%d] %schecking destination %s: %v", processed, result.Expected, estimator.Estimate(result.Expected-processed), destPath, err)
@@ -261,6 +301,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 					return result, ctx.Err()
 				}
 				result.RecordError(me.basename, err.Error())
+				reportProgress()
 				estimator.Tick()
 				processed := result.Succeeded + result.Skipped + result.Failed
 				log.Error("[%d/%d] %sextracting %s: %v", processed, result.Expected, estimator.Estimate(result.Expected-processed), me.entryName, err)
@@ -280,11 +321,15 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				if me.jsonEntry != nil {
 					jd = jsonData[me.jsonEntry.entryName]
 				}
-				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd)
+				if me.jsonEntry != nil && jd == nil {
+					result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Metadata sidecar unavailable"})
+				}
+				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result)
 			}
 
 			if err := appendImportLog(root, relPath); err != nil {
 				log.Error("writing import log for %s: %v", relPath, err)
+				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Import checkpoint could not be saved"})
 			}
 
 			estimator.Tick()
@@ -295,6 +340,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			}
 			log.Info("[%d/%d] %sextracted %s%s", processed, result.Expected, estimator.Estimate(result.Expected-processed), displayPath, detail)
 
+			reportProgress()
 			if cfg.afterExtract != nil {
 				cfg.afterExtract()
 			}
@@ -308,7 +354,6 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		_ = r.Close()
 	}
 
-	result.Finish()
 	return result, nil
 }
 
@@ -317,7 +362,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 // the file has no matched sidecar and metadata is skipped. Returns the photo
 // date used (or zero time if none was resolved) so callers can reuse it for
 // logging.
-func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root, destPath string, jsonData []byte) time.Time {
+func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root, destPath string, jsonData []byte, result *transfer.Result) time.Time {
 	if jsonData == nil {
 		log.Debug("no JSON sidecar for %s, skipping metadata", entry.basename)
 		return time.Time{}
@@ -326,6 +371,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	meta, err := parseTakeoutJSON(jsonData)
 	if err != nil {
 		log.Error("parsing JSON sidecar for %s: %v", entry.basename, err)
+		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not read the metadata JSON. Check the date and description."})
 		return time.Time{}
 	}
 
@@ -340,6 +386,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	if !photoDate.IsZero() && (ext == ".mp4" || ext == ".mov") {
 		if err := mp4meta.SetCreationTimeInRoot(root, destPath, photoDate); err != nil {
 			log.Error("setting MP4 metadata for %s: %v", entry.basename, err)
+			result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not set the video creation date."})
 		}
 	}
 
@@ -353,10 +400,12 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 		case ".jpg", ".jpeg":
 			if err := jpegmeta.SetMetadataInRoot(root, destPath, xmpMeta); err != nil {
 				log.Error("setting JPEG XMP metadata for %s: %v", entry.basename, err)
+				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not embed JPEG title and description."})
 			}
 		case ".mp4", ".mov":
 			if err := mp4meta.SetXMPMetadataInRoot(root, destPath, xmpMeta); err != nil {
 				log.Error("setting MP4 XMP metadata for %s: %v", entry.basename, err)
+				result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not embed video title and description."})
 			}
 		}
 	}
@@ -364,6 +413,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	if !photoDate.IsZero() {
 		if err := root.Chtimes(destPath, photoDate, photoDate); err != nil {
 			log.Error("setting file time for %s: %v", entry.basename, err)
+			result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: destPath, Message: "Could not set the file modification date."})
 		}
 	}
 

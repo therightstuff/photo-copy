@@ -69,11 +69,11 @@ async function until(predicate, description) {
     });
     execFileSync("python3", [
       "-c",
-      `import base64,json,pathlib,sys,zipfile
+      `import base64,pathlib,sys,zipfile
 root=pathlib.Path(sys.argv[1]);takeout=root/'takeout';takeout.mkdir()
 with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
  z.writestr('Takeout/Google Photos/Album/photo.png',base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6R0AAAAASUVORK5CYII='))
- z.writestr('Takeout/Google Photos/Album/photo.png.json',json.dumps({'title':'Synthetic photo','photoTakenTime':{'timestamp':'1680000000'}}))`,
+ z.writestr('Takeout/Google Photos/Album/photo.png.json','invalid metadata JSON')`,
       root,
     ]);
     child = spawn(binary, ["serve", "--web", "--port", "0"], {
@@ -211,10 +211,49 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         $("filters").elements.status.options,
         (option) => option.value,
       ),
-      ["", "pending", "migrated", "dirty", "error"],
+      ["", "pending", "migrated", "dirty", "error", "warnings"],
     );
     $("poll").value = "0";
     $("poll").dispatchEvent(new window.Event("change"));
+    assert.equal($("activity").hidden, true, "idle activity banner is hidden");
+    const stickyHeader = $("page-header");
+    const stickyHeaderStyle = window.getComputedStyle(stickyHeader);
+    assert.equal(stickyHeaderStyle.position, "sticky", "header and activity stick together");
+    assert.equal(stickyHeaderStyle.top, "0px", "header stack sticks at the viewport top");
+    assert.equal($("activity").previousElementSibling.tagName, "HEADER", "activity follows the page header");
+    assert.equal($("activity").parentElement, stickyHeader, "activity shares the sticky header stack");
+    assert.equal($("restart-app").closest("header").parentElement, stickyHeader, "restart stays above activity in the same stack");
+    assert.equal($("restart-app").closest("header").hidden, false, "restart stays outside the activity region");
+    assert.equal($("message").hidden, true, "empty feedback is hidden");
+    const originalFetch = window.fetch;
+    const idleStatus = await (await originalFetch("/api/status")).json();
+    let simulatedJob;
+    window.fetch = async (input, options) => {
+      if (input === "/api/status") {
+        return { ok: true, json: async () => ({ ...idleStatus, job: simulatedJob }) };
+      }
+      return originalFetch(input, options);
+    };
+    try {
+      for (const [running, error] of [[true, ""], [false, ""], [true, ""], [false, "Synthetic import failure"]]) {
+        simulatedJob = { id: error ? "synthetic-failed-job" : "synthetic-job", kind: "Import", running, done: running ? 1 : 2, total: 2, error };
+        await window.eval("status()");
+        assert.equal($("activity").hidden, false, "activity remains until dismissed");
+        assert.equal($("activity-dismiss").hidden, running);
+        assert.equal($("progress").hidden, !running);
+        const activityStyle = window.getComputedStyle($("activity"));
+        assert.equal(activityStyle.position, "static", "activity flows beneath the header inside the sticky stack");
+        if (!running && !error) assert.equal($("job").textContent, "Import finished · 2/2");
+      }
+      assert.equal($("job-error").textContent, "Synthetic import failure");
+      assert.equal($("job-error").hidden, false);
+      window.eval('message("Labels saved locally.")');
+      assert.equal($("job-error").textContent, "Synthetic import failure");
+      assert.equal($("message").textContent, "Labels saved locally.");
+      window.eval('message("")');
+    } finally {
+      window.fetch = originalFetch;
+    }
     $("takeout").value = path.join(root, "takeout");
     $("source-name").value = "Personal";
     submit("source-form");
@@ -235,6 +274,23 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "imported card",
     );
     assert.equal($("total").textContent, "1");
+    assert.match($("job").textContent, /finished with warnings.*1 extracted.*1 warning/);
+    assert(!$("job").textContent.includes("0/0"));
+    assert($("cards").textContent.includes("Import warnings"));
+    $("job-details").open = true;
+    await until(() => $("job-log").textContent.includes("parsing JSON sidecar"), "expand log");
+    $("job-details").open = false;
+    await window.eval("status()");
+    assert(!$("job-details").open);
+    $("activity-dismiss").click();
+    await until(() => $("activity").hidden, "dismiss result");
+    await window.eval("status()");
+    assert($("activity").hidden);
+    $("activity-history").click();
+    await until(() => $("history-list").querySelector("details"), "activity history");
+    $("history-list").querySelector("details").open = true;
+    await until(() => $("history-list").textContent.includes("parsing JSON sidecar"), "recover dismissed log");
+    $("close-history").click();
     const thumbnail = $("cards").querySelector(".thumbnail");
     const thumbnailImage = thumbnail.querySelector("img");
     assert.equal(thumbnail.getAttribute("aria-label"), "Preview photo.png");
@@ -245,6 +301,8 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     thumbnail.click();
     assert.equal($("editor").open, true);
     assert.equal($("preview").querySelector("img").src, thumbnailImage.src);
+    assert(!$("item-warnings").hidden);
+    assert.match($("warning-list").textContent, /Personal.*photo.png.*metadata JSON/);
     $("close-editor").click();
     thumbnailImage.dispatchEvent(new window.Event("error"));
     assert.equal(thumbnail.textContent, "Preview unavailable");

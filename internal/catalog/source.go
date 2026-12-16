@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/briandeitte/photo-copy/internal/google"
-	"github.com/briandeitte/photo-copy/internal/logging"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -179,10 +178,25 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	result, importErr := google.ImportTakeout(ctx, source.Path, root.Name(), logging.New(false, nil), false)
+	log := a.activityLogger()
+	log.Info("[catalog] Scanning %s", source.Name)
+	result, importErr := google.ImportTakeout(ctx, source.Path, root.Name(), log, false, google.WithImportProgress(a.progress))
+	a.jobMu.Lock()
+	a.job.Warnings = len(result.Warnings)
+	a.job.Detail = fmt.Sprintf("%d extracted · %d skipped · %d failed", result.Succeeded, result.Skipped, result.Failed)
+	a.jobMu.Unlock()
+	warnings := make(map[string][]string)
+	for _, warning := range result.Warnings {
+		path := filepath.ToSlash(filepath.Join(relative, warning.File))
+		warnings[path] = append(warnings[path], source.Name+" / "+filepath.ToSlash(warning.File)+" — "+warning.Message)
+	}
+	if err := a.store.queueWarnings(warnings); err != nil {
+		return fmt.Errorf("saving import warnings: %w", err)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	log.Info("[catalog] Registering media in the workspace")
 	if err := a.discover(ctx); err != nil {
 		return err
 	}
@@ -190,7 +204,7 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 		return importErr
 	}
 	if result.Failed > 0 {
-		return fmt.Errorf("%d files could not be imported; inspect terminal logs and retry", result.Failed)
+		return fmt.Errorf("%d files could not be imported. Review the activity log and retry", result.Failed)
 	}
 	return nil
 }

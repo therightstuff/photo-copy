@@ -18,6 +18,7 @@ func (a *App) Handler(host string) http.Handler {
 	mux := http.NewServeMux()
 	a.storageRoutes(mux)
 	a.sourceRoutes(mux)
+	a.activityRoutes(mux)
 	mux.HandleFunc("GET /setup.html", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusTemporaryRedirect) })
 	mux.HandleFunc("GET /api/items", a.list)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -238,6 +239,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			}
 		case "dirty":
 			if !i.Dirty {
+				return nil
+			}
+		case "warnings":
+			if len(i.Warnings) == 0 {
 				return nil
 			}
 		case "error":

@@ -24,6 +24,7 @@ async function api(path, body) {
 function message(text, error = false) {
   if (error && $("editor").open) $("item-error").textContent = text;
   $("message").textContent = text;
+  $("message").hidden = !text;
   $("message").classList.toggle("error", error);
 }
 async function action(fn) {
@@ -122,6 +123,8 @@ async function load(offset = page.offset) {
     for (const t of [item.category, ...(item.tags || [])].filter(Boolean))
       chips.append(node("span", t, "chip"));
     card.append(chips);
+    if (item.warnings?.length)
+      card.append(node("p", "Import warnings · " + item.warnings.length, "warning"));
     if (item.error) card.append(node("p", item.error, "error"));
     return card;
   });
@@ -175,6 +178,8 @@ function edit(ids) {
     ? `SHA-256: ${item.id}`
     : "These labels will replace the labels on every selected item.";
   $("item-error").textContent = item?.error || "";
+  $("item-warnings").hidden = !item?.warnings?.length;
+  $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
   $("preview").replaceChildren();
   if (item) {
     const isVideo = /\.(mp4|mov|avi|mkv)$/i.test(item.name);
@@ -193,10 +198,148 @@ function edit(ids) {
   $("use-cloud").hidden = $("keep-local").hidden;
   $("editor").showModal();
 }
+function jobSummary(job) {
+  let outcome = "finished";
+  if (job.running) outcome = job.detail ? "registering media" : "running";
+  else if (job.cancelled) outcome = "cancelled";
+  else if (job.error) outcome = "failed";
+  else if (job.warnings) outcome = "finished with warnings";
+  const parts = [job.kind + " " + outcome];
+  if (job.detail) parts.push(job.detail);
+  else if (job.total) parts.push(job.done + "/" + job.total);
+  if (job.warnings) parts.push(job.warnings + (job.warnings === 1 ? " warning" : " warnings"));
+  return parts.join(" · ");
+}
+
+// Only the live edge follows new output. Reading an older page or scrolling
+// back keeps the current position even when the next poll arrives.
+function logViewer(container) {
+  const log = node("pre", "", "activity-log");
+  log.tabIndex = 0;
+  const controls = node("div", undefined, "inline");
+  const previous = node("button", "Earlier", "secondary");
+  const next = node("button", "Later", "secondary");
+  const label = node("span", "", "note");
+  controls.append(previous, label, next);
+  container.append(log, controls);
+  let job, current = 0, request = 0;
+  function atEnd() {
+    return log.scrollHeight - log.scrollTop - log.clientHeight < 4;
+  }
+  async function read(number, follow) {
+    const token = ++request;
+    const changed = number !== current;
+    current = number;
+    previous.disabled = number <= 1;
+    next.disabled = number >= job.pages;
+    label.textContent = "Page " + number + " of " + job.pages;
+    controls.hidden = job.pages <= 1;
+    if (changed) log.textContent = "Loading log…";
+    try {
+      const text = await api("activity/" + job.id + "/" + number);
+      if (token !== request) return;
+      const scroll = follow && (changed || atEnd());
+      if (log.textContent !== text) log.textContent = text;
+      if (scroll) log.scrollTop = log.scrollHeight;
+      else if (changed) log.scrollTop = 0;
+    } catch (error) {
+      if (token === request) log.textContent = "Cannot load log. " + error.message;
+    }
+  }
+  previous.onclick = () => read(current - 1, false);
+  next.onclick = () => read(current + 1, false);
+  return (update) => {
+    const follow = !job || (current === job.pages && atEnd());
+    job = update;
+    if (!job.pages) {
+      log.textContent = "Waiting for log entries…";
+      controls.hidden = true;
+      return;
+    }
+    read(follow ? job.pages : current, follow);
+  };
+}
+
+let currentJob;
+let updateLog;
+function renderActivity(job) {
+  if (currentJob?.dismissed && currentJob.id === job.id) return;
+  const changed = currentJob?.id !== job.id;
+  const wasRunning = currentJob?.running;
+  currentJob = job;
+  $("activity").hidden = !job.id || job.dismissed === true;
+  if (changed) {
+    $("job-details").open = !!job.id && !job.dismissed &&
+      sessionStorage.getItem("expanded-job") === job.id;
+    $("job-log").replaceChildren();
+    updateLog = null;
+  }
+  if (!job.id || job.dismissed) return;
+  const summary = jobSummary(job);
+  if ($("job").textContent !== summary) $("job").textContent = summary;
+  $("job").classList.toggle("error", !!job.error);
+  $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");
+  $("job-error").hidden = !$("job-error").textContent;
+  $("activity-dismiss").hidden = job.running;
+  $("poll-label").hidden = !job.running;
+  $("progress").hidden = !job.running;
+  $("progress").max = Math.max(1, job.total);
+  if (!job.total || job.detail) $("progress").removeAttribute("value");
+  else $("progress").value = job.done;
+  if ($("job-details").open && (job.running || wasRunning)) updateLog?.(job);
+}
+$("job-details").ontoggle = () => {
+  if (!$("job-details").open) {
+    sessionStorage.removeItem("expanded-job");
+    return;
+  }
+  sessionStorage.setItem("expanded-job", currentJob.id);
+  updateLog ??= logViewer($("job-log"));
+  updateLog(currentJob);
+};
+$("activity-dismiss").onclick = () =>
+  action(async () => {
+    const job = await api("activity/" + currentJob.id + "/dismiss", {});
+    if (currentJob.id === job.id) renderActivity(job);
+  });
+$("activity-history").onclick = async () => {
+  const list = $("history-list");
+  list.textContent = "Loading activity…";
+  $("history").showModal();
+  try {
+    const jobs = await api("activity");
+    list.textContent = jobs.length ? "" : "No completed activity yet.";
+    for (const job of jobs) {
+      const row = node("details");
+      const summary = node("summary", jobSummary(job));
+      summary.append(node("span", new Date(job.started).toLocaleString(), "note"));
+      row.append(summary);
+      for (const error of [job.error, job.historyError]) {
+        if (error) row.append(node("p", error, "error"));
+      }
+      let viewer;
+      row.ontoggle = () => {
+        if (!row.open) return;
+        viewer ??= logViewer(row);
+        viewer(job);
+      };
+      list.append(row);
+    }
+  } catch (error) {
+    list.textContent = "Cannot load activity history. " + error.message;
+  }
+};
+$("close-history").onclick = () => $("history").close();
+
+let statusRequest = 0;
 async function status() {
+  const request = ++statusRequest;
   const s = await api("status");
+  if (request !== statusRequest) return;
+  busy = s.job.running === true;
+  renderActivity(s.job);
   await loadSources(s.takeoutDirectory);
-  busy = s.job.running;
+  if (request !== statusRequest) return;
   $("review-storage").disabled = busy;
   $("storage-binding").textContent = s.cloud
     ? "This workspace is bound to its current bucket and catalog. Start with a separate workspace to select a different destination."
@@ -209,13 +352,6 @@ async function status() {
   $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
-  $("job").textContent = s.job.kind
-    ? `${s.job.kind}: ${busy ? "running" : "finished"} · ${s.job.done}/${s.job.total}`
-    : "Ready. Import an export or refresh your cloud catalog.";
-  $("progress").max = Math.max(1, s.job.total);
-  if (busy && !s.job.total) $("progress").removeAttribute("value");
-  else $("progress").value = s.job.done;
-  if (s.job.error) message(s.job.error, true);
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
     lastFinishedJob = s.job.id;
     await load();
@@ -302,7 +438,7 @@ $("import-selected").onclick = () =>
   action(async () => {
     message("Starting import…");
     await api("import", {});
-    message("Import started. Original ZIPs are retained.");
+    message("");
     await status();
   });
 $("filters").addEventListener("submit", (e) => {
@@ -319,9 +455,7 @@ $("refresh").onclick = () =>
   action(async () => {
     message("Starting cloud refresh…");
     await api("refresh", {});
-    message(
-      "Cloud refresh started; indexed objects will be read and verified.",
-    );
+    message("");
     await status();
   });
 for (const suffix of ["", "-top"]) {
@@ -341,7 +475,7 @@ $("migrate").onclick = () =>
   action(async () => {
     message("Starting migration…");
     await api("migrate", { ids: [...selected] });
-    message(`Migration started for ${selected.size} items.`);
+    message("");
     await status();
   });
 $("close-editor").onclick = () => $("editor").close();
@@ -536,7 +670,7 @@ for (const [button, keepLocal] of [
     action(async () => {
       await api("resolve", { id: editing[0], keepLocal });
       $("editor").close();
-      message("Resolving metadata conflict.");
+      message("");
       await status();
     });
 $("poll").onchange = schedule;

@@ -22,6 +22,12 @@ footer {
   margin: auto;
   padding: 32px;
 }
+.page-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #f3f5f2;
+}
 header {
   display: flex;
   align-items: center;
@@ -294,12 +300,60 @@ button:disabled {
   padding: 6px;
 }
 .activity-banner {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  position: static;
   background: #fff;
   border-bottom: 1px solid var(--border);
   box-shadow: 0 3px 12px #192f3514;
+}
+.activity-content [hidden],
+#history-list [hidden],
+.activity-banner[hidden] {
+  display: none;
+}
+.warning {
+  color: #784508;
+  background: #fff4dc;
+  border-radius: 7px;
+  padding: 10px;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.warning h3, .warning ul {
+  margin: 4px 0;
+}
+#job-details summary, #history-list summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 8px 0;
+}
+#history-list summary span {
+  display: block;
+  margin-top: 5px;
+  font-weight: 400;
+}
+#history-list details {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+#history .section-head {
+  position: sticky;
+  top: -26px;
+  background: white;
+  padding: 12px 0;
+}
+.activity-log {
+  overflow: auto;
+  max-height: 25vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  margin: 0 0 8px;
+  background: #f3f5f2;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 0.8rem;
 }
 .activity-content {
   max-width: 1320px;
@@ -332,9 +386,8 @@ button:disabled {
   width: auto;
   margin: 0;
 }
-.activity-banner #message {
-  min-height: 1.5em;
-  margin: 4px 0 0;
+#message {
+  margin: 0 0 16px;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }

@@ -399,7 +399,18 @@ unrelated exports must be in separate source directories. The web app isolates
 each named source's extraction and resume log within the shared workspace. The
 legacy `google download` CLI still requires separate output directories for
 unrelated exports because its resume log uses relative paths.
-Metadata warnings appear in the terminal; inspect them before relying on dates.
+Use the **Import warnings** filter in Browse & organize, then open a marked
+photo or video to review its warnings, including the source and filename.
+Warnings are stored locally with the item and survive label changes, resumed
+imports and restarts. A metadata or checkpoint warning does not mark an
+otherwise successful import as failed. Check affected dates and descriptions
+before relying on them. Earlier imports without recorded warnings cannot be
+reconstructed from the resume log.
+Takeout extraction logs start and end lines with extracted, skipped, failed,
+expected, and warning counts, including empty and resumed imports. Metadata or
+checkpoint warnings prevent a clean-success summary. The catalog logs its own
+start and final outcome after registering the extracted files; a successful
+extraction summary alone does not mean the catalog import has finished.
 
 There is no application subscription or hosted web service. AWS bills for S3
 storage/requests, DynamoDB storage/reads/writes, and applicable data transfer.
@@ -436,8 +447,21 @@ scan and complete verification. See the [Go downloads](https://go.dev/dl/),
 After setup, startup reuses the saved web or terminal interface without asking
 again. Use `serve --web` or `serve --configure` to switch interfaces.
 
-The Activity banner stays at the top of the browser viewport while you scroll,
-showing job progress, completion, and errors alongside the progress update interval.
+### Review activity
+
+**Activity** stays below the header during work. Takeout shows the number of
+files processed once scanning establishes the total. The final summary separates
+extracted, skipped and failed files. Catalog registration follows extraction.
+
+Expand **Activity log** to review the output. Large logs have **Earlier** and
+**Later** pages. Collapse the log to keep just the summary. The latest result
+stays visible until you dismiss it or start another job. **Activity history**
+in the header reopens completed, failed and cancelled jobs, newest first.
+Dismissal hides the banner and preserves the history.
+
+History and logs live in the workspace's `catalog.db` and survive restarts.
+They can include local paths, filenames and error details. They stay local
+and have no automatic expiry, so allow space for large imports.
 
 ### Restart from the browser
 

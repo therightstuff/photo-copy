@@ -8,36 +8,45 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <section class="activity-banner progress" aria-labelledby="activity-title">
-      <div class="activity-content">
-        <div class="activity-summary">
-          <h2 id="activity-title">Activity</h2>
-          <p id="job" role="status">Ready. Import an export or refresh your cloud catalog.</p>
-          <label class="activity-poll">Progress updates
-            <select id="poll">
-              <option value="2000">Every 2 seconds</option>
-              <option value="5000">Every 5 seconds</option>
-              <option value="0">Manual</option>
-            </select>
-          </label>
+    <div id="page-header" class="page-header">
+      <header>
+        <div>
+          <span class="eyebrow">PHOTO COPY / LOCAL WORKSPACE</span>
+          <h1>Your library, on your terms.</h1>
+          <p>Organize your Takeout export. Migrate a little or a lot.</p>
         </div>
-        <progress id="progress" aria-label="Current activity progress" max="1" value="0"></progress>
-        <p id="message" role="status"></p>
-      </div>
-    </section>
-    <header>
-      <div>
-        <span class="eyebrow">PHOTO COPY / LOCAL WORKSPACE</span>
-        <h1>Your library, on your terms.</h1>
-        <p>Organize your Takeout export. Migrate a little or a lot.</p>
-      </div>
-      <div>
-        <span id="destination" class="destination">Connecting…</span>
-        <button id="restart-app" type="button" class="secondary">Restart app</button>
-        <p id="restart-feedback" role="status"></p>
-      </div>
-    </header>
+        <div>
+          <span id="destination" class="destination">Connecting…</span>
+          <button id="activity-history" type="button" class="secondary">Activity history</button>
+          <button id="restart-app" type="button" class="secondary">Restart app</button>
+          <p id="restart-feedback" role="status"></p>
+        </div>
+      </header>
+      <section id="activity" class="activity-banner progress" aria-labelledby="activity-title" hidden>
+        <div class="activity-content">
+          <div class="activity-summary">
+            <h2 id="activity-title">Activity</h2>
+            <p id="job" role="status">Ready. Import an export or refresh your cloud catalog.</p>
+            <label class="activity-poll" id="poll-label">Progress updates
+              <select id="poll">
+                <option value="2000">Every 2 seconds</option>
+                <option value="5000">Every 5 seconds</option>
+                <option value="0">Manual</option>
+              </select>
+            </label>
+            <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
+          </div>
+          <p class="error" id="job-error" hidden></p>
+          <details id="job-details">
+            <summary>Activity log</summary>
+            <div id="job-log"></div>
+          </details>
+          <progress id="progress" aria-label="Current activity progress" max="1" value="0"></progress>
+        </div>
+      </section>
+    </div>
     <main>
+      <p id="message" role="status" hidden></p>
       <section class="panel" id="storage-panel" hidden>
         <details id="storage-disclosure">
           <summary>Storage setup — bucket and catalog</summary>
@@ -239,6 +248,7 @@
               <option value="migrated">Migrated</option>
               <option value="dirty">Unsynced labels</option>
               <option value="error">Needs attention</option>
+              <option value="warnings">Import warnings</option>
             </select></label
           ><label
             >Tag<input
@@ -275,6 +285,13 @@
       </section>
 
     </main>
+    <dialog id="history" aria-labelledby="history-title">
+      <div class="section-head">
+        <h2 id="history-title">Activity history</h2>
+        <button type="button" class="secondary" id="close-history">Close</button>
+      </div>
+      <div id="history-list"></div>
+    </dialog>
     <dialog id="editor">
       <form id="edit-form">
         <div class="section-head">
@@ -285,6 +302,10 @@
         </div>
         <div id="preview"></div>
         <p id="details"></p>
+        <section class="warning" id="item-warnings" hidden>
+          <h3>Import warnings</h3>
+          <ul id="warning-list"></ul>
+        </section>
         <p id="item-error" class="error"></p>
         <div class="label-field">
           <label for="category">Category</label>
