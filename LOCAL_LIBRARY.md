@@ -111,8 +111,9 @@ not a multiuser or LAN server. Local processes can access the app.
    Re-import can recover a JPEG’s original EXIF capture date when
    the sidecar has no usable capture timestamp. If a photo also appears in a
    year folder, re-import can use the sidecar for that copy after matching
-   the media by content. It preserves manual dates and labels, and leaves files and cloud
-   records alone. Corrected dates on migrated items are pending until migrated
+   the media by content. If another catalog copy has rewritten XMP, re-import
+   also checks the expected extraction path and the JPEG content outside XMP.
+   It preserves manual dates and labels, and leaves files and cloud records alone. Corrected dates on migrated items are pending until migrated
    again.
 2. Use **Saved Takeout source** to switch between exports without restarting.
    Switching also selects that source in the library filter. Choose **All sources**

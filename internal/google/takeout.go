@@ -191,12 +191,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			// relPath is the source-key form used for the import log so that
 			// collision-renamed files still skip on rerun. displayPath reflects
 			// the actual on-disk name and is used for user-facing logs.
-			var relPath string
-			if me.isYearFolder || me.folderName == "" {
-				relPath = me.basename
-			} else {
-				relPath = filepath.Join(me.folderName, me.basename)
-			}
+			relPath := me.extractionPath()
 			displayPath := relPath
 
 			// Skip files already recorded in the import log.
@@ -208,11 +203,8 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				continue
 			}
 
-			var destPath string
-			if me.isYearFolder || me.folderName == "" {
-				destPath = me.basename
-			} else {
-				destDir := me.folderName
+			destPath := relPath
+			if destDir := filepath.Dir(destPath); destDir != "." {
 				if err := root.MkdirAll(me.folderName, 0755); err != nil {
 					result.RecordError(me.basename, err.Error())
 					reportProgress()
@@ -221,7 +213,6 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 					log.Error("[%d/%d] %screating album dir %s: %v", processed, result.Expected, estimator.Estimate(result.Expected-processed), destDir, err)
 					continue
 				}
-				destPath = filepath.Join(destDir, me.basename)
 			}
 
 			// Handle filename collisions.

@@ -201,6 +201,13 @@ type mediaEntry struct {
 	zipModTime    time.Time // modification time from zip entry header
 }
 
+func (entry *mediaEntry) extractionPath() string {
+	if entry.isYearFolder {
+		return entry.basename
+	}
+	return filepath.Join(entry.folderName, entry.basename)
+}
+
 // zipEntry is a lightweight reference to a zip file entry (used for JSON sidecars).
 type zipEntry struct {
 	zipPath   string

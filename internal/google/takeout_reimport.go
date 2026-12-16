@@ -29,8 +29,8 @@ type TakeoutDate struct {
 }
 
 // ScanTakeoutDates visits media with a recoverable date from a sidecar, EXIF, or the ZIP header.
-// The callback can read the original bytes to identify the item.
-func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, TakeoutDate) error) error {
+// The callback receives the intended extraction path and can read the original bytes.
+func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, progress func(int, int), visit func(*zip.File, string, TakeoutDate) error) error {
 	paths, err := takeoutZIPs(dir)
 	if err != nil {
 		return err
@@ -56,7 +56,7 @@ func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, prog
 	return ctx.Err()
 }
 
-func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, TakeoutDate) error, advance func()) error {
+func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, string, TakeoutDate) error, advance func()) error {
 	r, err := zip.OpenReader(group.zipPath)
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logg
 		// Year-folder copies skipped during extraction can still have capture
 		// metadata, but their ZIP modification time is not evidence of capture.
 		if !date.Time.IsZero() {
-			if err := visit(f, date); err != nil {
+			if err := visit(f, entry.extractionPath(), date); err != nil {
 				return err
 			}
 		}

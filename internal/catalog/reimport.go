@@ -31,6 +31,8 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	sizes := make(map[uint64]bool)
 	fromFileTime := make(map[string]bool)
 	fingerprints := make(map[string]string)
+	jpegPaths := make(map[string]reimportJPEGPath)
+	sourcePrefix := "sources/" + source.ID + "/"
 	if err := a.store.Each(func(item Item) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -44,6 +46,11 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 			fromFileTime[item.ID] = matches
 			if isJPEG(path) {
 				if fingerprint := a.importedJPEGFingerprint(ctx, item.ID, path); fingerprint != "" {
+					for _, itemPath := range item.Paths {
+						if relative, ok := strings.CutPrefix(filepath.ToSlash(itemPath), sourcePrefix); ok {
+							jpegPaths[relative] = reimportJPEGPath{id: item.ID, fingerprint: fingerprint}
+						}
+					}
 					if _, exists := fingerprints[fingerprint]; exists {
 						fingerprints[fingerprint] = ""
 					} else {
@@ -61,27 +68,29 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
 		log.Info("[catalog] Checking capture dates in %s", source.Name)
-		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, date google.TakeoutDate) error {
+		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, relativePath string, date google.TakeoutDate) error {
 			if !sizes[f.UncompressedSize64] && (!isJPEG(f.Name) || len(fingerprints) == 0) {
 				return nil
 			}
-			id, err := matchReimportEntry(ctx, f, items, fingerprints)
+			ids, err := matchReimportEntry(ctx, f, items, fingerprints, jpegPaths[filepath.ToSlash(relativePath)])
 			if err != nil {
 				return err
 			}
-			if id == "" {
-				return nil
-			}
-			// A previous repair could have saved a ZIP date without changing the file.
-			if f.ModifiedDate != 0 && items[id].Date.Equal(f.Modified) {
-				fromFileTime[id] = true
-			}
-			previous := dates[id]
-			if date.Source > previous.Source {
-				dates[id] = date
-				delete(ambiguous, id)
-			} else if date.Source == previous.Source && !previous.Time.Equal(date.Time) {
-				ambiguous[id] = true
+			for _, id := range ids {
+				if id == "" {
+					continue
+				}
+				// A previous repair could have saved a ZIP date without changing the file.
+				if f.ModifiedDate != 0 && items[id].Date.Equal(f.Modified) {
+					fromFileTime[id] = true
+				}
+				previous := dates[id]
+				if date.Source > previous.Source {
+					dates[id] = date
+					delete(ambiguous, id)
+				} else if date.Source == previous.Source && !previous.Time.Equal(date.Time) {
+					ambiguous[id] = true
+				}
 			}
 			return nil
 		})
@@ -160,39 +169,48 @@ func (a *App) importedJPEGFingerprint(ctx context.Context, id, path string) stri
 	return fingerprint
 }
 
-func matchReimportEntry(ctx context.Context, f *zip.File, items map[string]Item, fingerprints map[string]string) (string, error) {
+type reimportJPEGPath struct {
+	id          string
+	fingerprint string
+}
+
+func matchReimportEntry(ctx context.Context, f *zip.File, items map[string]Item, fingerprints map[string]string, atPath reimportJPEGPath) ([2]string, error) {
+	var matches [2]string
 	reader, err := f.Open()
 	if err != nil {
-		return "", err
+		return matches, err
 	}
 	id, _, readErr := hashReader(ctx, reader)
 	if err := errors.Join(readErr, reader.Close()); err != nil {
-		return "", fmt.Errorf("reading %s: %w", f.Name, err)
+		return matches, fmt.Errorf("reading %s: %w", f.Name, err)
 	}
 	if _, ok := items[id]; ok {
-		return id, nil
+		matches[0] = id
 	}
-	if !isJPEG(f.Name) || len(fingerprints) == 0 {
-		return "", nil
+	if !isJPEG(f.Name) || len(fingerprints) == 0 || (matches[0] != "" && (atPath.id == "" || atPath.id == id)) {
+		return matches, nil
 	}
 
-	// The old importer could rewrite XMP even when its sidecar had no useful date.
 	reader, err = f.Open()
 	if err != nil {
-		return "", err
+		return matches, err
 	}
 	fingerprint, fingerprintErr := jpegmeta.FingerprintWithoutXMP(ctx, reader)
 	if err := reader.Close(); err != nil {
-		return "", err
+		return matches, err
 	}
 	if fingerprintErr != nil {
-		return "", ctx.Err()
+		return matches, ctx.Err()
 	}
-	id = fingerprints[fingerprint]
-	if id != "" && !strings.EqualFold(items[id].Name, filepath.Base(f.Name)) {
-		// The weaker fingerprint deliberately omits XMP. Also require the
-		// filename so a different export of the same image cannot supply a date.
-		return "", nil
+	// An exact match can coexist with a derivative that the old importer rewrote
+	// at this extraction path. The path and non-XMP bytes must both match.
+	if atPath.id != id && atPath.fingerprint == fingerprint {
+		matches[1] = atPath.id
+	} else if matches[0] == "" {
+		id := fingerprints[fingerprint]
+		if id != "" && strings.EqualFold(items[id].Name, filepath.Base(f.Name)) {
+			matches[0] = id
+		}
 	}
-	return id, nil
+	return matches, nil
 }

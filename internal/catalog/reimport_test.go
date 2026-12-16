@@ -403,3 +403,92 @@ func TestHTTPEditedTakeoutCopyUsesOriginalSidecar(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPReimportChecksRewrittenCopyAlongsideExactMatch(t *testing.T) {
+	a := openTest(t, nil)
+	const name = "photo.jpg"
+	const album = "Album"
+	original := jpegWithCaptureDate(t, "2010:10:23 23:26:07")
+	older := time.Date(2010, 10, 23, 23, 46, 37, 0, time.UTC)
+	want := time.Date(2010, 10, 23, 23, 26, 7, 0, time.UTC)
+	dir := takeoutFixture(t, map[string]string{
+		name: string(original),
+	})
+	archivePart := t.TempDir()
+	archive, err := os.Create(filepath.Join(archivePart, "album.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(archive)
+	for folder, data := range map[string][]byte{
+		album:         original,
+		"Other album": jpegWithCaptureDate(t, "2011:03:04 12:00:00"),
+	} {
+		w, err := z.Create("Google Photos/" + folder + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(archive.Name(), filepath.Join(dir, "album.zip")); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := a.configureSource("Album and timeline", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := filepath.Join("sources", settings.Active)
+	albumPath := filepath.Join(prefix, album, name)
+	exactPath := filepath.Join(prefix, name)
+	otherPath := filepath.Join(prefix, "Other album", name)
+	for _, path := range []string{exactPath, albumPath, otherPath} {
+		if err := a.root.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.root.WriteFile(path, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if path != exactPath {
+			if err := jpegmeta.SetMetadataInRoot(a.root, path, xmp.Metadata{Title: path, CreateDate: older}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stamp := older
+		if path == exactPath {
+			stamp = want
+		}
+		if err := a.root.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.discover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	resp := request(a.Handler(host), "POST", "/api/reimport", host, "http://"+host, "", "{}")
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("reimport: %d %s", resp.Code, resp.Body)
+	}
+	waitJob(t, a)
+	items := listSortedItems(t, a, "")
+	if len(items) != 3 {
+		t.Fatalf("expected 3 records, got %d", len(items))
+	}
+	for _, item := range items {
+		stamp := want
+		if item.Paths[0] == otherPath {
+			stamp = older
+		}
+		if !item.Date.Equal(stamp) {
+			t.Errorf("%s: date = %s, want %s", item.Paths[0], item.Date, stamp)
+		}
+	}
+}
