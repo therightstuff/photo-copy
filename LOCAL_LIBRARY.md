@@ -107,8 +107,14 @@ not a multiuser or LAN server. Local processes can access the app.
    show that source's unique media; results are paginated, 40 items per page.
 3. Click a filename to preview and edit its labels, or select several items and
    choose **Edit labels**. Bulk editing replaces labels on the entire selection.
-4. Saved tags and categories become suggestions as you type. Tags are trimmed,
-   lowercased, and deduplicated; category case is retained. Suggestions remain
+4. **Category** is one broad group, such as Travel. **Tags** are searchable
+   details, such as `family, beach, summer`. Both are optional. The note below
+   the fields explains how saving affects the selection.
+5. Type in **Tags** to see saved tags matching the current entry. Click a match
+   or use the arrow keys and Enter to insert it followed by a comma and space.
+   For a new tag, type it and press Enter or type a comma. Escape dismisses
+   suggestions. Saving trims, lowercases, and deduplicates tags. Categories
+   keep their capitalization and also have suggestions. Suggestions remain
    available even after the last use of a label is removed.
 
 Each source gets a stable ID, its own extraction directory under

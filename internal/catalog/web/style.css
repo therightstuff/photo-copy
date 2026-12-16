@@ -357,6 +357,30 @@ dialog::backdrop {
 dialog label {
   margin: 16px 0;
 }
+.tag-menu {
+  position: relative;
+  top: -12px;
+}
+#tag-options {
+  position: absolute;
+  width: 100%;
+  max-height: 7rem;
+  overflow-y: auto;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: 0 4px 12px #112c3522;
+}
+#tag-options [role="option"] {
+  padding: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#tag-options [role="option"]:hover,
+#tag-options [aria-selected="true"] {
+  background: var(--accent);
+  color: white;
+}
 dialog #details {
   font-size: 0.72rem;
   overflow-wrap: anywhere;

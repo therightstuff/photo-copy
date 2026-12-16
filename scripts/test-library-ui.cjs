@@ -319,9 +319,24 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     $("cards").querySelector(".media-name").click();
     assert.equal($("editor").open, true);
     $("category").value = "Travel";
-    $("tags").value = "Family";
-    $("tag-suggestion").value = "Summer";
-    $("add-tag").click();
+    const tags = $("tags");
+    const options = $("tag-options");
+    function typeTags(value, caret = value.length) {
+      tags.focus();
+      tags.value = value;
+      tags.setSelectionRange(caret, caret);
+      tags.dispatchEvent(new window.Event("input"));
+    }
+    function tagKey(key) {
+      const event = new window.KeyboardEvent("keydown", { key, cancelable: true });
+      tags.dispatchEvent(event);
+      assert(event.defaultPrevented, key + " should stay in the tag editor");
+    }
+    typeTags("Family");
+    assert(options.hidden);
+    tagKey("Enter");
+    assert.equal(tags.value, "Family, ");
+    typeTags(tags.value + "Summer");
     submit("edit-form");
     await until(
       () => !$("editor").open && $("cards").textContent.includes("summer"),
@@ -344,6 +359,38 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "exact-tag query",
     );
     $("cards").querySelector(".media-name").click();
+    assert.equal(tags.value, "family, summer");
+    typeTags("beach, M");
+    assert.equal(tags.getAttribute("aria-expanded"), "true");
+    assert.deepEqual([...options.children].map((o) => o.textContent), [
+      "family",
+      "summer",
+    ]);
+    options.lastElementChild.click();
+    assert.equal(tags.value, "beach, summer, ");
+    assert.equal(window.document.activeElement, tags);
+    assert(options.hidden);
+    typeTags(tags.value + "fam");
+    tagKey("ArrowDown");
+    assert.equal($(tags.getAttribute("aria-activedescendant")).textContent, "family");
+    tagKey("Enter");
+    assert.equal(tags.value, "beach, summer, family, ");
+    assert.equal(tags.selectionStart, tags.value.length);
+    assert.equal(tags.getAttribute("aria-expanded"), "false");
+    assert($("editor").open);
+    typeTags("beach, m, winter", 8);
+    tagKey("ArrowUp");
+    tagKey("Enter");
+    assert.equal(tags.value, "beach, summer, winter");
+    assert.equal(tags.selectionStart, "beach, summer, ".length);
+    typeTags("family, su");
+    tagKey("Escape");
+    assert(options.hidden);
+    assert.equal(tags.value, "family, su");
+    typeTags("family, sunrise");
+    assert(options.hidden);
+    tagKey("Enter");
+    assert.equal(tags.value, "family, sunrise, ");
     $("category").value = "";
     $("tags").value = "";
     submit("edit-form");

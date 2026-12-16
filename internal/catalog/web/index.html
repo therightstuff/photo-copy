@@ -286,29 +286,24 @@
         <div id="preview"></div>
         <p id="details"></p>
         <p id="item-error" class="error"></p>
-        <label
-          >Category<input
-            id="category"
-            list="known-categories"
-            maxlength="100" /></label
-        ><label
-          >Tags (comma separated)<textarea
-            id="tags"
-            rows="3"
-            placeholder="family, travel, summer"
-          ></textarea>
+        <label for="category"><span id="category-label">Category</span>
+          <span class="note" id="category-help">One broad group, such as Travel.</span>
+          <input id="category" list="known-categories" maxlength="100"
+            placeholder="Travel" aria-labelledby="category-label" aria-describedby="category-help" />
         </label>
-        <div class="inline">
-          <label
-            >Suggest a saved tag<input
-              id="tag-suggestion"
-              list="known-tags"
-              placeholder="Start typing…" /></label
-          ><button type="button" id="add-tag" class="secondary">Add tag</button>
+        <label for="tags"><span id="tags-label">Tags</span>
+          <span class="note" id="tags-help">Searchable details, separated by commas. Click a match or use ↑ and ↓ then Enter. You can also type a new tag.</span>
+          <input id="tags" role="combobox" autocomplete="off"
+            aria-autocomplete="list" aria-controls="tag-options"
+            aria-expanded="false" aria-labelledby="tags-label" aria-describedby="tags-help"
+            placeholder="family, beach, summer" />
+        </label>
+        <div class="tag-menu">
+          <div id="tag-options" role="listbox" aria-label="Saved tags" hidden></div>
         </div>
         <p class="note">
-          Saving replaces categories and tags for the selected items. Labels
-          stay local until you migrate the selection.
+          Saving replaces the category and tags on every selected item.
+          Changes stay local until you migrate those items.
         </p>
         <div class="inline">
           <button>Save labels locally</button

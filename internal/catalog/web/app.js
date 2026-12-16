@@ -169,7 +169,7 @@ function edit(ids) {
     : `Edit ${ids.length} selected items`;
   $("category").value = item?.category || "";
   $("tags").value = item?.tags?.join(", ") || "";
-  $("tag-suggestion").value = "";
+  hideTagOptions();
   $("details").textContent = item
     ? `SHA-256: ${item.id}`
     : "These labels will replace the labels on every selected item.";
@@ -347,15 +347,86 @@ $("close-editor").onclick = () => $("editor").close();
 $("editor").addEventListener("close", () => {
   $("preview").replaceChildren();
 });
-$("add-tag").onclick = () => {
-  const tag = $("tag-suggestion").value.trim().toLowerCase();
-  const tags = $("tags")
-    .value.split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-  if (tag && !tags.includes(tag)) tags.push(tag);
-  $("tags").value = tags.join(", ");
-  $("tag-suggestion").value = "";
+const tags = $("tags");
+const tagOptions = $("tag-options");
+let activeTag = -1;
+
+function hideTagOptions() {
+  activeTag = -1;
+  tags.removeAttribute("aria-activedescendant");
+  tags.setAttribute("aria-expanded", "false");
+  tagOptions.hidden = true;
+  tagOptions.replaceChildren();
+}
+
+function currentTag() {
+  const start = tags.value.slice(0, tags.selectionStart).lastIndexOf(",") + 1;
+  const comma = tags.value.indexOf(",", tags.selectionStart);
+  const end = comma < 0 ? tags.value.length : comma;
+  return { start, end, text: tags.value.slice(start, end).trim() };
+}
+
+function showTagOptions() {
+  hideTagOptions();
+  const query = currentTag().text.toLowerCase();
+  if (!query) return;
+  for (const tag of page.tags) {
+    if (!tag.toLowerCase().includes(query)) continue;
+    const option = node("div", tag);
+    option.id = "tag-option-" + tagOptions.childElementCount;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.onclick = () => completeTag(tag);
+    tagOptions.append(option);
+  }
+  tagOptions.hidden = !tagOptions.childElementCount;
+  tags.setAttribute("aria-expanded", String(!tagOptions.hidden));
+  tagOptions.scrollTop = 0;
+}
+
+function completeTag(value) {
+  const { start, end } = currentTag();
+  if (!value) return;
+  const after = tags.value.slice(end + 1).trimStart();
+  const before = tags.value.slice(0, start) + (start ? " " : "");
+  const prefix = before + value + ", ";
+  tags.value = prefix + after;
+  tags.focus();
+  tags.setSelectionRange(prefix.length, prefix.length);
+  hideTagOptions();
+}
+
+tags.oninput = showTagOptions;
+tags.onclick = showTagOptions;
+tags.onblur = hideTagOptions;
+// Keep the caret in the field until the option click completes.
+tagOptions.onmousedown = (event) => event.preventDefault();
+tags.onkeydown = (event) => {
+  if (event.isComposing) return;
+  const { key } = event;
+  if (key === "Enter") {
+    event.preventDefault();
+    completeTag(tagOptions.children[activeTag]?.textContent ?? currentTag().text);
+    return;
+  }
+  if (key === "Escape" && !tagOptions.hidden) {
+    event.preventDefault();
+    hideTagOptions();
+    return;
+  }
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) hideTagOptions();
+  if (key !== "ArrowDown" && key !== "ArrowUp") return;
+  if (tagOptions.hidden) showTagOptions();
+  const options = tagOptions.children;
+  if (!options.length) return;
+  event.preventDefault();
+  options[activeTag]?.setAttribute("aria-selected", "false");
+  if (key === "ArrowDown") activeTag = (activeTag + 1) % options.length;
+  else activeTag = activeTag <= 0 ? options.length - 1 : activeTag - 1;
+  const option = options[activeTag];
+  option.setAttribute("aria-selected", "true");
+  tags.setAttribute("aria-activedescendant", option.id);
+  option.scrollIntoView?.({ block: "nearest" });
 };
 $("edit-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -363,7 +434,7 @@ $("edit-form").addEventListener("submit", (e) => {
     await api("edit", {
       ids: editing,
       category: $("category").value,
-      tags: $("tags").value.split(","),
+      tags: tags.value.split(",").filter((tag) => tag.trim()),
     });
     $("editor").close();
     message(
