@@ -45,6 +45,7 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		accepted(w, a.ImportTakeout(body.Path))
 	})
+	mux.HandleFunc("POST /api/reimport", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.ReimportSource()) })
 	mux.HandleFunc("POST /api/refresh", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.Refresh()) })
 	mux.HandleFunc("POST /api/edit", func(w http.ResponseWriter, r *http.Request) {
 		var body metadataEdit

@@ -3,6 +3,7 @@ package google
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -94,20 +95,9 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		return result, fmt.Errorf("reading import log: %w", err)
 	}
 
-	entries, err := os.ReadDir(takeoutDir)
+	zipFiles, err := takeoutZIPs(takeoutDir)
 	if err != nil {
-		return result, fmt.Errorf("reading takeout dir: %w", err)
-	}
-
-	var zipFiles []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".zip") {
-			zipFiles = append(zipFiles, filepath.Join(takeoutDir, e.Name()))
-		}
-	}
-
-	if len(zipFiles) == 0 {
-		return result, fmt.Errorf("no zip files found in %s", takeoutDir)
+		return result, err
 	}
 
 	log.Debug("found %d zip files", len(zipFiles))
@@ -142,22 +132,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 
 	log.Info("found %d media files in Google Takeout", result.Expected)
 
-	// Group media entries by zip file to open each zip only once.
-	type zipGroup struct {
-		zipPath string
-		entries []*mediaEntry
-	}
-	groupOrder := make(map[string]int) // zipPath -> index in groups
-	var groups []zipGroup
-	for _, me := range toExtract {
-		idx, ok := groupOrder[me.zipPath]
-		if !ok {
-			idx = len(groups)
-			groupOrder[me.zipPath] = idx
-			groups = append(groups, zipGroup{zipPath: me.zipPath})
-		}
-		groups[idx].entries = append(groups[idx].entries, me)
-	}
+	groups := groupTakeoutEntries(toExtract)
 
 	estimator := transfer.NewEstimator()
 
@@ -190,9 +165,9 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		// in the current zip or in a different zip part. We only load what's
 		// needed for this group, so memory usage stays proportional to one
 		// zip's worth of entries rather than the entire export.
-		var jsonData map[string][]byte
+		var jsonData map[zipEntry][]byte
 		if !noMetadata {
-			jsonData = readGroupSidecars(log, g.entries, g.zipPath, zipLookup)
+			jsonData = readGroupSidecars(ctx, log, g.entries, g.zipPath, zipLookup)
 		}
 
 		zipSkipped := 0
@@ -319,7 +294,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			if !noMetadata {
 				var jd []byte
 				if me.jsonEntry != nil {
-					jd = jsonData[me.jsonEntry.entryName]
+					jd = jsonData[*me.jsonEntry]
 				}
 				if me.jsonEntry != nil && jd == nil {
 					result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Metadata sidecar unavailable"})
@@ -434,16 +409,16 @@ func setTakeoutFileTime(log *logging.Logger, root *os.Root, path string, date ti
 // readGroupSidecars reads JSON sidecar data needed by a group of media entries.
 // Sidecars whose recorded zipPath matches currentZipPath are read directly from
 // zipLookup (the already-open zip). Sidecars in other zips are opened on demand.
-func readGroupSidecars(log *logging.Logger, entries []*mediaEntry, currentZipPath string, zipLookup map[string]*zip.File) map[string][]byte {
-	jsonData := make(map[string][]byte)
+func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*mediaEntry, currentZipPath string, zipLookup map[string]*zip.File) map[zipEntry][]byte {
+	jsonData := make(map[zipEntry][]byte)
 
 	// Separate sidecars into local (same zip, already open) and external.
-	type externalRef struct {
-		entryName string
-	}
-	externalByZip := make(map[string][]externalRef)
+	externalByZip := make(map[string][]zipEntry)
 
 	for _, me := range entries {
+		if ctx.Err() != nil {
+			return jsonData
+		}
 		if me.jsonEntry == nil {
 			continue
 		}
@@ -453,21 +428,24 @@ func readGroupSidecars(log *logging.Logger, entries []*mediaEntry, currentZipPat
 			if !ok {
 				continue
 			}
-			data := readZipEntry(log, jf, me.jsonEntry.entryName)
+			data := readZipEntry(ctx, log, jf, me.jsonEntry.entryName)
 			if data != nil {
-				jsonData[me.jsonEntry.entryName] = data
+				jsonData[*me.jsonEntry] = data
 			}
 		} else {
 			// Sidecar is in a different zip part.
 			externalByZip[me.jsonEntry.zipPath] = append(
 				externalByZip[me.jsonEntry.zipPath],
-				externalRef{entryName: me.jsonEntry.entryName},
+				*me.jsonEntry,
 			)
 		}
 	}
 
 	// Open each external zip, read the needed sidecars, then close.
 	for zp, refs := range externalByZip {
+		if ctx.Err() != nil {
+			return jsonData
+		}
 		r, err := zip.OpenReader(zp)
 		if err != nil {
 			log.Error("opening zip for sidecars %s: %v", zp, err)
@@ -478,13 +456,16 @@ func readGroupSidecars(log *logging.Logger, entries []*mediaEntry, currentZipPat
 			lookup[f.Name] = f
 		}
 		for _, ref := range refs {
+			if ctx.Err() != nil {
+				break
+			}
 			jf, ok := lookup[ref.entryName]
 			if !ok {
 				continue
 			}
-			data := readZipEntry(log, jf, ref.entryName)
+			data := readZipEntry(ctx, log, jf, ref.entryName)
 			if data != nil {
-				jsonData[ref.entryName] = data
+				jsonData[ref] = data
 			}
 		}
 		_ = r.Close()
@@ -494,19 +475,20 @@ func readGroupSidecars(log *logging.Logger, entries []*mediaEntry, currentZipPat
 }
 
 // readZipEntry reads the full contents of a zip file entry.
-func readZipEntry(log *logging.Logger, f *zip.File, name string) []byte {
+func readZipEntry(ctx context.Context, log *logging.Logger, f *zip.File, name string) []byte {
 	rc, err := f.Open()
 	if err != nil {
 		log.Error("opening JSON sidecar %s: %v", name, err)
 		return nil
 	}
-	data, err := io.ReadAll(rc)
+	data := bytes.NewBuffer(make([]byte, 0, 512))
+	_, err = copyWithContext(ctx, data, rc)
 	_ = rc.Close()
 	if err != nil {
 		log.Error("reading JSON sidecar %s: %v", name, err)
 		return nil
 	}
-	return data
+	return data.Bytes()
 }
 
 func extractFile(ctx context.Context, f *zip.File, root *os.Root, destPath string) (err error) {
@@ -608,4 +590,45 @@ func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) (int64, 
 			return written, er
 		}
 	}
+}
+
+func takeoutZIPs(takeoutDir string) ([]string, error) {
+	entries, err := os.ReadDir(takeoutDir)
+	if err != nil {
+		return nil, fmt.Errorf("reading takeout dir: %w", err)
+	}
+
+	var zipFiles []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".zip") {
+			zipFiles = append(zipFiles, filepath.Join(takeoutDir, e.Name()))
+		}
+	}
+
+	if len(zipFiles) == 0 {
+		return nil, fmt.Errorf("no zip files found in %s", takeoutDir)
+	}
+
+	return zipFiles, nil
+}
+
+type zipGroup struct {
+	zipPath string
+	entries []*mediaEntry
+}
+
+func groupTakeoutEntries(entries []*mediaEntry) []zipGroup {
+	groupOrder := make(map[string]int) // zipPath -> index in groups
+	var groups []zipGroup
+	for _, me := range entries {
+		idx, ok := groupOrder[me.zipPath]
+		if !ok {
+			idx = len(groups)
+			groupOrder[me.zipPath] = idx
+			groups = append(groups, zipGroup{zipPath: me.zipPath})
+		}
+		groups[idx].entries = append(groups[idx].entries, me)
+	}
+
+	return groups
 }

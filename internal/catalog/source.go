@@ -155,18 +155,27 @@ func (a *App) SelectSource(id string) (SourceSettings, error) {
 // ImportSource imports a snapshot of the selected export into its own resumable extraction directory.
 func (a *App) ImportSource() error {
 	return a.start("Import Takeout", func(ctx context.Context) error {
-		settings, err := a.store.Sources()
+		source, err := a.selectedSource()
 		if err != nil {
 			return err
 		}
-		for _, source := range settings.Sources {
-			if source.ID == settings.Active {
-				return a.importSource(ctx, source)
-			}
-		}
-		return fmt.Errorf("configure and select a Takeout source before importing")
+		return a.importSource(ctx, source)
 	})
 }
+
+func (a *App) selectedSource() (TakeoutSource, error) {
+	settings, err := a.store.Sources()
+	if err != nil {
+		return TakeoutSource{}, err
+	}
+	for _, source := range settings.Sources {
+		if source.ID == settings.Active {
+			return source, nil
+		}
+	}
+	return TakeoutSource{}, fmt.Errorf("configure and select a Takeout source first")
+}
+
 func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 	// Each export owns its import log and filenames; accounts can contain identical paths with different bytes.
 	relative := filepath.Join("sources", source.ID)

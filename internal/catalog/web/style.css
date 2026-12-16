@@ -71,8 +71,11 @@ p {
 }
 .intake {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
+}
+#source-path {
+  overflow-wrap: anywhere;
 }
 .intake p,
 .section-head p,
@@ -526,7 +529,7 @@ footer {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .intake {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   header {
     align-items: start;

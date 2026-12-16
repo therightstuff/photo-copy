@@ -228,6 +228,7 @@ func (a *App) edit(change metadataEdit) error {
 		}
 		if change.Date != nil {
 			items[n].Date = *change.Date
+			items[n].DateEdited = true
 		}
 		items[n].Tags = clean
 		items[n].Category = category

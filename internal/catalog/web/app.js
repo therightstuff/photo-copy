@@ -370,7 +370,9 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("import-selected").disabled = busy || !savedSources.active;
+  for (const id of ["import-selected", "reimport-dates"]) {
+    $(id).disabled = busy || !savedSources.active;
+  }
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
@@ -459,6 +461,13 @@ $("import-selected").onclick = () =>
   action(async () => {
     message("Starting import…");
     await api("import", {});
+    message("");
+    await status();
+  });
+$("reimport-dates").onclick = () =>
+  action(async () => {
+    message("Checking original ZIP dates…");
+    await api("reimport", {});
     message("");
     await status();
   });
