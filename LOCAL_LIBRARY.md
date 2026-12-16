@@ -110,6 +110,9 @@ not a multiuser or LAN server. Local processes can access the app.
    filename. **Description** is optional and can span multiple lines. These
    edits leave the original file unchanged. Select several items and choose
    **Edit details** to replace only their categories and tags.
+   Choose **Discard** to drop your edits or **Save** to keep them locally.
+   If you have unsaved changes, clicking **×**, clicking outside the editor,
+   or pressing Escape asks whether to save, discard, or keep editing.
 4. **Category** is one broad group, such as Travel. **Tags** are searchable
    details, such as `family, beach, summer`. Both are optional. The note below
    the fields explains how saving affects the selection.

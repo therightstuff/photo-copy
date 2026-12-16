@@ -337,6 +337,21 @@ button:disabled {
   border-top: 1px solid var(--border);
   padding: 8px 0;
 }
+dialog .section-head {
+  flex-wrap: nowrap;
+  overflow-wrap: anywhere;
+}
+button.dialog-close {
+  flex: none;
+  width: 40px;
+  padding: 0;
+  font-size: 1.6rem;
+  line-height: 1;
+}
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
 #history .section-head {
   position: sticky;
   top: -26px;

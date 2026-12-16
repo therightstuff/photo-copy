@@ -290,7 +290,26 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     await until(() => $("history-list").querySelector("details"), "activity history");
     $("history-list").querySelector("details").open = true;
     await until(() => $("history-list").textContent.includes("parsing JSON sidecar"), "recover dismissed log");
-    $("close-history").click();
+    function backdrop(dialog) {
+      const { left, top } = dialog.getBoundingClientRect();
+      for (const type of ["pointerdown", "click"]) {
+        dialog.dispatchEvent(new window.MouseEvent(type, {
+          clientX: left - 1, clientY: top - 1, bubbles: true,
+        }));
+      }
+    }
+    for (const dialog of window.document.querySelectorAll("dialog")) {
+      const close = dialog.querySelector('[aria-label="Close"]');
+      assert.equal(close.textContent.trim(), "×", dialog.id);
+    }
+    $("history-title").click();
+    assert($("history").open);
+    backdrop($("history"));
+    assert(!$("history").open);
+    $("restart-app").click();
+    assert($("restart-confirm").open);
+    $("close-restart").click();
+    assert(!$("restart-confirm").open);
     const thumbnail = $("cards").querySelector(".thumbnail");
     const thumbnailImage = thumbnail.querySelector("img");
     assert.equal(thumbnail.getAttribute("aria-label"), "Preview photo.png");
@@ -304,6 +323,29 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert(!$("item-warnings").hidden);
     assert.match($("warning-list").textContent, /Personal.*photo.png.*metadata JSON/);
     $("close-editor").click();
+    assert(!$("editor").open);
+    thumbnail.click();
+    const title = $("media-title").value;
+    $("media-title").value = "Draft";
+    $("close-editor").click();
+    assert($("unsaved").open);
+    backdrop($("unsaved"));
+    assert(!$("unsaved").open && $("editor").open);
+    assert.equal($("media-title").value, "Draft");
+    $("media-title").value = title;
+    backdrop($("editor"));
+    assert(!$("editor").open && !$("unsaved").open);
+    thumbnail.click();
+    $("media-description").value = "Draft";
+    $("editor").dispatchEvent(new window.Event("cancel", { cancelable: true }));
+    assert($("unsaved").open);
+    $("discard-unsaved").click();
+    assert(!$("editor").open && !$("unsaved").open);
+    thumbnail.click();
+    assert.equal($("media-description").value, "");
+    $("category").value = "Draft";
+    $("discard-editor").click();
+    assert(!$("editor").open && !$("unsaved").open);
     thumbnailImage.dispatchEvent(new window.Event("error"));
     assert.equal(thumbnail.textContent, "Preview unavailable");
     const realFetch = window.fetch;
@@ -395,7 +437,23 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     comboKey("Enter");
     assert.equal(tags.value, "Family, ");
     typeTags(tags.value + "Summer");
-    submit("edit-form");
+    backdrop($("editor"));
+    assert($("unsaved").open);
+    $("keep-editing").click();
+    assert.equal(tags.value, "Family, Summer");
+    $("close-editor").click();
+    window.fetch = async (input, options) =>
+      input === "/api/edit"
+        ? new Response("Could not save draft", { status: 500 })
+        : realFetch(input, options);
+    $("save-unsaved").click();
+    await until(() => $("item-error").textContent === "Could not save draft", "save failure");
+    window.fetch = realFetch;
+    assert($("editor").open && !$("unsaved").open);
+    assert.equal(tags.value, "Family, Summer");
+    $("close-editor").click();
+    assert($("unsaved").open);
+    $("save-unsaved").click();
     await until(
       () => !$("editor").open && $("cards").textContent.includes("summer"),
       "saved labels",
@@ -511,7 +569,11 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert.equal(tags.value, "family, sunrise, ");
     $("category").value = "";
     $("tags").value = "";
-    submit("edit-form");
+    const discard = $("discard-editor");
+    const save = discard.nextElementSibling;
+    assert.equal(save.type, "submit");
+    assert.equal(save.textContent, "Save");
+    save.click();
     await until(
       () =>
         !$("editor").open &&
@@ -599,6 +661,11 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       0,
       "review must not create resources",
     );
+    backdrop($("storage-confirm"));
+    assert(!$("storage-confirm").open);
+    assert.match($("storage-feedback").textContent, /canceled/);
+    submit("storage-form");
+    await until(() => $("storage-confirm").open, "repeat review");
     $("cancel-storage").click();
     assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
     submit("storage-form");

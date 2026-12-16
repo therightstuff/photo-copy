@@ -143,8 +143,11 @@
           <p id="storage-feedback" role="status"></p>
         </details>
       </section>
-      <dialog id="storage-confirm">
-        <h2>Review storage setup</h2>
+      <dialog id="storage-confirm" aria-labelledby="storage-title">
+        <div class="section-head">
+          <h2 id="storage-title">Review storage setup</h2>
+          <button type="button" class="secondary dialog-close" id="close-storage" aria-label="Close" title="Close">×</button>
+        </div>
         <p id="storage-proposal"></p>
         <p id="storage-cost" class="note"></p>
         <details>
@@ -160,11 +163,9 @@
           Only confirm if this is the AWS account, region and destination you
           intend to use.
         </p>
-        <div class="inline">
-          <button id="apply-storage" type="button">Confirm</button
-          ><button id="cancel-storage" type="button" class="secondary">
-            Cancel
-          </button>
+        <div class="inline dialog-actions">
+          <button id="cancel-storage" type="button" class="secondary">Cancel</button>
+          <button id="apply-storage" type="button">Confirm</button>
         </div>
         <p id="storage-confirm-error" role="alert" class="error"></p>
       </dialog>
@@ -288,17 +289,26 @@
     <dialog id="history" aria-labelledby="history-title">
       <div class="section-head">
         <h2 id="history-title">Activity history</h2>
-        <button type="button" class="secondary" id="close-history">Close</button>
+        <button type="button" class="secondary dialog-close" id="close-history" aria-label="Close" title="Close">×</button>
       </div>
       <div id="history-list"></div>
     </dialog>
-    <dialog id="editor">
+    <dialog id="restart-confirm" aria-labelledby="restart-title">
+      <div class="section-head">
+        <h2 id="restart-title">Restart Photo Copy?</h2>
+        <button type="button" class="secondary dialog-close" id="close-restart" aria-label="Close" title="Close">×</button>
+      </div>
+      <p>Active work will be canceled. Completed progress is saved. You can retry pending items after restart.</p>
+      <div class="inline dialog-actions">
+        <button type="button" class="secondary" id="cancel-restart">Cancel</button>
+        <button type="button" id="confirm-restart">Restart app</button>
+      </div>
+    </dialog>
+    <dialog id="editor" aria-labelledby="edit-title">
       <form id="edit-form">
         <div class="section-head">
           <h2 id="edit-title">Edit details</h2>
-          <button type="button" id="close-editor" class="secondary">
-            Close
-          </button>
+          <button type="button" class="secondary dialog-close" id="close-editor" aria-label="Close" title="Close">×</button>
         </div>
         <div id="preview"></div>
         <p id="details"></p>
@@ -306,7 +316,7 @@
           <h3>Import warnings</h3>
           <ul id="warning-list"></ul>
         </section>
-        <p id="item-error" class="error"></p>
+        <p id="item-error" class="error" role="alert" tabindex="-1"></p>
         <div id="media-details">
           <label class="label-field">Title
             <input id="media-title" maxlength="1024" />
@@ -344,14 +354,29 @@
           Changes stay local until you migrate those items.
         </p>
         <div class="inline">
-          <button>Save changes locally</button
-          ><button id="keep-local" type="button" class="secondary">
+          <button id="keep-local" type="button" class="secondary">
             Keep local metadata</button
           ><button id="use-cloud" type="button" class="secondary">
             Use cloud metadata
           </button>
         </div>
+        <div class="inline dialog-actions">
+          <button type="button" class="secondary" id="discard-editor">Discard</button>
+          <button type="submit">Save</button>
+        </div>
       </form>
+    </dialog>
+    <dialog id="unsaved" aria-labelledby="unsaved-title">
+      <div class="section-head">
+        <h2 id="unsaved-title">Save your changes?</h2>
+        <button type="button" class="secondary dialog-close" id="close-unsaved" aria-label="Close" title="Close">×</button>
+      </div>
+      <p>Discarding will lose your unsaved edits.</p>
+      <div class="inline dialog-actions">
+        <button type="button" class="secondary" id="keep-editing">Keep editing</button>
+        <button type="button" class="secondary" id="discard-unsaved">Discard</button>
+        <button type="button" id="save-unsaved">Save</button>
+      </div>
     </dialog>
     <datalist id="known-tags"></datalist
     ><datalist id="known-categories"></datalist>

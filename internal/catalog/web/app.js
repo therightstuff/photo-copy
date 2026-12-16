@@ -22,7 +22,6 @@ async function api(path, body) {
   return response.json();
 }
 function message(text, error = false) {
-  if (error && $("editor").open) $("item-error").textContent = text;
   $("message").textContent = text;
   $("message").hidden = !text;
   $("message").classList.toggle("error", error);
@@ -200,7 +199,8 @@ function edit(ids) {
   }
   $("keep-local").hidden = !item?.conflict;
   $("use-cloud").hidden = $("keep-local").hidden;
-  $("editor").showModal();
+  originalValues = editorValues();
+  editor.showModal();
 }
 function jobSummary(job) {
   let outcome = "finished";
@@ -333,7 +333,7 @@ $("activity-history").onclick = async () => {
     list.textContent = "Cannot load activity history. " + error.message;
   }
 };
-$("close-history").onclick = () => $("history").close();
+
 
 let statusRequest = 0;
 async function status() {
@@ -482,13 +482,65 @@ $("migrate").onclick = () =>
     message("");
     await status();
   });
-$("close-editor").onclick = () => $("editor").close();
-$("editor").addEventListener("close", () => {
-  if ($("editor").open) return;
-  $("preview").replaceChildren();
-});
+function bindDismissal(dialog, dismiss = () => dialog.close()) {
+  dialog.querySelector(".dialog-close").onclick = dismiss;
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    dismiss();
+  });
+  // Backdrop events target the dialog itself, just like clicks on its padding.
+  function outside(event) {
+    if (event.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom;
+  }
+  let startedOutside = false;
+  dialog.addEventListener("pointerdown", (event) => {
+    startedOutside = outside(event);
+  });
+  dialog.addEventListener("click", (event) => {
+    if (startedOutside && outside(event)) dismiss();
+    startedOutside = false;
+  });
+}
+
 const tags = $("tags");
 const editor = $("editor");
+const editForm = $("edit-form");
+const unsaved = $("unsaved");
+let originalValues;
+
+function editorValues() {
+  return [$("media-title"), $("media-description"), $("category"), tags].map(
+    (field) => field.value,
+  );
+}
+
+bindDismissal($("history"));
+bindDismissal($("restart-confirm"));
+bindDismissal(unsaved);
+bindDismissal(editor, () => {
+  if (editForm.inert) return;
+  if (editorValues().some((value, i) => value !== originalValues[i])) {
+    unsaved.showModal();
+    return;
+  }
+  editor.close();
+});
+$("discard-editor").onclick = () => editor.close();
+$("keep-editing").onclick = () => unsaved.close();
+$("discard-unsaved").onclick = () => {
+  unsaved.close();
+  editor.close();
+};
+$("save-unsaved").onclick = () => {
+  unsaved.close();
+  editForm.requestSubmit();
+};
+editor.addEventListener("close", () => {
+  if (!editor.open) $("preview").replaceChildren();
+});
 
 function currentTag() {
   const start = tags.value.slice(0, tags.selectionStart).lastIndexOf(",") + 1;
@@ -651,34 +703,45 @@ labelCombobox(category, () => page.categories, () => category.value.trim(), (val
 });
 tags.addEventListener("input", updateTagList);
 labelCombobox(tags, () => page.tags, () => currentTag().text, completeTag);
-$("edit-form").addEventListener("submit", (e) => {
+async function updateEditor(path, data) {
+  if (editForm.inert) return;
+  $("item-error").textContent = "";
+  editForm.inert = true;
+  try {
+    await api(path, data);
+  } catch (error) {
+    $("item-error").textContent = error.message;
+    return;
+  } finally {
+    editForm.inert = false;
+    if ($("item-error").textContent) $("item-error").focus();
+  }
+  editor.close();
+  if (path === "resolve") {
+    message("");
+    await status();
+    return;
+  }
+  message("Changes saved locally. Migrate the selection to sync them to DynamoDB.");
+  await load();
+}
+
+editForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  action(async () => {
-    await api("edit", {
-      ids: editing,
-      title: $("media-details").hidden ? undefined : $("media-title").value,
-      description: $("media-details").hidden ? undefined : $("media-description").value,
-      category: $("category").value,
-      tags: enteredTags(),
-    });
-    $("editor").close();
-    message(
-      "Changes saved locally. Migrate the selection to sync them to DynamoDB.",
-    );
-    await load();
-  });
+  action(() => updateEditor("edit", {
+    ids: editing,
+    title: $("media-details").hidden ? undefined : $("media-title").value,
+    description: $("media-details").hidden ? undefined : $("media-description").value,
+    category: $("category").value,
+    tags: enteredTags(),
+  }));
 });
 for (const [button, keepLocal] of [
   ["keep-local", true],
   ["use-cloud", false],
 ])
   $(button).onclick = () =>
-    action(async () => {
-      await api("resolve", { id: editing[0], keepLocal });
-      $("editor").close();
-      message("");
-      await status();
-    });
+    action(() => updateEditor("resolve", { id: editing[0], keepLocal }));
 $("poll").onchange = schedule;
 action(async () => {
   await status();
@@ -760,11 +823,14 @@ $("storage-form").addEventListener("submit", async (event) => {
     $("review-storage").disabled = busy;
   }
 });
-$("cancel-storage").onclick = () => {
+function cancelStorage() {
+  if ($("apply-storage").disabled) return;
   $("storage-confirm").close();
   storageProposal = null;
   storageFeedback("Storage setup canceled. No resources were created.");
-};
+}
+bindDismissal($("storage-confirm"), cancelStorage);
+$("cancel-storage").onclick = cancelStorage;
 $("apply-storage").onclick = async () => {
   if (!storageProposal) return;
   $("apply-storage").disabled = true;
@@ -783,13 +849,10 @@ $("apply-storage").onclick = async () => {
   }
 };
 
-$("storage-confirm").addEventListener("cancel", () => {
-  storageProposal = null;
-  storageFeedback("Storage setup canceled. No resources were created.");
-});
-
-$("restart-app").onclick = async () => {
-  if (!window.confirm("Restart Photo Copy? Active work will be canceled; completed progress is saved. Pending items can be retried after restart.")) return;
+$("restart-app").onclick = () => $("restart-confirm").showModal();
+$("cancel-restart").onclick = () => $("restart-confirm").close();
+$("confirm-restart").onclick = async () => {
+  $("restart-confirm").close();
   $("restart-app").disabled = true;
   try {
     const previous = await api("restart", { confirmed: true });
