@@ -99,6 +99,10 @@ func TestImportActivityAndWarningsSurviveDismissalAndRestart(t *testing.T) {
 
 func TestActivityLogFiltersAcrossStoredPagesAndLiveTail(t *testing.T) {
 	app := openTest(t, nil)
+	const firstWarning = "WARNING: first warning\n"
+	const laterError = "ERROR: later error\n"
+	longMessage := strings.Repeat("w", 32<<10)
+	longWarning := "WARNING: " + longMessage + "\n"
 	ready := make(chan struct{})
 	finish := make(chan struct{})
 	defer close(finish)
@@ -108,6 +112,7 @@ func TestActivityLogFiltersAcrossStoredPagesAndLiveTail(t *testing.T) {
 		log.Info("%s", strings.Repeat("x", 32<<10))
 		log.Debug("later debug")
 		log.Error("later error")
+		log.Warn("%s", longMessage)
 		close(ready)
 		<-finish
 		return nil
@@ -116,8 +121,8 @@ func TestActivityLogFiltersAcrossStoredPagesAndLiveTail(t *testing.T) {
 	}
 	<-ready
 	job := app.jobState()
-	if job.Pages != 3 {
-		t.Fatalf("expected three storage pages, got %d", job.Pages)
+	if job.Pages != 4 {
+		t.Fatalf("expected four storage pages, got %d", job.Pages)
 	}
 	const host = "127.0.0.1:8787"
 	handler := app.Handler(host)
@@ -125,10 +130,11 @@ func TestActivityLogFiltersAcrossStoredPagesAndLiveTail(t *testing.T) {
 		query string
 		want  filteredLogPage
 	}{
-		{"1?level=problems", filteredLogPage{Text: "WARNING: first warning\n", Page: 1, Pages: 2}},
-		{"2?level=problems", filteredLogPage{Text: "ERROR: later error\n", Page: 2, Pages: 2}},
-		{"1?level=problems&tail=true", filteredLogPage{Text: "ERROR: later error\n", Page: 2, Pages: 2}},
-		{"1?level=error", filteredLogPage{Text: "ERROR: later error\n", Page: 1, Pages: 1}},
+		{"1?level=problems", filteredLogPage{Text: firstWarning + laterError, Page: 1, Pages: 2}},
+		{"2?level=problems", filteredLogPage{Text: longWarning, Page: 2, Pages: 2}},
+		{"3?level=problems", filteredLogPage{Text: longWarning, Page: 2, Pages: 2}},
+		{"1?level=problems&tail=true", filteredLogPage{Text: longWarning, Page: 2, Pages: 2}},
+		{"1?level=error", filteredLogPage{Text: laterError, Page: 1, Pages: 1}},
 		{"1?level=debug", filteredLogPage{Text: "[DEBUG] later debug\n", Page: 1, Pages: 1}},
 		{"2?level=info", filteredLogPage{Text: strings.Repeat("x", 32<<10) + "\n", Page: 2, Pages: 2}},
 	} {

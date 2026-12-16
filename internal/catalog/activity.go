@@ -67,11 +67,13 @@ func (s *Store) history(latestOnly bool) ([]Job, error) {
 // lines in batches instead of syncing the database for each extracted file.
 type activityWriter struct{ app *App }
 
+const activityLogPageBytes = 32 << 10
+
 func (w activityWriter) Write(p []byte) (int, error) {
 	a := w.app
 	a.jobMu.Lock()
 	defer a.jobMu.Unlock()
-	if len(a.logTail) > 0 && len(a.logTail)+len(p) > 32<<10 {
+	if len(a.logTail) > 0 && len(a.logTail)+len(p) > activityLogPageBytes {
 		a.flushLog()
 	}
 	if len(a.logTail) == 0 {
@@ -185,9 +187,10 @@ func (a *App) filteredLog(ctx context.Context, id string, number int, level stri
 			}
 		}
 		bucket := tx.Bucket([]byte("activity-log"))
-		var selected []byte
-		// Keep the existing page size and order. Count only storage pages
-		// containing matches and render text only for the requested page.
+		var text bytes.Buffer
+		pageBytes := 0
+		// Fill pages from matching lines in order, across storage batches.
+		// Retain one page at a time and keep oversized lines intact.
 		for i := 1; i <= job.Pages; i++ {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -197,20 +200,21 @@ func (a *App) filteredLog(ctx context.Context, id string, number int, level stri
 				page = live
 			}
 			for line := range bytes.Lines(page) {
-				if logLineMatches(line, level) {
+				if !logLineMatches(line, level) {
+					continue
+				}
+				if pageBytes == 0 || len(line) > activityLogPageBytes-pageBytes {
 					result.Pages++
+					pageBytes = 0
 					if tail || result.Pages <= number {
-						selected = page
+						text.Reset()
 						result.Page = result.Pages
 					}
-					break
 				}
-			}
-		}
-		var text bytes.Buffer
-		for line := range bytes.Lines(selected) {
-			if logLineMatches(line, level) {
-				text.Write(line)
+				pageBytes += len(line)
+				if result.Page == result.Pages {
+					text.Write(line)
+				}
 			}
 		}
 		result.Text = text.String()

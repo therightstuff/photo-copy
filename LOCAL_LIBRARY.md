@@ -474,9 +474,10 @@ files processed once scanning establishes the total. The final summary separates
 extracted, skipped and failed files. Catalog registration follows extraction.
 
 Expand **Activity log** to review the output. Choose **Warnings and errors**
-under **Log level** to focus on problems, or choose an individual level. Large
-logs have **Earlier** and **Later** pages that skip pages without matching
-entries. The same filter is available when you expand a job in **Activity history**.
+under **Log level** to focus on problems, or choose an individual level.
+With a filter active, the matching entries determine the contents and count of
+the **Earlier** and **Later** pages. The same filter is available when you expand
+a job in **Activity history**.
 Collapse the log to keep just the summary. The latest result
 stays visible until you dismiss it or start another job. **Activity history**
 in the header reopens completed, failed and cancelled jobs, newest first.
