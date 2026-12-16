@@ -325,6 +325,10 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 					result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Metadata sidecar unavailable"})
 				}
 				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result)
+				if photoDate.IsZero() && !me.zipModTime.IsZero() {
+					photoDate = me.zipModTime
+					setTakeoutFileTime(log, root, destPath, photoDate, result)
+				}
 			}
 
 			if err := appendImportLog(root, relPath); err != nil {
@@ -418,6 +422,13 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	}
 
 	return photoDate
+}
+
+func setTakeoutFileTime(log *logging.Logger, root *os.Root, path string, date time.Time, result *transfer.Result) {
+	if err := root.Chtimes(path, date, date); err != nil {
+		log.Error("setting file time for %s: %v", path, err)
+		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: path, Message: "Could not set the file modification date."})
+	}
 }
 
 // readGroupSidecars reads JSON sidecar data needed by a group of media entries.

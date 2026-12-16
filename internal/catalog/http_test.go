@@ -1,9 +1,12 @@
 package catalog
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -254,5 +257,101 @@ func TestBulkEditPreservesMediaDetails(t *testing.T) {
 		if got.Title != title || got.Category != "Trip" || (id == first && got.Description != "First") {
 			t.Fatalf("bulk edit: %+v", got)
 		}
+	}
+}
+
+func TestHTTPImportedMediaTimestampSort(t *testing.T) {
+	a := openTest(t, nil)
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "takeout.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	archiveDate := time.Date(2010, 1, 2, 0, 0, 0, 0, time.UTC)
+	for name, data := range map[string]string{
+		"plain.png":       "no sidecar",
+		"broken.png":      "bad sidecar",
+		"broken.png.json": "{",
+		"dated.png":       "has capture time",
+		"dated.png.json":  `{"photoTakenTime":{"timestamp":"1640000000"}}`,
+	} {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: "Google Photos/Trip/" + name, Modified: archiveDate})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ImportTakeout(dir); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, a)
+	got := listSortedItems(t, a, "")
+	if len(got) != 3 || got[0].Name != "dated.png" || !got[0].Date.Equal(time.Unix(1640000000, 0)) {
+		t.Fatalf("expected capture time first, got %+v", got)
+	}
+	for _, item := range got[1:] {
+		if !item.Date.Equal(archiveDate) {
+			t.Errorf("%s date = %s, want ZIP date %s", item.Name, item.Date, archiveDate)
+		}
+	}
+}
+
+func listSortedItems(t *testing.T, a *App, query string) []Item {
+	t.Helper()
+	const host = "127.0.0.1:8787"
+	w := request(a.Handler(host), "GET", "/api/items"+query, host, "", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d: %s", w.Code, w.Body)
+	}
+	var result struct{ Items []Item }
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result.Items
+}
+
+func TestHTTPMediaSortByFieldAndPriority(t *testing.T) {
+	a := openTest(t, nil)
+	items := []Item{
+		{Asset: Asset{ID: strings.Repeat("a", 64), Name: "a.mkv", Title: "C", Category: "B", Size: 100, Date: time.Unix(1, 0)}, Migrated: true},
+		{Asset: Asset{ID: strings.Repeat("b", 64), Name: "b.heic", Title: "A", Category: "A", Size: 30, Date: time.Unix(3, 0)}},
+		{Asset: Asset{ID: strings.Repeat("c", 64), Name: "c.png", Title: "B", Category: "A", Size: 2, Date: time.Unix(2, 0)}},
+	}
+	if err := a.store.PutMany(items); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"", "bca"},
+		{"?sort=timestamp:asc", "acb"},
+		{"?sort=title:asc", "bca"},
+		{"?sort=title:desc", "acb"},
+		{"?sort=size:asc", "cba"},
+		{"?sort=mediaType:asc", "bca"},
+		{"?sort=mediaType:desc", "abc"},
+		{"?sort=mediaType:asc&sort=size:asc", "cba"},
+		{"?sort=migration:asc", "bca"},
+		{"?sort=migration:desc", "abc"},
+		{"?sort=category:asc&sort=title:desc", "cba"},
+		{"?sort=timestamp:desc&sort=title:desc", "bca"},
+		{"?sort=title:desc&offset=1", "cb"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			var got strings.Builder
+			for _, item := range listSortedItems(t, a, tc.query) {
+				got.WriteString(item.ID[:1])
+			}
+			if got.String() != tc.want {
+				t.Fatalf("order = %s, want %s", got.String(), tc.want)
+			}
+		})
 	}
 }

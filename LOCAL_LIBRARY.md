@@ -105,6 +105,8 @@ not a multiuser or LAN server. Local processes can access the app.
    to see the combined library. Search by title, description, filename, album path, category, or tag.
    Filter by exact tag/category, date, and migration state. Source-filtered totals
    show that source's unique media; results are paginated, 40 items per page.
+   **Sort by** sets the primary order and defaults to newest timestamp first.
+   Each **Then by** field breaks ties in the preceding fields.
 3. Click a title or thumbnail to preview the item and edit its details.
    **Title** starts with the full filename. Clear it and save to restore the
    filename. **Description** is optional and can span multiple lines. These
@@ -400,8 +402,9 @@ local source records. Preserve your workspace and original exports.
 The web importer reuses the existing Takeout importer, including JPEG/MP4 metadata
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
-including sidecars and unsupported formats. The date shown is the imported file's
-modification time, usually restored from matched sidecar metadata. ZIP parts from
+including sidecars and unsupported formats. New imports use the capture timestamp from a usable sidecar, falling back to the
+ZIP entry's modification time when available. This does not rewrite dates already
+saved in the catalog, which can be corrected in the item's details. ZIP parts from
 unrelated exports must be in separate source directories. The web app isolates
 each named source's extraction and resume log within the shared workspace. The
 legacy `google download` CLI still requires separate output directories for

@@ -899,12 +899,7 @@ func TestImportTakeout_ZeroTimestampUsesZipModTime(t *testing.T) {
 	}
 }
 
-// TestImportTakeout_NoSidecarLogsNoDate is a regression test: when a media
-// file has no matched JSON sidecar, metadata is skipped and no timestamps are
-// written to the file. The "extracted" log line must therefore NOT include a
-// "(YYYY-MM-DD)" date suffix, since such a date would not correspond to
-// anything actually applied to the file on disk.
-func TestImportTakeout_NoSidecarLogsNoDate(t *testing.T) {
+func TestImportTakeout_NoSidecarLogsZIPDate(t *testing.T) {
 	takeoutDir := t.TempDir()
 	outputDir := t.TempDir()
 
@@ -947,14 +942,19 @@ func TestImportTakeout_NoSidecarLogsNoDate(t *testing.T) {
 		t.Fatalf("expected 1 file, got %d", result.Succeeded)
 	}
 
-	out := buf.String()
-	if !strings.Contains(out, "extracted Trip/photo.jpg") {
-		t.Fatalf("expected an 'extracted Trip/photo.jpg' log line, got:\n%s", out)
+	if want := "extracted Trip/photo.jpg (" + customTime.Format("2006-01-02") + ")"; !strings.Contains(buf.String(), want) {
+		t.Fatalf("expected log line %q, got:\n%s", want, buf.String())
 	}
-	// The customTime would format as "(2020-06-15)" — must not appear because
-	// that date was never written to the extracted file.
-	if strings.Contains(out, "(2020-06-15)") {
-		t.Errorf("extracted log line must not include a date when no sidecar was matched, got:\n%s", out)
+	bareDir := t.TempDir()
+	if _, err := ImportTakeout(context.Background(), takeoutDir, bareDir, log, true); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(bareDir, "Trip", "photo.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ModTime().Equal(customTime) {
+		t.Fatal("bare extraction used the ZIP date with --no-metadata")
 	}
 }
 

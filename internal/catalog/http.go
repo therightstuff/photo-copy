@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,7 +285,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			case "category":
 				c = strings.Compare(a.Category, b.Category)
 			case "mediaType":
-				c = strings.Compare(strings.Split(mediaType(a.Name), "/")[0], strings.Split(mediaType(b.Name), "/")[0])
+				c = cmp.Compare(boolInt(isVideo(a.Name)), boolInt(isVideo(b.Name)))
 			case "migration":
 				c = cmp.Compare(boolInt(a.Migrated), boolInt(b.Migrated))
 			case "size":
@@ -319,6 +320,15 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(ts)
 	writeJSON(w, map[string]any{"items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+}
+
+func isVideo(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp4", ".mov", ".avi", ".mkv":
+		return true
+	default:
+		return false
+	}
 }
 
 func boolInt(v bool) int {

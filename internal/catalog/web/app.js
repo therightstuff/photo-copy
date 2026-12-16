@@ -472,7 +472,7 @@ function renderSorts() {
   container.replaceChildren();
   sorts.forEach((sort, index) => {
     const row = node("div", undefined, "sort-row");
-    const label = node("label", "Sort by ");
+    const label = node("label", index === 0 ? "Sort by" : "Then by");
     const field = node("select");
     field.setAttribute("aria-label", "Sort field " + (index + 1));
     for (const [value, text] of sortFields) {
