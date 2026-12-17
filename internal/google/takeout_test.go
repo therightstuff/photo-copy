@@ -1304,3 +1304,44 @@ func TestImportTakeoutKeepsDifferentBytesOfSameSize(t *testing.T) {
 		t.Fatalf("lost same-size media: %+v %v", result, err)
 	}
 }
+
+func TestImportTakeoutCorrectsDisguisedJPEGs(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	files := map[string]string{}
+	expected := map[string]string{"one.heic": "\x00\x00\x00\x18ftypheic", "two.webp": "RIFF1234WEBP", "three.png": "\x89PNG\r\n\x1a\n"}
+	for name, data := range expected {
+		path := "Google Photos/Trip/" + strings.TrimSuffix(name, filepath.Ext(name)) + ".JPG"
+		files[path] = data
+		files[path+".json"] = `{"title":"test","photoTakenTime":{"timestamp":"1714715623"}}`
+	}
+	createTestZip(t, src, files)
+	if err := os.Mkdir(filepath.Join(dst, "Trip"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "Trip", "one.heic"), []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ImportTakeout(t.Context(), src, dst, nil, false)
+	if err != nil || result.Succeeded != 3 || len(result.Warnings) != 0 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	expected["one_1.heic"] = expected["one.heic"]
+	expected["one.heic"] = "existing"
+	for name, data := range expected {
+		path := filepath.Join(dst, "Trip", name)
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != data {
+			t.Fatalf("%s got %q %v", name, got, err)
+		}
+		if data != "existing" {
+			info, err := os.Stat(path)
+			if err != nil || info.ModTime().Unix() != 1714715623 {
+				t.Fatalf("lost sidecar date for %s: %v", name, err)
+			}
+		}
+	}
+	result, err = ImportTakeout(t.Context(), src, dst, nil, false)
+	if err != nil || result.Skipped != 3 {
+		t.Fatalf("resume %+v %v", result, err)
+	}
+}

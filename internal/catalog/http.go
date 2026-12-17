@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"embed"
 	"encoding/json"
@@ -10,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/briandeitte/photo-copy/internal/media"
 )
 
 //go:embed web/*
@@ -453,7 +457,10 @@ func (a *App) preview(w http.ResponseWriter, r *http.Request) {
 			_ = f.Close()
 			continue
 		}
-		http.ServeContent(w, r, item.Name, info.ModTime(), f)
+		name := media.ImageName(item.Name, io.NewSectionReader(f, 0, 12))
+		if !previewImage(w, r, name, f, info.Size()) {
+			http.ServeContent(w, r, name, info.ModTime(), f)
+		}
 		_ = f.Close()
 		return
 	}
@@ -462,17 +469,30 @@ func (a *App) preview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Local media unavailable; refresh cloud to check its remote copy", http.StatusNotFound)
 		return
 	}
-	out, err := cloud.Read(r.Context(), item.Asset, r.Header.Get("Range"))
+	byteRange := r.Header.Get("Range")
+	if strings.EqualFold(filepath.Ext(item.Name), ".heic") {
+		byteRange = ""
+	}
+	out, err := cloud.Read(r.Context(), item.Asset, byteRange)
 	if err != nil {
 		http.Error(w, "Cloud media unavailable", http.StatusBadGateway)
 		return
 	}
 	defer func() { _ = out.Body.Close() }()
+	var body io.Reader = out.Body
+	if out.Range == "" {
+		buffered := bufio.NewReader(body)
+		header, _ := buffered.Peek(12)
+		if previewImage(w, r, media.ImageName(item.Name, bytes.NewReader(header)), buffered, out.Length) {
+			return
+		}
+		body = buffered
+	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Content-Length", strconv.FormatInt(out.Length, 10))
 	if out.Range != "" {
 		w.Header().Set("Content-Range", out.Range)
 		w.WriteHeader(206)
 	}
-	_, _ = io.Copy(w, out.Body)
+	_, _ = io.Copy(w, body)
 }

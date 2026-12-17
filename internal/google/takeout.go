@@ -16,6 +16,7 @@ import (
 
 	"github.com/briandeitte/photo-copy/internal/jpegmeta"
 	"github.com/briandeitte/photo-copy/internal/logging"
+	"github.com/briandeitte/photo-copy/internal/media"
 	"github.com/briandeitte/photo-copy/internal/mp4meta"
 	"github.com/briandeitte/photo-copy/internal/transfer"
 	"github.com/briandeitte/photo-copy/internal/xmp"
@@ -216,7 +217,6 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			// collision-renamed files still skip on rerun. displayPath reflects
 			// the actual on-disk name and is used for user-facing logs.
 			relPath := me.extractionPath()
-			displayPath := relPath
 
 			// Skip files already recorded in the import log.
 			if imported[relPath] {
@@ -227,7 +227,16 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				continue
 			}
 
-			destPath := relPath
+			// Keep the original resume key, but resolve collisions using the real format.
+			requested := relPath
+			if isTakeoutJPEG(relPath) {
+				// Extraction below reopens and validates the complete entry, including CRC.
+				if header, err := f.Open(); err == nil {
+					requested = media.ImageName(relPath, header)
+					_ = header.Close()
+				}
+			}
+			destPath, displayPath := requested, requested
 			if destDir := filepath.Dir(destPath); destDir != "." {
 				if err := root.MkdirAll(me.folderName, 0755); err != nil {
 					result.RecordError(me.basename, err.Error())
@@ -241,8 +250,8 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 
 			// Handle filename collisions.
 			if _, err := root.Stat(destPath); err == nil {
-				base := strings.TrimSuffix(me.basename, filepath.Ext(me.basename))
-				ext := filepath.Ext(me.basename)
+				ext := filepath.Ext(requested)
+				base := strings.TrimSuffix(filepath.Base(requested), ext)
 				dir := filepath.Dir(destPath)
 				collisionErr := false
 				for i := 1; ; i++ {
@@ -271,7 +280,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 					displayPath = filepath.Join(me.folderName, filepath.Base(destPath))
 				}
 				if cfg.collision != nil {
-					cfg.collision(destPath, relPath)
+					cfg.collision(destPath, requested)
 				}
 				log.Debug("duplicate filename %s, saving as %s", me.basename, filepath.Base(destPath))
 			} else if !errors.Is(err, os.ErrNotExist) {

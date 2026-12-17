@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -69,6 +70,9 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 	if err != nil {
 		_ = store.Close()
 		return nil, err
+	}
+	if err := repairImageNames(ctx, store, root); err != nil {
+		return nil, errors.Join(err, root.Close(), store.Close())
 	}
 	jobs, err := store.history(true)
 	if err != nil {
@@ -161,12 +165,12 @@ func (a *App) catalogFile(ctx context.Context, root *os.Root, path string) (Item
 	if err != nil {
 		return Item{}, err
 	}
+	name := media.ImageName(filepath.Base(path), io.NewSectionReader(f, 0, 12))
 	id, size, readErr := hashReader(ctx, f)
 	info, statErr := f.Stat()
 	if err := errors.Join(readErr, statErr, f.Close()); err != nil {
 		return Item{}, err
 	}
-	name := filepath.Base(path)
 	item := Item{Asset: Asset{ID: id, Name: name, Title: name, Size: size, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
 	if size == 0 {
 		item.Error = "Empty media file; re-export or replace the source before migration"

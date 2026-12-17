@@ -415,9 +415,16 @@ multipart lifecycle removes abandoned upload parts after a crash.
    the version check fails again.
 
 Cloud-only items can be searched and previewed after refresh, without retaining
-local media. Photo/video previews depend on browser format support; HEIC, some
-MOV codecs, TIFF and other formats may not display. The original object remains
-in S3. Previewing does not automatically download a permanent local copy.
+local media. Photo Copy generates JPEG previews in memory for HEIC files up to
+64 MiB with a 50-megapixel frame limit. Other formats depend on browser support.
+Previewing leaves the original in S3 and creates no permanent local copy.
+
+Takeout imports recognize HEIC, PNG and WebP images mislabeled as JPEG and
+correct the extracted extension without changing the image bytes. On opening
+an existing workspace, Photo Copy checks files with JPEG embedding warnings.
+When the local hash matches and the format is recognized, it corrects the
+catalog name and default title, clears that warning and marks the record for
+sync. Existing files stay at their original paths. Custom titles are preserved.
 
 ## Data model and query contract
 
