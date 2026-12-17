@@ -135,7 +135,8 @@ not a multiuser or LAN server. Local processes can access the app.
    New media starts **Unreviewed**. Check **Ready for migration** or save an
    edit (including a batch edit) to mark it ready. Uncheck it to undo approval.
    Every selected item must be ready or already migrated to start a migration.
-   The trash button hides an item across sources without deleting files or
+   The trash button on a card or at the bottom left of its editor hides
+   the item across sources without deleting files or
    cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
    Readiness and trash are local to the workspace. Editing a trashed item
    marks it ready but leaves it in Trash.

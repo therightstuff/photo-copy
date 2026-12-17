@@ -207,6 +207,21 @@ function edit(ids) {
   $("edit-title").textContent = item
     ? item.name
     : `Edit ${ids.length} selected items`;
+  const trash = $("trash-editor");
+  trash.hidden = !item;
+  if (item) {
+    const label = item.trashed ? "Restore from trash" : "Move to trash";
+    trash.textContent = item.trashed ? "Restore" : "🗑";
+    trash.title = label;
+    trash.setAttribute("aria-label", label);
+    trash.onclick = () => {
+      if (hasUnsavedChanges() && !window.confirm(label + " and discard unsaved edits?")) return;
+      action(() => updateEditor("review", {
+        id: item.id,
+        action: item.trashed ? "restore" : "trash",
+      }));
+    };
+  }
   $("media-details").hidden = !item;
   $("media-title").value = item?.title || "";
   $("media-title").placeholder = item?.name || "";
@@ -753,9 +768,12 @@ $("edit-date").onclick = () => {
 bindDismissal($("history"));
 bindDismissal($("restart-confirm"));
 bindDismissal(unsaved);
+function hasUnsavedChanges() {
+  return editorValues().some((value, i) => value !== originalValues[i]);
+}
 bindDismissal(editor, () => {
   if (editForm.inert) return;
-  if (editorValues().some((value, i) => value !== originalValues[i])) {
+  if (hasUnsavedChanges()) {
     unsaved.showModal();
     return;
   }
@@ -950,6 +968,12 @@ async function updateEditor(path, data) {
     if ($("item-error").textContent) $("item-error").focus();
   }
   editor.close();
+  if (path === "review") {
+    selected.delete(data.id);
+    message(data.action === "trash" ? "Moved to Trash." : "Restored from Trash.");
+    await load();
+    return;
+  }
   if (path === "resolve") {
     message("");
     await status();
