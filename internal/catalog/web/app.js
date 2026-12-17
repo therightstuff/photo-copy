@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let page = { items: [], offset: 0, limit: 40, matched: 0 };
-let selected = new Set();
+const selected = new Map();
 let editing = [];
 let lastFinishedJob = "";
 let timer;
@@ -53,7 +53,7 @@ function choices(id, values) {
 function selectionState() {
   $("selected").textContent = selected.size + " selected";
   $("labels").disabled = busy || !selected.size;
-  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud;
+  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || [...selected.values()].some((i) => !i.ready || i.trashed);
   $("select-page").checked =
     page.items.length > 0 && page.items.every((i) => selected.has(i.id));
 }
@@ -64,7 +64,11 @@ async function load(offset = page.offset) {
   const sequence = ++loadSequence;
   const result = await api("items?" + query);
   if (sequence !== loadSequence) return;
+  if (!result.items.length && result.matched && offset >= result.matched)
+    return load(Math.floor((result.matched - 1) / result.limit) * result.limit);
   page = result;
+  for (const item of page.items)
+    if (selected.has(item.id)) selected.set(item.id, item);
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
   $("pending").textContent = page.total - page.migrated;
   choices("known-tags", page.tags);
@@ -78,7 +82,7 @@ async function load(offset = page.offset) {
     check.checked = selected.has(item.id);
     check.setAttribute("aria-label", "Select " + item.title);
     check.addEventListener("change", () => {
-      if (check.checked) selected.add(item.id);
+      if (check.checked) selected.set(item.id, item);
       else selected.delete(item.id);
       selectionState();
     });
@@ -86,12 +90,40 @@ async function load(offset = page.offset) {
       check,
       node(
         "span",
-        item.migrated ? "Migrated" : "Not migrated",
+        item.trashed ? "Trash" : item.migrated ? "Migrated" : item.ready ? "Ready" : "Unreviewed",
         item.migrated ? "badge migrated" : "badge",
       ),
     );
     top.append(label);
-    if (item.dirty) top.append(node("span", "Changes pending", "muted"));
+    if (item.dirty && item.migrated) top.append(node("span", "Changes pending", "muted"));
+    const review = node("div", undefined, "card-top review");
+    if (!item.trashed && !item.migrated) {
+      const readyLabel = node("label", undefined, "check");
+      const ready = node("input");
+      ready.type = "checkbox";
+      ready.checked = item.ready;
+      ready.onchange = () => changeReview(ready, ready.checked ? "ready" : "unreviewed");
+      readyLabel.append(ready, "Ready for migration");
+      review.append(readyLabel);
+    }
+    const trash = node("button", item.trashed ? "Restore" : "🗑", "secondary");
+    trash.title = item.trashed ? "Restore from trash" : "Move to trash";
+    trash.setAttribute("aria-label", trash.title + " · " + item.title);
+    trash.onclick = () => changeReview(trash, item.trashed ? "restore" : "trash");
+    review.append(trash);
+    function changeReview(control, operation) {
+      control.disabled = true;
+      action(async () => {
+        try {
+          await api("review", { id: item.id, action: operation });
+          if (operation === "trash" || operation === "restore") selected.delete(item.id);
+          message("");
+        } finally {
+          control.disabled = false;
+          await load();
+        }
+      });
+    }
     const name = node("button", item.title, "media-name");
     name.addEventListener("click", () => edit([item.id]));
     card.append(
@@ -127,7 +159,7 @@ async function load(offset = page.offset) {
     }
     for (const t of [item.category, ...(item.tags || [])].filter(Boolean))
       chips.append(node("span", t, "chip"));
-    card.append(chips);
+    card.append(chips, review);
     if (item.warnings?.length)
       card.append(node("p", "Import warnings · " + item.warnings.length, "warning"));
     if (item.error) card.append(node("p", item.error, "error"));
@@ -662,16 +694,16 @@ for (const suffix of ["", "-top"]) {
 }
 $("select-page").onchange = (e) => {
   for (const i of page.items) {
-    if (e.target.checked) selected.add(i.id);
+    if (e.target.checked) selected.set(i.id, i);
     else selected.delete(i.id);
   }
   action(() => load());
 };
-$("labels").onclick = () => edit([...selected]);
+$("labels").onclick = () => edit([...selected.keys()]);
 $("migrate").onclick = () =>
   action(async () => {
     message("Starting migration…");
-    await api("migrate", { ids: [...selected] });
+    await api("migrate", { ids: [...selected.keys()] });
     message("");
     await status();
   });
@@ -923,7 +955,10 @@ async function updateEditor(path, data) {
     await status();
     return;
   }
-  message("Changes saved locally. Migrate the selection to sync them to DynamoDB.");
+  for (const id of editing) {
+    if (selected.has(id)) selected.get(id).ready = true;
+  }
+  message("Changes saved locally. Items in Trash stay excluded from migration.");
   await load();
 }
 

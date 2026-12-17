@@ -128,7 +128,7 @@ func TestHTTPForgetTagsAfterLastUseAcrossSources(t *testing.T) {
 func TestHTTPBatchMigrationAndRangePreview(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	host := "127.0.0.1:8787"
 	h := a.Handler(host)
 	w := request(h, "POST", "/api/migrate", host, "http://"+host, "secret", `{"ids":["`+i.ID+`"]}`)
@@ -353,5 +353,59 @@ func TestHTTPMediaSortByFieldAndPriority(t *testing.T) {
 				t.Fatalf("order = %s, want %s", got.String(), tc.want)
 			}
 		})
+	}
+}
+
+func TestHTTPReviewTrashAndRestore(t *testing.T) {
+	cloud := newFake()
+	a := openTest(t, cloud)
+	i := source(t, a)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host)
+	post := func(path, body string, want int) {
+		t.Helper()
+		w := request(h, "POST", "/api/"+path, host, "http://"+host, "secret", body)
+		if w.Code != want {
+			t.Fatalf("%s: got %d, want %d: %s", path, w.Code, want, w.Body.String())
+		}
+	}
+	review := func(action string) {
+		t.Helper()
+		post("review", `{"id":"`+i.ID+`","action":"`+action+`"}`, 200)
+	}
+	check := func(status string, want int) {
+		t.Helper()
+		w := request(h, "GET", "/api/items?status="+status, host, "", "", "")
+		var result struct{ Items []Item }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Items) != want {
+			t.Fatalf("status %q: %s", status, w.Body.String())
+		}
+	}
+	batch := `{"ids":["` + i.ID + `"]}`
+	check("unreviewed", 1)
+	post("migrate", batch, 409)
+	review("trash")
+	review("restore")
+	check("unreviewed", 1)
+	review("ready")
+	check("ready", 1)
+	review("unreviewed")
+	check("unreviewed", 1)
+	post("edit", `{"ids":["`+i.ID+`"],"title":"Keep me"}`, 200)
+	check("ready", 1)
+	review("trash")
+	check("", 0)
+	check("pending", 0)
+	check("ready", 0)
+	check("trash", 1)
+	post("migrate", batch, 409)
+	review("restore")
+	check("trash", 0)
+	check("", 1)
+	check("ready", 1)
+	post("migrate", batch, 202)
+	waitJob(t, a)
+	if got := onlyItem(t, a); !got.Migrated || got.Title != "Keep me" {
+		t.Fatalf("restored item: %+v", got)
 	}
 }

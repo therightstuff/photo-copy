@@ -245,10 +245,34 @@ func (a *App) edit(change metadataEdit) error {
 		items[n].Category = category
 		items[n].Dirty = true
 		items[n].Edited = true
+		items[n].Ready = true
 		items[n].Revision = revision()
 		items[n].Error = ""
 	}
 	return a.store.PutMany(items)
+}
+
+func (a *App) review(id, action string) error {
+	if !a.gate.TryLock() {
+		return fmt.Errorf("another operation is running")
+	}
+	defer a.gate.Unlock()
+	item, err := a.store.Get(id)
+	if err != nil {
+		return err
+	}
+	switch action {
+	case "trash", "restore":
+		item.Trashed = action == "trash"
+	case "ready", "unreviewed":
+		if item.Trashed || item.Migrated {
+			return fmt.Errorf("only active, unmigrated media can change readiness")
+		}
+		item.Ready = action == "ready"
+	default:
+		return fmt.Errorf("unknown review action")
+	}
+	return a.store.Put(item)
 }
 
 // Migrate uploads only selected items and saves their metadata after verification.
@@ -256,7 +280,22 @@ func (a *App) Migrate(ids []string) error {
 	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured; restart with --bucket, --table and --region")
 	}
-	return a.start("Migrate selection", func(ctx context.Context) error {
+	if !a.gate.TryLock() {
+		return fmt.Errorf("another operation is running")
+	}
+	// Validate the entire batch under the same gate as edits and uploads.
+	for _, id := range ids {
+		item, err := a.store.Get(id)
+		if err != nil {
+			a.gate.Unlock()
+			return err
+		}
+		if item.Trashed || !item.Ready {
+			a.gate.Unlock()
+			return fmt.Errorf("restore trashed items and mark all selected media ready before migrating")
+		}
+	}
+	return a.startLocked("Migrate selection", func(ctx context.Context) error {
 		failed := 0
 		a.progress(0, len(ids))
 		for n, id := range ids {

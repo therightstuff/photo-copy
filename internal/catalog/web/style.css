@@ -600,3 +600,12 @@ footer {
 .sort-row > select { width: 120px; }
 .sort-row button { width: auto; padding: 7px 10px; font-size: 0.8rem; }
 
+.review {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.review button {
+  margin-left: auto;
+  font-size: 1.15rem;
+  padding: 5px 10px;
+}

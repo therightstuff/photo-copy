@@ -132,6 +132,13 @@ not a multiuser or LAN server. Local processes can access the app.
    show that source's unique media; results are paginated, 40 items per page.
    **Sort by** sets the primary order and defaults to newest timestamp first.
    Each **Then by** field breaks ties in the preceding fields.
+   New media starts **Unreviewed**. Check **Ready for migration** or save an
+   edit (including a batch edit) to mark it ready. Uncheck it to undo approval.
+   Every selected item must be ready or already migrated to start a migration.
+   The trash button hides an item across sources without deleting files or
+   cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
+   Readiness and trash are local to the workspace. Editing a trashed item
+   marks it ready but leaves it in Trash.
 3. Click a title or thumbnail to preview the item and edit its details.
    **Title** starts with the full filename. Clear it and save to restore the
    filename. **Description** is optional and can span multiple lines. These
@@ -365,7 +372,7 @@ multipart lifecycle removes abandoned upload parts after a crash.
 ## Migrate and reconcile
 
 1. Configure storage through startup or the web interface, then import and categorize your export.
-2. Select a small batch and choose **Migrate selection**. Uploads use **STANDARD**
+2. Filter by **Ready for migration**, select a small batch and choose **Migrate selection**. Uploads use **STANDARD**
    storage regardless of the legacy CLI's Deep Archive default.
 3. Each item is content-addressed using SHA-256. The app rehashes its local source,
    conditionally creates an S3 object, reads the remote object back, checks hash

@@ -122,6 +122,15 @@ func source(t *testing.T, a *App) Item {
 	return onlyItem(t, a)
 }
 
+func readySource(t *testing.T, a *App) Item {
+	t.Helper()
+	i := source(t, a)
+	if err := a.review(i.ID, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	return onlyItem(t, a)
+}
+
 func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
@@ -172,7 +181,7 @@ func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 func TestRefreshFindsCloudOnlyMediaAndDetectsMissingObjects(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +209,7 @@ func TestRefreshFindsCloudOnlyMediaAndDetectsMissingObjects(t *testing.T) {
 func TestRefreshPreservesLocalLabelsAndRequiresExplicitConflictResolution(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +252,7 @@ func TestRefreshPreservesLocalLabelsAndRequiresExplicitConflictResolution(t *tes
 func TestSelectedBatchAndModifiedSource(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := os.WriteFile(filepath.Join(a.root.Name(), "other.png"), []byte("other synthetic media"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +284,7 @@ func TestCancellationSerializesOperationsAndCheckpoints(t *testing.T) {
 	c := newFake()
 	c.started = make(chan struct{})
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +417,7 @@ func TestFreshLocalImportAdoptsCloudLabelsWithoutFalseConflict(t *testing.T) {
 func TestLocalLabelsOnNewDeviceConflictWithExistingCloudMetadata(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +448,7 @@ func TestLocalLabelsOnNewDeviceConflictWithExistingCloudMetadata(t *testing.T) {
 func TestCanceledRefreshDoesNotRewriteLocalMigrationState(t *testing.T) {
 	c := newFake()
 	a := openTest(t, c)
-	i := source(t, a)
+	i := readySource(t, a)
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -467,6 +476,9 @@ func TestEmptyMediaCannotBeMigrated(t *testing.T) {
 	i := onlyItem(t, a)
 	if i.Error == "" {
 		t.Fatal("empty media was not flagged")
+	}
+	if err := a.review(i.ID, "ready"); err != nil {
+		t.Fatal(err)
 	}
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)

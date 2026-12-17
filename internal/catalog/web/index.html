@@ -264,6 +264,8 @@
           thumbnails, previews and verification can incur S3 request and
           data-transfer charges. Image thumbnails load original files on the
           current page as you scroll; click one to preview and edit details.
+          Save an edit or check Ready for migration to approve an item.
+          Use the Trash filter to restore hidden items.
         </p>
         <form id="filters" class="filters">
           <label
@@ -277,7 +279,10 @@
               placeholder="Title, description, filename or labels" /></label
           ><label
             >Migration<select name="status">
-              <option value="">All media</option>
+              <option value="">All except trash</option>
+              <option value="unreviewed">Unreviewed</option>
+              <option value="ready">Ready for migration</option>
+              <option value="trash">Trash</option>
               <option value="pending">Not migrated</option>
               <option value="migrated">Migrated</option>
               <option value="dirty">Unsynced changes</option>

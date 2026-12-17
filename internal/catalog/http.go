@@ -95,6 +95,17 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /api/review", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ ID, Action string }
+		if !decode(w, r, &body) || !selection(w, []string{body.ID}) {
+			return
+		}
+		if err := a.review(body.ID, body.Action); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /api/migrate", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			IDs []string `json:"ids"`
@@ -262,7 +273,19 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if i.Dirty {
 			dirty++
 		}
-		switch query.Get("status") {
+		status := query.Get("status")
+		if i.Trashed != (status == "trash") {
+			return nil
+		}
+		switch status {
+		case "unreviewed":
+			if i.Ready {
+				return nil
+			}
+		case "ready":
+			if !i.Ready || i.Migrated {
+				return nil
+			}
 		case "pending":
 			if i.Migrated {
 				return nil
@@ -325,7 +348,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			case "mediaType":
 				c = cmp.Compare(boolInt(isVideo(a.Name)), boolInt(isVideo(b.Name)))
 			case "migration":
-				c = cmp.Compare(boolInt(a.Migrated), boolInt(b.Migrated))
+				c = cmp.Compare(boolInt(a.Ready), boolInt(b.Ready))
+				if c == 0 {
+					c = cmp.Compare(boolInt(a.Migrated), boolInt(b.Migrated))
+				}
 			case "size":
 				c = cmp.Compare(a.Size, b.Size)
 			case "timestamp":

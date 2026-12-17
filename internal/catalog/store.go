@@ -29,6 +29,8 @@ type Asset struct {
 
 // Item adds device-local paths and migration bookkeeping to an asset.
 type Item struct {
+	Ready   bool `json:"ready"`
+	Trashed bool `json:"trashed"`
 	Asset
 	Warnings      []string `json:"warnings,omitempty"`
 	Paths         []string `json:"paths"`
@@ -117,6 +119,9 @@ func (s *Store) Get(id string) (Item, error) {
 func decodeItem(data []byte, item *Item) error {
 	if err := json.Unmarshal(data, item); err != nil {
 		return err
+	}
+	if item.Migrated {
+		item.Ready = true
 	}
 	if item.Title == "" {
 		item.Title = item.Name

@@ -116,6 +116,11 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
+	return a.startLocked(kind, fn)
+}
+
+// startLocked transfers ownership of the operation gate to the job.
+func (a *App) startLocked(kind string, fn func(context.Context) error) error {
 	now := time.Now().UTC()
 	a.jobMu.Lock()
 	a.job = Job{ID: fmt.Sprintf("%020d-%s", now.UnixNano(), revision()), Started: now, Kind: kind, Running: true}
