@@ -2,6 +2,7 @@ package mp4meta
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"time"
@@ -29,10 +30,15 @@ func ReadCreationTime(filePath string) (time.Time, error) {
 	}
 	defer func() { _ = f.Close() }()
 
+	return ReadCreationTimeFrom(f)
+}
+
+// ReadCreationTimeFrom reads the movie header from an already opened file.
+func ReadCreationTimeFrom(f io.ReadSeeker) (time.Time, error) {
 	var creationTime uint64
 	found := false
 
-	_, err = gomp4.ReadBoxStructure(f, func(h *gomp4.ReadHandle) (interface{}, error) {
+	_, err := gomp4.ReadBoxStructure(f, func(h *gomp4.ReadHandle) (interface{}, error) {
 		switch h.BoxInfo.Type {
 		case gomp4.BoxTypeMoov():
 			// Must expand container boxes to reach mvhd inside

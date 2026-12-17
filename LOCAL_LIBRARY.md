@@ -103,11 +103,20 @@ not a multiuser or LAN server. Local processes can access the app.
    Keep all ZIP parts together so dates can be read from sidecars in other
    parts. The job also checks dates in duplicate year-folder copies and
    can match a JPEG whose XMP was rewritten during import.
-   If the selected source already has an import, **Cancel** leaves it in
-   place. **Confirm** prepares a fresh extraction and replaces that source after
-   the extraction succeeds. Other sources and cloud records remain available.
-   Local edits are kept for matching content. Local-only records and edits for
-   content that no longer matches can be removed.
+   If the workspace has media or catalog data, choose an import mode.
+
+   - **Clean import** clears all local media across every source, including
+     edits, labels, import logs and migration checkpoints. It keeps saved
+     settings, activity history, original ZIPs and cloud data.
+   - **Combine imports** keeps existing media. For matching album paths or
+     identical extracted bytes, **Replace** removes the indicated local copy
+     and **Rename** keeps both using a numbered filename. Identical content
+     still shares one catalog record. Manual date edits are preserved.
+   - **Cancel** leaves the workspace library unchanged, even after earlier
+     duplicate choices. Reopen the app page to resume a pending prompt.
+
+   Allow room for a fresh extraction alongside existing files. The app stages
+   extraction and date recovery before replacing any files.
 2. Use **Saved Takeout source** to switch between exports without restarting.
    Switching also selects that source in the library filter. Choose **All sources**
    to see the combined library. Search by title, description, filename, album path, category, or tag.
@@ -140,8 +149,7 @@ not a multiuser or LAN server. Local processes can access the app.
 Each source gets a stable ID, its own extraction directory under
 `media/sources/<id>/`, and its own import log. Keep separate host directories for
 separate accounts **and separate export snapshots**; do not replace ZIPs in an
-already imported source directory. Two accounts can use identical media filenames
-without colliding. Media with identical imported bytes shares one content hash,
+already imported source directory. Choose **Rename** to keep matching filenames from two accounts. Media with identical imported bytes shares one content hash,
 title, description, labels, S3 object, and migration status, and appears under both source filters.
 Source names, paths, and membership are local workspace settings, not DynamoDB
 account metadata; cloud-only media is visible under **All sources**. Renaming a
@@ -152,15 +160,14 @@ missing directory. Changes and switching are blocked while another job runs.
 
 **Upgrading an existing workspace:** previous imports, tags, and checkpoints remain
 intact. The last ZIP directory is prefilled for saving as a named source. Old media
-without source attribution remains visible under **All sources**. Reimporting its
+without source attribution remains visible under **All sources**. Combining its
 original export into a named source adds source attribution by content hash and
 retains matching media's labels and migration state; it also needs space for that
 source's extracted copy. No manual database migration is required.
 
 The private workspace contains `catalog.db` and `media/`. Back up the workspace
 with the app stopped. Do not modify extracted media or the database behind the
-app. Only one app process can open a workspace. Interrupted imports can be retried;
-media already logged by the Takeout importer is skipped. A canceled batch keeps
+app. Only one app process can open a workspace. Retrying a web import stages a new extraction. A canceled batch keeps
 completed per-item checkpoints; after restarting, select pending/error items and
 retry. Batches are not automatically resumed or uploaded on startup.
 
@@ -411,7 +418,12 @@ The web importer reuses the existing Takeout importer, including JPEG/MP4 metada
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
 including sidecars and unsupported formats. New imports prefer the capture timestamp from a usable sidecar, then the
-JPEG’s original EXIF capture timestamp, then the ZIP entry's modification time.
+JPEG’s original EXIF timestamp or MP4/MOV creation time, then a camera
+filename such as `IMG_20120501_121314.jpg` (interpreted as UTC), then Google's
+creation time and finally the ZIP modification time. Upload and ZIP times may
+reflect export or upload instead of capture. The web importer flags these
+fallbacks for review and applies recovered dates to the catalog and extracted
+file modification times.
 The web app's **Import** also checks stronger date evidence from matching
 duplicates and edited copies. Corrected dates for migrated items are pending
 until migrated again. ZIP parts from

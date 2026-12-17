@@ -1,0 +1,168 @@
+package catalog
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestHTTPWorkspaceImportChoices(t *testing.T) {
+	a := openTest(t, nil)
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	post := func(route, body string) {
+		t.Helper()
+		w := request(h, "POST", "/api/import"+route, host, "http://"+host, "", body)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", route, w.Code, w.Body)
+		}
+	}
+	start := func(id, mode string) { post("", fmt.Sprintf(`{"sourceId":%q,"mode":%q}`, id, mode)) }
+	finish := func() {
+		t.Helper()
+		waitJob(t, a)
+		if job := a.jobState(); job.Error != "" {
+			t.Fatal(job.Error)
+		}
+	}
+	source := func(name string, files map[string]string) string {
+		settings, err := a.ConfigureSource(name, takeoutFixture(t, files))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return settings.Active
+	}
+	old := source("First", map[string]string{"a.png": "old", "b.png": "keep", "c.png": "same"})
+	start(old, "")
+	finish()
+	next := source("Second", map[string]string{"a.png": "new", "d.png": "same"})
+	w := request(h, "GET", "/api/import/plan", host, "", "", "")
+	var plan importPlan
+	if err := json.Unmarshal(w.Body.Bytes(), &plan); err != nil || !plan.Replace {
+		t.Fatalf("other source missed: %s", w.Body)
+	}
+	ready := make(chan struct{}, 1)
+	a.onDuplicate = func() { ready <- struct{}{} }
+	answer := func(choice string) {
+		t.Helper()
+		<-ready
+		w := request(h, "GET", "/api/status", host, "", "", "")
+		var status struct{ Job Job }
+		if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.Job.Duplicate == nil {
+			t.Fatalf("no duplicate prompt: %s", w.Body)
+		}
+		post("/choice", fmt.Sprintf(`{"id":%q,"choice":%q}`, status.Job.Duplicate.ID, choice))
+	}
+	check := func(id, name, content string) {
+		t.Helper()
+		data, err := a.root.ReadFile(filepath.Join("sources", id, name))
+		if content == "" && errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err != nil || string(data) != content {
+			t.Fatalf("%s: %s %v", name, data, err)
+		}
+	}
+	start(next, "combine")
+	answer("replace")
+	answer("cancel")
+	waitJob(t, a)
+	if !a.jobState().Cancelled {
+		t.Fatal("not cancelled")
+	}
+	check(old, "a.png", "old")
+	check(next, "a.png", "")
+	start(next, "combine")
+	answer("replace")
+	answer("rename")
+	finish()
+	check(old, "a.png", "")
+	check(old, "b.png", "keep")
+	check(old, "c.png", "same")
+	check(next, "a.png", "new")
+	check(next, "d_1.png", "same")
+	start(next, "clean")
+	finish()
+	check(old, "b.png", "")
+	check(old, "c.png", "")
+	check(next, "d_1.png", "")
+	check(next, "d.png", "same")
+	count := 0
+	if err := a.store.Each(func(item Item) error {
+		count++
+		if len(item.Paths) != 1 || !sourceMatches(item, next) {
+			t.Errorf("stale item %+v", item)
+		}
+		return nil
+	}); err != nil || count != 2 {
+		t.Fatalf("%d items: %v", count, err)
+	}
+	dir := takeoutFixture(t, map[string]string{"repeat.png": "one"})
+	part := takeoutFixture(t, map[string]string{"repeat.png": "two"})
+	if err := os.Rename(filepath.Join(part, "takeout.zip"), filepath.Join(dir, "takeout-2.zip")); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := a.ConfigureSource("Multiple parts", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(settings.Active, "combine")
+	answer("rename")
+	finish()
+	for _, name := range []string{"repeat.png", "repeat_1.png"} {
+		if _, err := a.root.Stat(filepath.Join("sources", settings.Active, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+}
+
+func TestHTTPImportTimestampFallbacks(t *testing.T) {
+	a := openTest(t, nil)
+	movie := make([]byte, 116)
+	binary.BigEndian.PutUint32(movie, 116)
+	copy(movie[4:], "moov")
+	binary.BigEndian.PutUint32(movie[8:], 108)
+	copy(movie[12:], "mvhd")
+	binary.BigEndian.PutUint32(movie[20:], 2082844800+1400000000)
+	dir := takeoutFixture(t, map[string]string{
+		"VID_20240101_000000.mp4": string(movie),
+		"IMG_20120501_121314.png": "camera",
+		"upload.heic":             "upload",
+		"upload.heic.json":        `{"creationTime":{"timestamp":"1500000000"}}`,
+	})
+	settings, err := a.ConfigureSource("Dates", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	w := request(a.Handler(host), "POST", "/api/import", host, "http://"+host, "", fmt.Sprintf(`{"sourceId":%q}`, settings.Active))
+	if w.Code != http.StatusAccepted {
+		t.Fatal(w.Body)
+	}
+	waitJob(t, a)
+	expected := map[string]time.Time{
+		"VID_20240101_000000.mp4": time.Unix(1400000000, 0),
+		"IMG_20120501_121314.png": time.Date(2012, 5, 1, 12, 13, 14, 0, time.UTC),
+		"upload.heic":             time.Unix(1500000000, 0),
+	}
+	if err := a.store.Each(func(item Item) error {
+		info, err := a.root.Stat(item.Paths[0])
+		if err != nil {
+			return err
+		}
+		if !item.Date.Equal(expected[item.Name]) || !info.ModTime().Equal(item.Date) {
+			t.Errorf("%s catalog %v file %v", item.Name, item.Date, info.ModTime())
+		}
+		delete(expected, item.Name)
+		return nil
+	}); err != nil || len(expected) != 0 || a.jobState().Warnings != 1 {
+		t.Fatalf("%v missing %v job %+v", err, expected, a.jobState())
+	}
+}

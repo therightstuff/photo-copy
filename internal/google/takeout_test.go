@@ -1278,7 +1278,7 @@ func TestApplyTakeoutMetadataRecordsWriteWarnings(t *testing.T) {
 			defer func() { _ = root.Close() }()
 			result := transfer.NewResult("test", "import", "")
 			entry := &mediaEntry{basename: name}
-			applyTakeoutMetadata(logging.New(false, io.Discard), entry, root, name, []byte(`{"title":"Synthetic","photoTakenTime":{"timestamp":"1640000000"}}`), result)
+			applyTakeoutMetadata(logging.New(false, io.Discard), entry, root, name, []byte(`{"title":"Synthetic","photoTakenTime":{"timestamp":"1640000000"}}`), result, false)
 			want := 1
 			if name == "photo.jpg" {
 				want = 2
@@ -1290,5 +1290,17 @@ func TestApplyTakeoutMetadataRecordsWriteWarnings(t *testing.T) {
 				t.Fatalf("got %d warnings, want %d", len(result.Warnings), want)
 			}
 		})
+	}
+}
+
+func TestImportTakeoutKeepsDifferentBytesOfSameSize(t *testing.T) {
+	dir := t.TempDir()
+	createTestZip(t, dir, map[string]string{
+		"Google Photos/Trip/photo.png":             "first",
+		"Google Photos/Photos from 2022/photo.png": "other",
+	})
+	result, err := ImportTakeout(t.Context(), dir, t.TempDir(), nil, false)
+	if err != nil || result.Succeeded != 2 {
+		t.Fatalf("lost same-size media: %+v %v", result, err)
 	}
 }

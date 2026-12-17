@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -31,7 +32,20 @@ func WithImportProgress(fn func(done, total int)) importOption {
 	return func(cfg *importConfig) { cfg.progress = fn }
 }
 
+// WithDateWarnings flags files without capture evidence for catalog review.
+func WithDateWarnings() importOption { return func(cfg *importConfig) { cfg.dateWarnings = true } }
+
+// UnverifiedDate marks a fallback that a stronger duplicate may later resolve.
+const UnverifiedDate = "Capture date unavailable. Check the upload or archive date."
+
+// WithCollisionReport records requested paths for automatically numbered copies.
+func WithCollisionReport(fn func(actual, requested string)) importOption {
+	return func(cfg *importConfig) { cfg.collision = fn }
+}
+
 type importConfig struct {
+	collision     func(string, string)
+	dateWarnings  bool
 	progress      func(int, int)
 	afterExtract  func() // called after each successful file extraction; nil in production
 	beforeExtract func() // called before each extractFile call; nil in production
@@ -246,6 +260,9 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				} else {
 					displayPath = filepath.Join(me.folderName, filepath.Base(destPath))
 				}
+				if cfg.collision != nil {
+					cfg.collision(destPath, relPath)
+				}
 				log.Debug("duplicate filename %s, saving as %s", me.basename, filepath.Base(destPath))
 			} else if !errors.Is(err, os.ErrNotExist) {
 				result.RecordError(me.basename, err.Error())
@@ -290,9 +307,9 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				if me.jsonEntry != nil && jd == nil {
 					result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: displayPath, Message: "Metadata sidecar unavailable"})
 				}
-				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result)
+				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result, cfg.dateWarnings)
 				if photoDate.IsZero() {
-					photoDate = takeoutFileFallback(root, destPath, me.zipModTime)
+					photoDate = takeoutFileFallback(root, destPath, time.Time{}, me.zipModTime, result, cfg.dateWarnings)
 					if !photoDate.IsZero() {
 						setTakeoutFileTime(log, root, destPath, photoDate, result)
 					}
@@ -334,7 +351,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 // the file has no matched sidecar and metadata is skipped. Returns the photo
 // date used (or zero time if none was resolved) so callers can reuse it for
 // logging.
-func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root, destPath string, jsonData []byte, result *transfer.Result) time.Time {
+func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root, destPath string, jsonData []byte, result *transfer.Result, warn bool) time.Time {
 	if jsonData == nil {
 		log.Debug("no JSON sidecar for %s, skipping metadata", entry.basename)
 		return time.Time{}
@@ -349,7 +366,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 
 	photoDate := meta.PhotoTakenTime
 	if photoDate.IsZero() {
-		photoDate = takeoutFileFallback(root, destPath, entry.zipModTime)
+		photoDate = takeoutFileFallback(root, destPath, meta.CreationTime, entry.zipModTime, result, warn)
 	}
 
 	// A sibling's sidecar supplies the capture date but may describe other edits.
@@ -400,17 +417,44 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 	return photoDate
 }
 
-func takeoutFileFallback(root *os.Root, path string, zipDate time.Time) time.Time {
-	if !isTakeoutJPEG(path) {
-		return zipDate
+// Camera filenames carry local wall time. Use UTC when no offset is available.
+var cameraStamp = regexp.MustCompile(`(?i)^(?:(?:IMG|VID|PXL|MVIMG|Screenshot)[_ -])?((?:19|20)[0-9]{6})[_ -]([0-9]{6})(?:[^0-9]|$)`)
+
+func filenameDate(path string) time.Time {
+	m := cameraStamp.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		return time.Time{}
 	}
-	file, err := root.Open(path)
+	date, err := time.Parse("20060102150405", m[1]+m[2])
 	if err != nil {
-		return zipDate
+		return time.Time{}
 	}
-	defer func() { _ = file.Close() }()
-	if date := jpegmeta.ReadOriginalDate(file); !date.IsZero() {
+	return date
+}
+
+func takeoutFileFallback(root *os.Root, path string, created, zipDate time.Time, result *transfer.Result, warn bool) time.Time {
+	ext := strings.ToLower(filepath.Ext(path))
+	if isTakeoutJPEG(path) || ext == ".mov" || ext == ".mp4" || ext == ".m4v" {
+		file, err := root.Open(path)
+		if err == nil {
+			defer func() { _ = file.Close() }()
+			if isTakeoutJPEG(path) {
+				if date := jpegmeta.ReadOriginalDate(file); !date.IsZero() {
+					return date
+				}
+			} else if date, err := mp4meta.ReadCreationTimeFrom(file); err == nil && date.Unix() > 0 && date.Year() <= 9999 {
+				return date
+			}
+		}
+	}
+	if date := filenameDate(path); !date.IsZero() {
 		return date
+	}
+	if warn {
+		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: path, Message: UnverifiedDate})
+	}
+	if !created.IsZero() {
+		return created
 	}
 	return zipDate
 }

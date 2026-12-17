@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -26,39 +25,26 @@ type importPlan struct {
 
 func (a *App) planImport(source TakeoutSource) (importPlan, error) {
 	plan := importPlan{SourceID: source.ID, SourceName: source.Name}
-	root, err := a.root.OpenRoot(filepath.Join("sources", source.ID))
-	switch {
-	case err == nil:
-		dir, err := root.Open(".")
-		if err != nil {
-			_ = root.Close()
-			return plan, err
-		}
-		names, readErr := dir.Readdirnames(1)
-		if len(names) > 0 {
-			plan.Replace = true
-		}
-		closeErr := errors.Join(dir.Close(), root.Close())
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return plan, errors.Join(readErr, closeErr)
-		}
-		if closeErr != nil {
-			return plan, closeErr
-		}
-	case !errors.Is(err, os.ErrNotExist):
+	entries, err := fs.ReadDir(a.root.FS(), ".")
+	if err != nil {
 		return plan, err
 	}
-	if plan.Replace {
-		return plan, nil
+	plan.Replace = len(entries) > 0
+	if !plan.Replace {
+		err = a.store.db.View(func(tx *bolt.Tx) error {
+			for _, name := range []string{"items", "pending-warnings", "vocabulary"} {
+				if k, _ := tx.Bucket([]byte(name)).Cursor().First(); k != nil {
+					plan.Replace = true
+					break
+				}
+			}
+			return nil
+		})
 	}
-	err = a.store.Each(func(item Item) error {
-		plan.Replace = plan.Replace || sourceMatches(item, source.ID)
-		return nil
-	})
 	return plan, err
 }
 
-func (a *App) importSelected(sourceID string, replace bool) error {
+func (a *App) importSelected(sourceID, mode string) error {
 	return a.start("Import Takeout", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
@@ -71,17 +57,19 @@ func (a *App) importSelected(sourceID string, replace bool) error {
 		if err != nil {
 			return err
 		}
-		if plan.Replace && !replace {
-			return fmt.Errorf("confirm replacing the selected source before importing")
+		if plan.Replace && mode == "" {
+			return fmt.Errorf("confirm how to handle existing workspace media before importing")
 		}
-		if !plan.Replace {
-			return a.importSource(ctx, source)
+		switch mode {
+		case "", "clean", "combine", "replace":
+		default:
+			return fmt.Errorf("unknown import mode")
 		}
-		return a.replaceImport(ctx, source)
+		return a.replaceImport(ctx, source, mode)
 	})
 }
 
-func (a *App) replaceImport(ctx context.Context, source TakeoutSource) error {
+func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode string) error {
 	stage := ".takeout-" + revision()
 	if err := a.root.Mkdir(stage, 0700); err != nil {
 		return err
@@ -95,11 +83,15 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource) error {
 		}
 	}()
 	relative := filepath.Join("sources", source.ID)
-	fresh := filepath.Join(stage, "fresh")
-	backup := filepath.Join(stage, "previous")
+	fresh := filepath.Join(stage, relative)
+
 	log := a.activityLogger()
-	log.Info("[catalog] Preparing clean import of %s", source.Name)
-	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithImportProgress(a.progress))
+	log.Info("[catalog] Preparing import of %s", source.Name)
+	collisions := map[string]string{}
+	record := google.WithCollisionReport(func(actual, requested string) {
+		collisions[filepath.ToSlash(filepath.Join(relative, actual))] = filepath.ToSlash(filepath.Join(relative, requested))
+	})
+	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithImportProgress(a.progress), google.WithDateWarnings(), record)
 	if err != nil {
 		return err
 	}
@@ -114,45 +106,68 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource) error {
 	if err := errors.Join(readErr, staged.Close()); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	if err := a.root.MkdirAll("sources", 0700); err != nil {
-		return err
-	}
-	hadPrevious := true
-	if err := a.root.Rename(relative, backup); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return err
+	usable := false
+	for _, item := range items {
+		if item.Size > 0 {
+			usable = true
+			break
 		}
-		hadPrevious = false
 	}
-	restore := func(cause error) error {
-		if !hadPrevious {
-			return cause
-		}
-		if err := a.root.Rename(backup, relative); err != nil {
-			discard = false
-			return errors.Join(cause, fmt.Errorf("could not restore the previous import from %s: %w", backup, err))
-		}
-		return cause
-	}
-	if err := a.root.Rename(fresh, relative); err != nil {
-		return restore(err)
-	}
-	if err := a.store.replaceSourceItems(ctx, source.ID, items); err != nil {
-		if moveErr := a.root.Rename(relative, fresh); moveErr != nil {
-			discard = false
-			return errors.Join(err, fmt.Errorf("could not move the replacement aside; previous media retained in %s: %w", backup, moveErr))
-		}
-		return restore(err)
+	if !usable {
+		return fmt.Errorf("no usable media extracted; the previous library was kept")
 	}
 	a.jobMu.Lock()
 	a.job.Detail = fmt.Sprintf("%d extracted", result.Succeeded)
-	a.job.Warnings = len(result.Warnings)
 	a.jobMu.Unlock()
-	return a.reimportDates(ctx, source)
+	if err := a.recoverDates(ctx, source, stage, items, false); err != nil {
+		return err
+	}
+	if mode == "combine" {
+		if err := a.keepKnownDates(ctx, stage, items); err != nil {
+			return err
+		}
+	}
+	moves, removed, err := a.importMoves(ctx, mode, stage, relative, items, collisions)
+	if err != nil {
+		return err
+	}
+	warnings := 0
+	for _, item := range items {
+		warnings += len(item.Warnings)
+	}
+	a.jobMu.Lock()
+	a.job.Warnings = warnings
+	a.jobMu.Unlock()
+	applied := 0
+	for _, move := range moves {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		if err = a.root.MkdirAll(filepath.Dir(move.to), 0700); err != nil {
+			break
+		}
+		if _, e := a.root.Lstat(move.to); !errors.Is(e, os.ErrNotExist) {
+			err = fmt.Errorf("destination unavailable: %s", move.to)
+			break
+		}
+		if err = a.root.Rename(move.from, move.to); err != nil {
+			break
+		}
+		applied++
+	}
+	if err == nil {
+		err = a.store.replaceSourceItems(ctx, source.ID, items, mode, removed)
+	}
+	if err != nil {
+		for i := applied - 1; i >= 0; i-- {
+			move := moves[i]
+			if e := a.root.Rename(move.to, move.from); e != nil {
+				discard = false
+				err = errors.Join(err, fmt.Errorf("restore failed; backup retained in %s: %w", stage, e))
+			}
+		}
+	}
+	return err
 }
 
 func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source TakeoutSource, warnings []transfer.ValidationWarning) (map[string]Item, error) {
@@ -188,9 +203,19 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 	return items, err
 }
 
-func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh map[string]Item) error {
+func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh map[string]Item, mode string, removed map[string]bool) error {
 	prefix := "sources/" + sourceID + "/"
 	return s.db.Update(func(tx *bolt.Tx) error {
+		if mode == "clean" {
+			for _, name := range []string{"items", "pending-warnings", "vocabulary"} {
+				if err := tx.DeleteBucket([]byte(name)); err != nil {
+					return err
+				}
+				if _, err := tx.CreateBucket([]byte(name)); err != nil {
+					return err
+				}
+			}
+		}
 		items := tx.Bucket([]byte("items"))
 		var obsolete [][]byte
 		var changes []Item
@@ -204,12 +229,17 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 			}
 			oldSource := sourceMatches(item, sourceID)
 			replacement, replaced := fresh[item.ID]
-			if !oldSource && !replaced {
+			drop := func(path string) bool {
+				path = filepath.ToSlash(path)
+				if mode == "combine" {
+					return removed[path]
+				}
+				return strings.HasPrefix(path, prefix)
+			}
+			if !slices.ContainsFunc(item.Paths, drop) && !replaced {
 				return nil
 			}
-			item.Paths = slices.DeleteFunc(item.Paths, func(path string) bool {
-				return strings.HasPrefix(filepath.ToSlash(path), prefix)
-			})
+			item.Paths = slices.DeleteFunc(item.Paths, drop)
 			if replaced {
 				item.Paths = append(item.Paths, replacement.Paths...)
 				for _, warning := range replacement.Warnings {
@@ -217,7 +247,11 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 						item.Warnings = append(item.Warnings, warning)
 					}
 				}
-				if oldSource && !item.DateEdited && !item.Conflict && !item.Date.Equal(replacement.Date) {
+				trusted := !slices.ContainsFunc(replacement.Warnings, unverifiedDate)
+				if trusted {
+					item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
+				}
+				if (trusted || oldSource && mode != "combine") && !item.DateEdited && !item.Conflict && !item.Date.Equal(replacement.Date) {
 					item.Date = replacement.Date
 					item.Dirty = true
 					item.Edited = true
@@ -253,6 +287,9 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 			if err := items.Put([]byte(item.ID), data); err != nil {
 				return err
 			}
+		}
+		if mode == "combine" {
+			return ctx.Err()
 		}
 		pending := tx.Bucket([]byte("pending-warnings")).Cursor()
 		for key, _ := pending.Seek([]byte(prefix)); key != nil && strings.HasPrefix(string(key), prefix); key, _ = pending.Seek([]byte(prefix)) {

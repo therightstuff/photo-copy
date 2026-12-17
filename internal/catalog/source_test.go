@@ -318,6 +318,9 @@ func TestHTTPImportRecoversDatesAndReplacesOnlyConfirmedSource(t *testing.T) {
 	if !item.Date.Equal(want) {
 		t.Fatalf("single import date = %s, want %s", item.Date, want)
 	}
+	if info, err := a.root.Stat(item.Paths[0]); err != nil || !info.ModTime().Equal(want) {
+		t.Fatalf("recovered file time: %v, %v", info, err)
+	}
 	if err := a.Edit([]string{item.ID}, "Keep", []string{"memory"}); err != nil {
 		t.Fatal(err)
 	}

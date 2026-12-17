@@ -45,17 +45,27 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		writeJSON(w, plan)
 	})
+	mux.HandleFunc("POST /api/import/choice", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ ID, Choice string }
+		if decode(w, r, &body) {
+			accepted(w, a.resolveDuplicate(body.ID, body.Choice))
+		}
+	})
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Path     string `json:"path"`
 			SourceID string `json:"sourceId"`
 			Replace  bool   `json:"replace"`
+			Mode     string `json:"mode"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
 		if body.SourceID != "" {
-			accepted(w, a.importSelected(body.SourceID, body.Replace))
+			if body.Replace && body.Mode == "" {
+				body.Mode = "replace"
+			}
+			accepted(w, a.importSelected(body.SourceID, body.Mode))
 			return
 		}
 		if strings.TrimSpace(body.Path) == "" {

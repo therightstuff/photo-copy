@@ -193,6 +193,7 @@ type mediaEntry struct {
 	entryName     string // full path within the zip
 	folderName    string // immediate parent folder name
 	basename      string
+	crc           uint32
 	size          uint64 // uncompressed file size
 	isYearFolder  bool
 	skip          bool      // true if deduped away
@@ -254,6 +255,7 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 	type dedupKey struct {
 		basename string
 		size     uint64
+		crc      uint32
 	}
 	albumKeys := make(map[dedupKey]bool)
 
@@ -297,16 +299,16 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 		for _, me := range fc.mediaEntries {
 			allMedia = append(allMedia, me)
 			if !me.isYearFolder {
-				albumKeys[dedupKey{basename: normalizedBasename(me.basename), size: me.size}] = true
+				albumKeys[dedupKey{basename: normalizedBasename(me.basename), size: me.size, crc: me.crc}] = true
 			}
 		}
 	}
 
 	// Mark year-folder entries as skipped when an album entry
-	// with the same basename and size exists.
+	// with the same basename, size and checksum exists.
 	for _, me := range allMedia {
 		if me.isYearFolder {
-			key := dedupKey{basename: normalizedBasename(me.basename), size: me.size}
+			key := dedupKey{basename: normalizedBasename(me.basename), size: me.size, crc: me.crc}
 			if albumKeys[key] {
 				me.skip = true
 			}
@@ -406,6 +408,7 @@ func scanOneZip(zipPath string, allFolders map[string]*folderContents) error {
 			folderName:   folder,
 			basename:     base,
 			size:         f.UncompressedSize64,
+			crc:          f.CRC32,
 			isYearFolder: isYearFolder(folder),
 			zipModTime:   f.Modified,
 		}

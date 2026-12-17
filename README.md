@@ -63,6 +63,8 @@ Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
 titles, descriptions, tags and categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
+When the workspace contains data, choose **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
+
 Bare app launches offer web setup or terminal prompts and remember your choices.
 Use `serve --web` to choose the workspace in the browser, or `serve --configure`
 for prompts. Bare builds guide the host target; use `--configure` to change it.
@@ -287,7 +289,7 @@ All transfers are resumable — re-running the same command picks up where it le
 
 Failed files are not marked as completed, so re-running retries them automatically.
 
-**Duplicates in resumable transfers:** Resumable transfers skip files completed in the current run. Flickr and Google Photos uploads do not check whether a file already exists in the service — re-uploading the same files creates duplicates. S3 avoids this via rclone's file comparison. iCloud uploads rely on Photos.app deduplication. Google Takeout import renames on filename collision (e.g., `photo_1.jpg`).
+**Duplicates in resumable transfers:** Resumable transfers skip files completed in the current run. Flickr and Google Photos uploads do not check whether a file already exists in the service — re-uploading the same files creates duplicates. S3 avoids this via rclone's file comparison. iCloud uploads rely on Photos.app deduplication. The Google Takeout CLI renames on filename collision (e.g., `photo_1.jpg`).
 
 ### Rate limiting and retry
 
@@ -315,7 +317,7 @@ Flickr and Google Takeout downloads preserve original dates and embed metadata.
 - Title, description, and tags embedded as XMP (Dublin Core) into JPEG and MP4/MOV files. HTML in descriptions is stripped to plain text.
 
 **Google Takeout downloads:**
-- Dates from JSON sidecar `photoTakenTime` set as file system modification times. MP4/MOV files also get container metadata updated. Falls back to zip entry timestamp.
+- Dates from JSON sidecar `photoTakenTime` set as file system modification times. MP4/MOV files also get container metadata updated. Fallbacks in order are JPEG EXIF capture time or MP4/MOV creation time, a camera filename timestamp, Google creation time and the ZIP entry timestamp.
 - Title and description from JSON sidecars embedded as XMP into JPEG and MP4/MOV files.
 
 `--no-metadata` leaves downloaded files unmodified during Flickr and Google Takeout downloads — skips XMP embedding, container timestamp updates, and filesystem timestamp restoration.

@@ -19,19 +19,20 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
-	ID           string    `json:"id"`
-	Kind         string    `json:"kind"`
-	Started      time.Time `json:"started"`
-	Running      bool      `json:"running"`
-	Done         int       `json:"done"`
-	Total        int       `json:"total"`
-	Error        string    `json:"error"`
-	Cancelled    bool      `json:"cancelled,omitempty"`
-	Warnings     int       `json:"warnings,omitempty"`
-	Detail       string    `json:"detail,omitempty"`
-	Dismissed    bool      `json:"dismissed,omitempty"`
-	Pages        int       `json:"pages"`
-	HistoryError string    `json:"historyError,omitempty"`
+	Duplicate    *duplicatePrompt `json:"duplicate,omitempty"`
+	ID           string           `json:"id"`
+	Kind         string           `json:"kind"`
+	Started      time.Time        `json:"started"`
+	Running      bool             `json:"running"`
+	Done         int              `json:"done"`
+	Total        int              `json:"total"`
+	Error        string           `json:"error"`
+	Cancelled    bool             `json:"cancelled,omitempty"`
+	Warnings     int              `json:"warnings,omitempty"`
+	Detail       string           `json:"detail,omitempty"`
+	Dismissed    bool             `json:"dismissed,omitempty"`
+	Pages        int              `json:"pages"`
+	HistoryError string           `json:"historyError,omitempty"`
 }
 
 func (s *Store) saveJob(j Job) error {

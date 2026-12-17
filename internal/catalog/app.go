@@ -30,19 +30,21 @@ type Options struct {
 
 // App coordinates serialized mutations and a durable local catalog.
 type App struct {
-	stateMu sync.RWMutex
-	storage *StorageManager
-	store   *Store
-	root    *os.Root
-	cloud   Cloud
-	opts    Options
-	ctx     context.Context
-	cancel  context.CancelFunc
-	gate    sync.Mutex
-	jobMu   sync.Mutex
-	job     Job
-	logTail []byte
-	wg      sync.WaitGroup
+	stateMu     sync.RWMutex
+	storage     *StorageManager
+	store       *Store
+	root        *os.Root
+	cloud       Cloud
+	opts        Options
+	ctx         context.Context
+	cancel      context.CancelFunc
+	gate        sync.Mutex
+	jobMu       sync.Mutex
+	job         Job
+	choice      chan string
+	onDuplicate func() // Optional notification after publishing a prompt.
+	logTail     []byte
+	wg          sync.WaitGroup
 }
 
 // Open creates a local application. Cloud can be nil for offline organization.

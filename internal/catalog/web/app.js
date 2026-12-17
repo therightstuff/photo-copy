@@ -396,6 +396,8 @@ async function status() {
   if (request !== statusRequest) return;
   busy = s.job.running === true;
   renderActivity(s.job);
+  if (busy && !Number($("poll").value)) schedule();
+  showDuplicate(s.job.duplicate);
   await loadSources(s.takeoutDirectory);
   if (request !== statusRequest) return;
   $("review-storage").disabled = busy;
@@ -418,7 +420,7 @@ async function status() {
 }
 function schedule() {
   clearTimeout(timer);
-  const delay = Number($("poll").value);
+  const delay = Number($("poll").value) || (busy && currentJob.kind === "Import Takeout" ? 2000 : 0);
   if (delay)
     timer = setTimeout(async () => {
       await action(status);
@@ -492,18 +494,57 @@ $("takeout-source").onchange = () =>
       throw error;
     }
   });
+const duplicateDialog = $("duplicate");
+let answering = false;
+function mediaPath(path) {
+  const [, id, ...parts] = path.split("/");
+  const source = savedSources.sources.find((entry) => entry.id === id);
+  return source && path.startsWith("sources/") ? [source.name, ...parts].join(" / ") : path;
+}
+function showDuplicate(prompt) {
+  if (!prompt) {
+    if (duplicateDialog.open) duplicateDialog.close();
+    return;
+  }
+  if (duplicateDialog.open && duplicateDialog.dataset.id === prompt.id) return;
+  duplicateDialog.dataset.id = prompt.id;
+  $("incoming-file").textContent = mediaPath(prompt.incoming);
+  $("existing-file").textContent = mediaPath(prompt.existing);
+  $("renamed-file").textContent = mediaPath(prompt.rename);
+  $("duplicate-error").textContent = "";
+  if (!duplicateDialog.open) duplicateDialog.showModal();
+}
+async function answerDuplicate(choice) {
+  if (answering) return;
+  answering = true;
+  const id = duplicateDialog.dataset.id;
+  try {
+    await api("import/choice", { id, choice });
+    if (duplicateDialog.dataset.id === id) duplicateDialog.close();
+    await status();
+  } catch (error) {
+    $("duplicate-error").textContent = error.message;
+  } finally {
+    answering = false;
+  }
+}
+for (const choice of ["replace", "rename", "cancel"]) {
+  $(choice + "-duplicate").onclick = () => answerDuplicate(choice);
+}
+bindDismissal(duplicateDialog, () => answerDuplicate("cancel"));
+
 const importDialog = $("import-confirm");
 let importPlan;
 let requestingImport = false;
 
-async function startImport(plan, replace) {
+async function startImport(plan, mode) {
   if (requestingImport) return;
   requestingImport = true;
-  $("confirm-import").disabled = true;
+  $("combine-import").disabled = $("confirm-import").disabled = true;
   const issue = $("import-confirm-error");
   issue.hidden = true;
   try {
-    await api("import", { sourceId: plan.sourceId, replace });
+    await api("import", { sourceId: plan.sourceId, mode });
     if (importDialog.open) importDialog.close();
     message("");
     await status();
@@ -513,7 +554,7 @@ async function startImport(plan, replace) {
     issue.hidden = false;
   } finally {
     requestingImport = false;
-    $("confirm-import").disabled = false;
+    $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
 $("import-selected").onclick = () =>
@@ -522,16 +563,17 @@ $("import-selected").onclick = () =>
     const plan = await api("import/plan");
     if (plan.sourceId !== savedSources.active || importDialog.open) return;
     if (!plan.replace) {
-      await startImport(plan, false);
+      await startImport(plan, "");
       return;
     }
     importPlan = plan;
     $("import-confirm-error").hidden = true;
     $("import-confirm-message").textContent =
-      `“${plan.sourceName}” already has imported files. Confirm to rebuild this source from its Takeout ZIPs and replace its extracted copies.`;
+      `This workspace already contains data. Choose how to import “${plan.sourceName}”.`;
     importDialog.showModal();
   });
-$("confirm-import").onclick = () => action(() => startImport(importPlan, true));
+$("confirm-import").onclick = () => action(() => startImport(importPlan, "clean"));
+$("combine-import").onclick = () => action(() => startImport(importPlan, "combine"));
 function cancelImport() {
   if (!requestingImport) importDialog.close();
 }

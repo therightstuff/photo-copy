@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/briandeitte/photo-copy/internal/google"
@@ -22,25 +23,42 @@ func (a *App) ReimportSource() error {
 		if err != nil {
 			return err
 		}
-		return a.reimportDates(ctx, source)
+		return a.recoverDates(ctx, source, "", nil, true)
 	})
 }
 
 func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
+	return a.recoverDates(ctx, source, "", nil, false)
+}
+
+// Staged imports repair both the catalog and file times before publication.
+// Standalone legacy repairs remain catalog-only.
+func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage string, staged map[string]Item, allowZIP bool) error {
+	each := a.store.Each
+	if staged != nil {
+		each = func(fn func(Item) error) error {
+			for _, item := range staged {
+				if err := fn(item); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
 	items := make(map[string]Item)
 	sizes := make(map[uint64]bool)
 	fromFileTime := make(map[string]bool)
 	fingerprints := make(map[string]string)
 	jpegPaths := make(map[string]reimportJPEGPath)
 	sourcePrefix := "sources/" + source.ID + "/"
-	if err := a.store.Each(func(item Item) error {
+	if err := each(func(item Item) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if item.DateEdited || item.Conflict || item.Size <= 0 {
 			return nil
 		}
-		if path, matches := a.importedDatePath(item, source); path != "" {
+		if path, matches := a.importedDatePath(item, source, stage); path != "" {
 			items[item.ID] = item
 			sizes[uint64(item.Size)] = true
 			fromFileTime[item.ID] = matches
@@ -69,6 +87,10 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	if len(items) > 0 {
 		log.Info("[catalog] Checking capture dates in %s", source.Name)
 		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, relativePath string, date google.TakeoutDate) error {
+			// ZIP times must never undo an embedded video, filename or upload date.
+			if date.Source == google.TakeoutZIPDate && !allowZIP {
+				return nil
+			}
 			if !sizes[f.UncompressedSize64] && (!isJPEG(f.Name) || len(fingerprints) == 0) {
 				return nil
 			}
@@ -102,10 +124,32 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	var changes []Item
 	for id, date := range dates {
 		item := items[id]
-		if !fromFileTime[id] || ambiguous[id] || item.Date.Equal(date.Time) {
+		if ambiguous[id] && staged != nil {
+			item.Warnings = append(item.Warnings, "Conflicting capture dates for matching copies. Check the date.")
+			staged[id] = item
+		}
+		if !fromFileTime[id] || ambiguous[id] {
+			continue
+		}
+		if staged != nil {
+			for _, path := range item.Paths {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if err := a.root.Chtimes(filepath.Join(stage, path), date.Time, date.Time); err != nil {
+					return err
+				}
+			}
+			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
+			staged[id] = item
+		}
+		if item.Date.Equal(date.Time) {
 			continue
 		}
 		item.Date = date.Time
+		if staged != nil {
+			staged[id] = item
+		}
 		item.Dirty = true
 		item.Edited = true
 		item.Revision = revision()
@@ -114,7 +158,7 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(changes) > 0 {
+	if staged == nil && len(changes) > 0 {
 		if err := a.store.PutMany(changes); err != nil {
 			return err
 		}
@@ -134,7 +178,7 @@ func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
 	return nil
 }
 
-func (a *App) importedDatePath(item Item, source TakeoutSource) (string, bool) {
+func (a *App) importedDatePath(item Item, source TakeoutSource, stage string) (string, bool) {
 	prefix := "sources/" + source.ID + "/"
 	var candidate string
 	for _, path := range item.Paths {
@@ -142,6 +186,7 @@ func (a *App) importedDatePath(item Item, source TakeoutSource) (string, bool) {
 			continue
 		}
 		// Legacy date edits changed the catalog date without touching the media file.
+		path = filepath.Join(stage, path)
 		info, err := a.root.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
@@ -153,6 +198,8 @@ func (a *App) importedDatePath(item Item, source TakeoutSource) (string, bool) {
 	}
 	return candidate, false
 }
+
+func unverifiedDate(w string) bool { return strings.HasSuffix(w, google.UnverifiedDate) }
 
 func isJPEG(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))

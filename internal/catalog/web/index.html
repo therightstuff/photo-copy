@@ -170,16 +170,32 @@
         <p id="storage-confirm-error" role="alert" class="error"></p>
       </dialog>
 
+      <dialog id="duplicate" aria-labelledby="duplicate-title">
+        <div class="section-head">
+          <h2 id="duplicate-title">Duplicate media</h2>
+          <button type="button" class="secondary dialog-close" aria-label="Cancel import">×</button>
+        </div>
+        <p>Incoming file <strong id="incoming-file"></strong></p>
+        <p>Replace <strong id="existing-file"></strong> or keep both by renaming the incoming file to <strong id="renamed-file"></strong>?</p>
+        <div class="inline dialog-actions">
+          <button id="cancel-duplicate" class="secondary" autofocus>Cancel import</button>
+          <button id="replace-duplicate" class="secondary">Replace</button>
+          <button id="rename-duplicate">Rename</button>
+        </div>
+        <p id="duplicate-error" role="alert" class="error"></p>
+      </dialog>
       <dialog id="import-confirm" aria-labelledby="import-confirm-title">
         <div class="section-head">
-          <h2 id="import-confirm-title">Replace this source’s import?</h2>
+          <h2 id="import-confirm-title">Import into this workspace?</h2>
           <button id="close-import" type="button" class="secondary dialog-close" aria-label="Close" title="Close">×</button>
         </div>
         <p id="import-confirm-message"></p>
-        <p>Local edits are kept for files with matching content. Local records for files that no longer match may be removed.</p>
+        <p><strong>Clean import</strong> deletes all local media, edits and migration progress across every source after extraction succeeds. Saved settings, activity history, original ZIPs and cloud data remain.</p>
+        <p><strong>Combine imports</strong> keeps your library and asks you to replace or rename each duplicate.</p>
         <div class="inline dialog-actions">
           <button id="cancel-import" type="button" class="secondary" autofocus>Cancel</button>
-          <button id="confirm-import" type="button">Confirm</button>
+          <button id="confirm-import" type="button" class="secondary">Clean import</button>
+          <button id="combine-import" type="button">Combine imports</button>
         </div>
         <p id="import-confirm-error" role="alert" class="error" hidden></p>
       </dialog>
