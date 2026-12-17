@@ -647,7 +647,7 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("recover-missing").disabled = $("import-selected").disabled = busy || !savedSources.active;
+  $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
@@ -658,7 +658,7 @@ async function status() {
 }
 function schedule() {
   clearTimeout(timer);
-  const delay = Number($("poll").value) || (busy && ["Import Takeout", "Recover missing dates"].includes(currentJob.kind) ? 2000 : 0);
+  const delay = Number($("poll").value) || (busy && currentJob.kind === "Import Takeout" ? 2000 : 0);
   if (delay)
     timer = setTimeout(async () => {
       await action(status);
@@ -795,11 +795,6 @@ async function startImport(plan, mode) {
     $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
-$("recover-missing").onclick = () =>
-  action(async () => {
-    await api("recover-missing", { sourceId: savedSources.active });
-    await status();
-  });
 $("import-selected").onclick = () =>
   action(async () => {
     if (requestingImport || importDialog.open) return;

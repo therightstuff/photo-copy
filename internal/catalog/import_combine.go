@@ -88,12 +88,16 @@ func (a *App) importMoves(ctx context.Context, mode, stage, relative string, ite
 	return append(moves, importMove{filepath.Join(stage, target), target}), nil, nil
 }
 
-func albumPath(path string) string {
+func sourceRelativePath(path string) string {
 	parts := strings.SplitN(filepath.ToSlash(path), "/", 3)
 	if len(parts) == 3 && parts[0] == "sources" {
-		return strings.ToLower(parts[2])
+		return parts[2]
 	}
-	return strings.ToLower(path)
+	return filepath.ToSlash(path)
+}
+
+func albumPath(path string) string {
+	return strings.ToLower(sourceRelativePath(path))
 }
 
 func (a *App) combineMoves(ctx context.Context, stage string, items map[string]Item, collisions map[string]string) ([]importMove, map[string]bool, error) {
@@ -217,7 +221,7 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 		moves = append(moves, importMove{filepath.Join(stage, path), dest})
 		if len(item.Paths) == 0 {
 			item.Name = filepath.Base(dest)
-			item.Title = item.Name
+			item.Title = sourceRelativePath(dest)
 		}
 		item.Paths = append(item.Paths, dest)
 		items[id] = item

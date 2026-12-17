@@ -107,10 +107,9 @@ not a multiuser or LAN server. Local processes can access the app.
    including photos exported as `[UNSET].jpg`. A shared filename or similar
    appearance alone cannot establish a match.
 
-   For an existing import, select its source and choose **Recover missing dates**.
-   This scans the source ZIPs for matching copies of flagged JPEGs. It updates
-   the catalog and extracted file times without replacing media or changing
-   manual dates. Review the remaining **Import warnings** for unresolved copies.
+   New Takeout titles include the album path, for example
+   `third snow (2011)/[UNSET].jpg`. The filename stays `[UNSET].jpg`.
+   Review **Import warnings** for dates the import could not verify.
    If the workspace has media or catalog data, choose an import mode.
 
    - **Clean import** clears all local media across every source, including
@@ -151,7 +150,7 @@ not a multiuser or LAN server. Local processes can access the app.
    Readiness and trash are local to the workspace. Editing a trashed item
    marks it ready but leaves it in Trash.
 3. Click a title or thumbnail to preview the item and edit its details.
-   **Title** starts with the full filename. Clear it and save to restore the
+   **Title** includes the album path for new Takeout imports. Clear it and save to use just the
    filename. **Description** is optional and can span multiple lines. These
    edits leave the original file unchanged. Select several items and choose
    **Edit details** to replace only their categories and tags.

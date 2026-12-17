@@ -147,6 +147,9 @@ func (a *App) discover(ctx context.Context) error {
 		item, err := a.store.Get(fresh.ID)
 		if errors.Is(err, os.ErrNotExist) {
 			item = fresh
+			if strings.HasPrefix(path, "sources/") {
+				item.Title = filepath.ToSlash(filepath.Join(filepath.Dir(sourceRelativePath(path)), item.Name))
+			}
 		} else if err != nil {
 			return err
 		}

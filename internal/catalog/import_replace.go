@@ -207,6 +207,7 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 		item, exists := items[fresh.ID]
 		if !exists {
 			item = fresh
+			item.Title = filepath.ToSlash(filepath.Join(filepath.Dir(path), item.Name))
 		}
 		item.Paths = append(item.Paths, filepath.ToSlash(filepath.Join("sources", source.ID, path)))
 		item.Warnings = append(item.Warnings, byPath[path]...)

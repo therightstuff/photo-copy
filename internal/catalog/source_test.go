@@ -16,6 +16,11 @@ import (
 
 func takeoutFixture(t *testing.T, entries map[string]string) string {
 	t.Helper()
+	return albumFixture(t, "Photos from 2024", entries)
+}
+
+func albumFixture(t *testing.T, album string, entries map[string]string) string {
+	t.Helper()
 	dir := t.TempDir()
 	f, err := os.Create(filepath.Join(dir, "takeout.zip"))
 	if err != nil {
@@ -23,7 +28,7 @@ func takeoutFixture(t *testing.T, entries map[string]string) string {
 	}
 	z := zip.NewWriter(f)
 	for name, content := range entries {
-		w, e := z.Create("Takeout/Google Photos/Photos from 2024/" + name)
+		w, e := z.Create("Takeout/Google Photos/" + album + "/" + name)
 		if e != nil {
 			t.Fatal(e)
 		}
