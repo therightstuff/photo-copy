@@ -299,6 +299,60 @@ func TestSetXMPMetadata_WritesUUIDBox(t *testing.T) {
 	}
 }
 
+func TestSetXMPMetadataRejectsMalformedBoxAndPreservesFile(t *testing.T) {
+	const ftyp = "\x00\x00\x00\x10ftypisom\x00\x00\x00\x00"
+	for _, tc := range []struct {
+		name string
+		box  string
+		want string
+	}{
+		{"partial header", "tail", "incomplete box header at byte 16"},
+		{"partial extended header", "\x00\x00\x00\x01mdatshort", `incomplete extended header for box "mdat" at byte 16`},
+		{"undersized box", "\x00\x00\x00\x07mdat", `invalid size 7 for box "mdat" at byte 16`},
+		{"undersized extended box", "\x00\x00\x00\x01mdat\x00\x00\x00\x00\x00\x00\x00\x0f", `invalid size 15 for box "mdat" at byte 16`},
+		{"truncated payload", "\x00\x00\x00\x10mdatshort", `invalid size 16 for box "mdat" at byte 16`},
+		{"oversized extended box", "\x00\x00\x00\x01mdat\xff\xff\xff\xff\xff\xff\xff\xff", `invalid size 18446744073709551615 for box "mdat" at byte 16`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test.mp4")
+			original := ftyp + tc.box
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := SetXMPMetadata(path, xmp.Metadata{Title: "Test title"})
+			if err == nil || !strings.HasSuffix(err.Error(), tc.want) {
+				t.Errorf("SetXMPMetadata error = %v, want suffix %q", err, tc.want)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != original {
+				t.Error("XMP processing changed the invalid input")
+			}
+		})
+	}
+}
+
+func TestSetXMPMetadataAcceptsCompleteExtendedHeader(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.mp4")
+	const original = "\x00\x00\x00\x10ftypisom\x00\x00\x00\x00" +
+		"\x00\x00\x00\x01free\x00\x00\x00\x00\x00\x00\x00\x10"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetXMPMetadata(path, xmp.Metadata{Title: "Extended box title"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(data, []byte(original)) || !strings.Contains(readXMPFromMP4(t, path), "Extended box title") {
+		t.Fatal("expected the original boxes followed by readable XMP")
+	}
+}
+
 // writeMinimalMP4WithMdat creates a minimal valid MP4 with ftyp + moov + mdat.
 // The mdat box contains fake media data to simulate a real file.
 func writeMinimalMP4WithMdat(t *testing.T, path string, version uint8) {

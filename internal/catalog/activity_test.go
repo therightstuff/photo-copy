@@ -5,11 +5,66 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/briandeitte/photo-copy/internal/logging"
 )
+
+func TestImportActivityPreservesMediaWithMetadataWarnings(t *testing.T) {
+	app := openTest(t, nil)
+	const (
+		host    = "127.0.0.1:8787"
+		sidecar = `{"title":"Takeout title","photoTakenTime":{"timestamp":"1640000000"}}`
+		// The ftyp is complete. The mdat declares more bytes than the ZIP entry contains.
+		video = "\x00\x00\x00\x10ftypisom\x00\x00\x00\x00\x00\x00\x10\x00mdatshort"
+		photo = "media without a JPEG SOI"
+	)
+	dir := takeoutFixture(t, map[string]string{
+		"photo.jpg": photo, "photo.jpg.json": sidecar,
+		"video.mp4": video, "video.mp4.json": sidecar,
+	})
+	settings, err := app.ConfigureSource("Synthetic", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := app.Handler(host)
+	resp := request(handler, http.MethodPost, "/api/import", host, "http://"+host, "", "{}")
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("start import: %d %s", resp.Code, resp.Body)
+	}
+	waitJob(t, app)
+	job := app.jobState()
+	resp = request(handler, http.MethodGet, "/api/activity/"+job.ID+"/1", host, "", "", "")
+	var log string
+	if err := json.Unmarshal(resp.Body.Bytes(), &log); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"setting JPEG XMP metadata for photo.jpg:",
+		"missing SOI marker",
+		"setting MP4 metadata for video.mp4: processing MP4: EOF",
+		"Import Takeout completed with warnings",
+	} {
+		if !strings.Contains(log, line) {
+			t.Errorf("activity log missing %q: %s", line, log)
+		}
+	}
+	for name, original := range map[string]string{"photo.jpg": photo, "video.mp4": video} {
+		data, err := app.root.ReadFile(filepath.Join("sources", settings.Active, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != original {
+			t.Errorf("%s: imported bytes changed from %d to %d bytes", name, len(original), len(data))
+		}
+	}
+	if job.Error != "" || !strings.Contains(log, "extracted=2, skipped=0, failed=0, expected=2, warnings=3") ||
+		!strings.Contains(log, "setting MP4 XMP metadata for video.mp4:") {
+		t.Errorf("expected successful extraction with all metadata failures reported: %+v\n%s", job, log)
+	}
+}
 
 func TestImportActivityAndWarningsSurviveDismissalAndRestart(t *testing.T) {
 	opts := Options{Workspace: t.TempDir(), Library: "library"}

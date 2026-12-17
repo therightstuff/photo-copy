@@ -38,39 +38,32 @@ func insertOrReplaceUUIDBox(data []byte, xmpPayload []byte) ([]byte, error) {
 	out := make([]byte, 0, len(data)+8+16+len(xmpPayload))
 	pos := 0
 
-	for pos+8 <= len(data) {
-		boxSize := int(binary.BigEndian.Uint32(data[pos : pos+4]))
+	for pos < len(data) {
+		remaining := len(data) - pos
+		if remaining < 8 {
+			return nil, fmt.Errorf("incomplete box header at byte %d", pos)
+		}
+		size := uint64(binary.BigEndian.Uint32(data[pos : pos+4]))
 		boxType := string(data[pos+4 : pos+8])
 
 		headerSize := 8
-		switch boxSize {
+		switch size {
 		case 0:
 			// Extends to EOF.
-			boxSize = len(data) - pos
+			size = uint64(remaining)
 		case 1:
 			// 64-bit extended size.
-			if pos+16 > len(data) {
-				// Malformed: copy remaining and stop.
-				out = append(out, data[pos:]...)
-				out = append(out, buildUUIDBox(xmpPayload)...)
-				return out, nil
+			if remaining < 16 {
+				return nil, fmt.Errorf("incomplete extended header for box %q at byte %d", boxType, pos)
 			}
-			extSize := binary.BigEndian.Uint64(data[pos+8 : pos+16])
-			if extSize > uint64(len(data)) {
-				// Invalid: copy remaining and stop.
-				out = append(out, data[pos:]...)
-				out = append(out, buildUUIDBox(xmpPayload)...)
-				return out, nil
-			}
-			boxSize = int(extSize)
+			size = binary.BigEndian.Uint64(data[pos+8 : pos+16])
 			headerSize = 16
 		}
 
-		if boxSize < headerSize || pos+boxSize > len(data) {
-			// Malformed box: copy remaining and stop.
-			out = append(out, data[pos:]...)
-			break
+		if size < uint64(headerSize) || size > uint64(remaining) {
+			return nil, fmt.Errorf("invalid size %d for box %q at byte %d", size, boxType, pos)
 		}
+		boxSize := int(size)
 
 		// Skip existing XMP UUID box.
 		if boxType == "uuid" && pos+headerSize+16 <= pos+boxSize {
