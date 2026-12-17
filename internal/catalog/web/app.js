@@ -50,7 +50,57 @@ function choices(id, values) {
     }),
   );
 }
+const changeLabels = {
+  ready: "Mark ready",
+  unreviewed: "Mark unreviewed",
+  trash: "Move to Trash",
+  restore: "Restore from Trash",
+  "edit details": "Edit details",
+  "resolve conflict": "Resolve conflict",
+};
+let replaying = false;
+function updateHistoryButtons() {
+  for (const direction of ["undo", "redo"]) {
+    const button = $(direction);
+    const change = page.changes?.[direction];
+    button.disabled = busy || replaying || !change;
+    const shortcut = direction === "undo" ? "Ctrl/⌘ Z" : "Ctrl/⌘ Shift Z";
+    button.title = [changeLabels[change?.label], shortcut].filter(Boolean).join(" · ");
+  }
+}
+async function replay(direction) {
+  if ($(direction).disabled) return;
+  const change = page.changes[direction];
+  replaying = true;
+  updateHistoryButtons();
+  try {
+    await api("changes", { action: direction, id: change.id });
+    selected.clear();
+    message("");
+    $("change-feedback").textContent =
+      (direction === "undo" ? "Undone · " : "Redone · ") + changeLabels[change.label];
+  } catch (error) {
+    $("change-feedback").textContent = error.message;
+  }
+  try {
+    await load();
+  } finally {
+    replaying = false;
+    updateHistoryButtons();
+  }
+}
+for (const direction of ["undo", "redo"])
+  $(direction).onclick = () => action(() => replay(direction));
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.altKey ||
+      !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" ||
+      document.querySelector("dialog[open]") || event.target.isContentEditable ||
+      event.target.matches("textarea, input:not([type=checkbox])")) return;
+  event.preventDefault();
+  $(event.shiftKey ? "redo" : "undo").click();
+});
 function selectionState() {
+  updateHistoryButtons();
   $("selected").textContent = selected.size + " selected";
   $("labels").disabled = busy || !selected.size;
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || [...selected.values()].some((i) => !i.ready || i.trashed);
@@ -66,7 +116,10 @@ async function load(offset = page.offset) {
   if (sequence !== loadSequence) return;
   if (!result.items.length && result.matched && offset >= result.matched)
     return load(Math.floor((result.matched - 1) / result.limit) * result.limit);
+  const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
+  if (!replaying) $("change-feedback").textContent = "";
   page = result;
+  videoObserver.disconnect();
   for (const item of page.items)
     if (selected.has(item.id)) selected.set(item.id, item);
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
@@ -128,7 +181,7 @@ async function load(offset = page.offset) {
     name.addEventListener("click", () => edit([item.id]));
     card.append(
       top,
-      ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name)
+      ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name) || isVideo(item)
         ? [thumbnail(item)]
         : []),
       name,
@@ -166,6 +219,7 @@ async function load(offset = page.offset) {
     return card;
   });
   $("cards").replaceChildren(...cards);
+  $("cards").scrollTop = scrollTop;
   if (!cards.length)
     $("cards").append(
       node(
@@ -184,11 +238,36 @@ async function load(offset = page.offset) {
   }
   selectionState();
 }
+function isVideo(item) {
+  return /\.(mp4|mov|avi|mkv)$/i.test(item.name);
+}
+const videoObserver = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected) continue;
+    videoObserver.unobserve(target);
+    target.src = target.dataset.src;
+  }
+}, { rootMargin: "150px" });
+
 function thumbnail(item) {
   const button = node("button", undefined, "thumbnail");
   button.type = "button";
   button.setAttribute("aria-label", "Preview " + item.title);
   button.addEventListener("click", () => edit([item.id]));
+  if (isVideo(item)) {
+    const video = node("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.dataset.src = "/api/media/" + item.id + "#t=0.1";
+    video.onloadedmetadata = () => {
+      if (video.duration > 0) video.currentTime = Math.min(0.1, video.duration / 2);
+    };
+    video.onerror = () => button.replaceChildren(node("span", "▶ Video · Preview unavailable"));
+    button.append(video, node("span", "▶ Video", "video-label"));
+    videoObserver.observe(video);
+    return button;
+  }
   const image = node("img");
   image.alt = "";
   image.setAttribute("loading", "lazy");
@@ -249,9 +328,9 @@ function edit(ids) {
     : "";
   $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
   if (item) {
-    const isVideo = /\.(mp4|mov|avi|mkv)$/i.test(item.name);
-    const preview = node(isVideo ? "video" : "img");
-    if (isVideo) {
+    const video = isVideo(item);
+    const preview = node(video ? "video" : "img");
+    if (video) {
       preview.controls = true;
       preview.preload = "none";
     } else {
@@ -649,6 +728,7 @@ importDialog.addEventListener("close", () => {
 });
 const sortFields = [["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
 function refreshFilters() {
+  $("cards").scrollTop = 0;
   selected.clear();
   action(() => load(0));
 }

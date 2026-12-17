@@ -39,6 +39,7 @@ type App struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 	gate        sync.Mutex
+	changes     changeHistory
 	jobMu       sync.Mutex
 	job         Job
 	choice      chan string
@@ -107,7 +108,7 @@ func (a *App) jobState() Job { a.jobMu.Lock(); defer a.jobMu.Unlock(); return a.
 
 // ImportTakeout extracts media, then registers each content hash. It never uploads.
 func (a *App) ImportTakeout(dir string) error {
-	return a.start("Import Takeout", func(ctx context.Context) error {
+	return a.startCatalogJob("Import Takeout", func(ctx context.Context) error {
 		settings, err := a.configureSource(filepath.Base(filepath.Clean(dir)), dir)
 		if err != nil {
 			return err
@@ -227,6 +228,7 @@ func (a *App) edit(change metadataEdit) error {
 		}
 		items = append(items, i)
 	}
+	before := slices.Clone(items)
 	for n := range items {
 		if change.Title != nil {
 			items[n].Title = strings.TrimSpace(*change.Title)
@@ -249,7 +251,7 @@ func (a *App) edit(change metadataEdit) error {
 		items[n].Revision = revision()
 		items[n].Error = ""
 	}
-	return a.store.PutMany(items)
+	return a.saveChange("edit details", before, items)
 }
 
 func (a *App) review(id, action string) error {
@@ -261,6 +263,7 @@ func (a *App) review(id, action string) error {
 	if err != nil {
 		return err
 	}
+	before := item
 	switch action {
 	case "trash", "restore":
 		item.Trashed = action == "trash"
@@ -272,7 +275,10 @@ func (a *App) review(id, action string) error {
 	default:
 		return fmt.Errorf("unknown review action")
 	}
-	return a.store.Put(item)
+	if item.Ready == before.Ready && item.Trashed == before.Trashed {
+		return nil
+	}
+	return a.saveChange(action, []Item{before}, []Item{item})
 }
 
 // Migrate uploads only selected items and saves their metadata after verification.
@@ -295,6 +301,7 @@ func (a *App) Migrate(ids []string) error {
 			return fmt.Errorf("restore trashed items and mark all selected media ready before migrating")
 		}
 	}
+	a.changes.clear()
 	return a.startLocked("Migrate selection", func(ctx context.Context) error {
 		failed := 0
 		a.progress(0, len(ids))
@@ -375,7 +382,7 @@ func (a *App) Refresh() error {
 	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured")
 	}
-	return a.start("Refresh cloud", func(ctx context.Context) error {
+	return a.startCatalogJob("Refresh cloud", func(ctx context.Context) error {
 		remote := map[string]Asset{}
 		if err := a.cloudClient().List(ctx, func(asset Asset) error {
 			if !a.validAsset(asset) {
@@ -466,6 +473,7 @@ func (a *App) Resolve(id string, keepLocal bool) error {
 		if err != nil {
 			return err
 		}
+		before := item
 		found := false
 		err = a.cloudClient().List(ctx, func(asset Asset) error {
 			if asset.ID != id {
@@ -496,7 +504,7 @@ func (a *App) Resolve(id string, keepLocal bool) error {
 		}
 		item.Error = ""
 		item.Conflict = false
-		return a.store.Put(item)
+		return a.saveChange("resolve conflict", []Item{before}, []Item{item})
 	})
 }
 

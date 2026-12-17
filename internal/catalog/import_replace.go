@@ -45,7 +45,7 @@ func (a *App) planImport(source TakeoutSource) (importPlan, error) {
 }
 
 func (a *App) importSelected(sourceID, mode string) error {
-	return a.start("Import Takeout", func(ctx context.Context) error {
+	return a.startCatalogJob("Import Takeout", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
 			return err

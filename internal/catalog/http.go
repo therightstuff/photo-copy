@@ -95,6 +95,17 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /api/changes", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Action, ID string }
+		if !decode(w, r, &body) {
+			return
+		}
+		if err := a.replay(body.Action, body.ID); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /api/review", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ ID, Action string }
 		if !decode(w, r, &body) || !selection(w, []string{body.ID}) {
@@ -383,7 +394,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		ts = append(ts, t)
 	}
 	slices.Sort(ts)
-	writeJSON(w, map[string]any{"items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	writeJSON(w, map[string]any{"changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {

@@ -22,12 +22,6 @@ footer {
   margin: auto;
   padding: 32px;
 }
-.page-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: #f3f5f2;
-}
 header {
   display: flex;
   align-items: center;
@@ -254,6 +248,7 @@ button:disabled {
   border: 1px solid var(--border);
   color: #657577;
 }
+.thumbnail video,
 .thumbnail img {
   display: block;
   width: 100%;
@@ -281,10 +276,6 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 24px;
-}
-.pagination-before {
-  margin: 0 0 20px;
 }
 .note {
   font-size: 0.78rem;
@@ -613,4 +604,74 @@ footer {
   margin-right: auto;
   font-size: 1.15rem;
   padding: 5px 10px;
+}
+#gallery {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  height: calc(100vh - 88px);
+  height: calc(100dvh - 88px);
+  min-height: 240px;
+  scroll-margin-bottom: 68px;
+}
+#cards {
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-gutter: stable;
+  padding: 3px;
+}
+.thumbnail {
+  position: relative;
+}
+.thumbnail video {
+  pointer-events: none;
+}
+.video-label {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: #192f35dc;
+  color: white;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 0.8rem;
+}
+.change-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  background: #fff;
+  border-top: 1px solid var(--border);
+}
+#change-feedback {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.change-bar button {
+  flex: none;
+  font-size: 0.95rem;
+}
+.backup-note {
+  margin-left: auto;
+}
+@media (max-width: 900px) {
+  .backup-note {
+    display: none;
+  }
+  .change-bar, .change-bar button, .pagination button {
+    padding: 8px;
+  }
+}
+main:has(#gallery) {
+  padding-bottom: 0;
+}
+.panel:has(#gallery) {
+  margin-bottom: 0;
+  padding-bottom: 10px;
 }

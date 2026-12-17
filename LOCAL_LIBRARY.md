@@ -130,14 +130,16 @@ not a multiuser or LAN server. Local processes can access the app.
    to see the combined library. Search by title, description, filename, album path, category, or tag.
    Filter by exact tag/category, date, and migration state. Source-filtered totals
    show that source's unique media; results are paginated, 40 items per page.
+   Scroll inside the gallery to keep **Previous** and **Next** in view.
+   Video thumbnails use a frame near the start when your browser can decode
+   the file. Loading these previews can incur cloud reads for remote media.
    **Sort by** sets the primary order and defaults to newest timestamp first.
    Each **Then by** field breaks ties in the preceding fields.
    New media starts **Unreviewed**. Check **Ready for migration** or save an
    edit (including a batch edit) to mark it ready. Uncheck it to undo approval.
    Every selected item must be ready or already migrated to start a migration.
    The trash button on a card or at the bottom left of its editor hides
-   the item across sources without deleting files or
-   cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
+   the item across sources without deleting files or cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
    Readiness and trash are local to the workspace. Editing a trashed item
    marks it ready but leaves it in Trash.
 3. Click a title or thumbnail to preview the item and edit its details.
@@ -161,6 +163,16 @@ not a multiuser or LAN server. Local processes can access the app.
    capitalization. Category suggestions stay available even after their last use.
    A tag disappears from suggestions when you remove it from the last item
    in the workspace, across all sources. You can type it again at any time.
+
+Use **Undo** (Cmd+Z or Ctrl+Z) and **Redo** (Cmd+Shift+Z or Ctrl+Shift+Z)
+in the footer for saved edits, readiness, Trash, Restore, and metadata conflict
+choices. A batch edit counts as one change. Text fields keep their usual
+editing shortcuts. A new change clears redo.
+
+History is shared by tabs connected to the running app. It keeps up to 50
+changes covering up to 1,000 item snapshots per direction. Restarting the app
+or starting an import, date recovery, migration, or cloud refresh clears history.
+Undo never reverses cloud writes or removes saved category suggestions.
 
 Each source gets a stable ID, its own extraction directory under
 `media/sources/<id>/`, and its own import log. Keep separate host directories for

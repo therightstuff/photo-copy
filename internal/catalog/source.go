@@ -154,7 +154,7 @@ func (a *App) SelectSource(id string) (SourceSettings, error) {
 
 // ImportSource imports a snapshot of the selected export into its own resumable extraction directory.
 func (a *App) ImportSource() error {
-	return a.start("Import Takeout", func(ctx context.Context) error {
+	return a.startCatalogJob("Import Takeout", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
 			return err

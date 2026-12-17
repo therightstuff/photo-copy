@@ -19,7 +19,7 @@ import (
 
 // ReimportSource repairs eligible dates for the selected Takeout source.
 func (a *App) ReimportSource() error {
-	return a.start("Re-import dates", func(ctx context.Context) error {
+	return a.startCatalogJob("Re-import dates", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
 			return err
@@ -41,7 +41,7 @@ const (
 )
 
 func (a *App) recoverMissing(sourceID string) error {
-	return a.start("Recover missing dates", func(ctx context.Context) error {
+	return a.startCatalogJob("Recover missing dates", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
 			return err

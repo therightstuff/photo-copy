@@ -311,17 +311,19 @@
           ><button id="labels" class="secondary" disabled>Edit details</button
           ><button id="migrate" disabled>Migrate selection</button>
         </div>
-        <nav class="pagination pagination-before" aria-label="Pagination before media">
-          <button id="previous-top" class="secondary">Previous</button
-          ><span id="page-top">No media yet</span
-          ><button id="next-top" class="secondary">Next</button>
-        </nav>
-        <div id="cards" class="cards" aria-live="polite"></div>
-        <nav class="pagination" aria-label="Pagination after media">
-          <button id="previous" class="secondary">Previous</button
-          ><span id="page">No media yet</span
-          ><button id="next" class="secondary">Next</button>
-        </nav>
+        <div id="gallery">
+          <nav class="pagination" aria-label="Pagination before media">
+            <button id="previous-top" class="secondary">Previous</button
+            ><span id="page-top">No media yet</span
+            ><button id="next-top" class="secondary">Next</button>
+          </nav>
+          <div id="cards" class="cards" tabindex="0" role="region" aria-label="Media gallery" aria-live="polite"></div>
+          <nav class="pagination" aria-label="Pagination after media">
+            <button id="previous" class="secondary">Previous</button
+            ><span id="page">No media yet</span
+            ><button id="next" class="secondary">Next</button>
+          </nav>
+        </div>
       </section>
 
     </main>
@@ -428,9 +430,12 @@
     </dialog>
     <datalist id="known-tags"></datalist
     ><datalist id="known-categories"></datalist>
-    <footer>
-      Original Takeout ZIPs remain your export backup. Nothing here deletes
-      Google Photos or S3 objects.
+    <footer class="change-bar">
+      <button id="undo" class="secondary" aria-keyshortcuts="Control+z Meta+z" disabled>↶ Undo</button>
+      <button id="redo" class="secondary" aria-keyshortcuts="Control+Shift+z Meta+Shift+z" disabled>↷ Redo</button>
+      <span id="change-feedback" role="status"></span>
+      <span class="backup-note">Original Takeout ZIPs remain your export backup. Nothing here deletes
+      Google Photos or S3 objects.</span>
     </footer>
     <script src="/picker.js" defer></script>
   </body>

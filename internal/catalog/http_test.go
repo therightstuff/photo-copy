@@ -409,3 +409,77 @@ func TestHTTPReviewTrashAndRestore(t *testing.T) {
 		t.Fatalf("restored item: %+v", got)
 	}
 }
+
+func TestHTTPUndoRedoCatalogChanges(t *testing.T) {
+	a := openTest(t, newFake())
+	first := source(t, a)
+	second := Item{Asset: Asset{ID: strings.Repeat("b", 64), Name: "second.jpg", Title: "Second", Category: "Travel"}, Ready: true}
+	if err := a.store.Put(second); err != nil {
+		t.Fatal(err)
+	}
+	host := "127.0.0.1:8787"
+	h := a.Handler(host)
+	post := func(path, body string, want int) {
+		t.Helper()
+		w := request(h, "POST", "/api/"+path, host, "http://"+host, "", body)
+		if w.Code != want {
+			t.Fatalf("%s: got %d, want %d: %s", path, w.Code, want, w.Body.String())
+		}
+	}
+	options := func() map[string]changeOption {
+		t.Helper()
+		w := request(h, "GET", "/api/items", host, "", "", "")
+		var page struct{ Changes map[string]changeOption }
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page.Changes
+	}
+	replay := func(action string) {
+		t.Helper()
+		post("changes", `{"action":"`+action+`","id":"`+options()[action].ID+`"}`, 200)
+	}
+	get := func(id string) Item {
+		t.Helper()
+		item, err := a.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	post("edit", `{"ids":["`+first.ID+`","`+second.ID+`"],"category":"Family","tags":["Trip"]}`, 200)
+	editID := options()["undo"].ID
+	post("review", `{"id":"`+first.ID+`","action":"trash"}`, 200)
+	post("changes", `{"action":"undo","id":"`+editID+`"}`, 409)
+	replay("undo")
+	if i := get(first.ID); i.Trashed || !i.Ready || i.Category != "Family" {
+		t.Fatalf("undo trash: %+v", i)
+	}
+	replay("undo")
+	if i := get(first.ID); i.Ready || i.Category != "" || i.Edited || i.Revision != first.Revision {
+		t.Fatalf("undo edit: %+v", i)
+	}
+	if i := get(second.ID); !i.Ready || i.Category != "Travel" || i.Dirty {
+		t.Fatalf("undo batch: %+v", i)
+	}
+	replay("redo")
+	replay("redo")
+	if !get(first.ID).Trashed || get(second.ID).Category != "Family" {
+		t.Fatal("redo lost batch changes")
+	}
+	replay("undo")
+	post("review", `{"id":"`+first.ID+`","action":"unreviewed"}`, 200)
+	if options()["redo"].ID != "" {
+		t.Fatal("new action retained redo")
+	}
+	replay("undo")
+	if !get(first.ID).Ready {
+		t.Fatal("undo readiness")
+	}
+	post("migrate", `{"ids":["`+first.ID+`"]}`, 202)
+	waitJob(t, a)
+	if len(options()) != 0 || !get(first.ID).Migrated {
+		t.Fatal("migration must invalidate old snapshots")
+	}
+	post("changes", `{"action":"undo","id":"`+editID+`"}`, 409)
+}
