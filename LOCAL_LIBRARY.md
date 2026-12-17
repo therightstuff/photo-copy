@@ -102,7 +102,15 @@ not a multiuser or LAN server. Local processes can access the app.
    Choose **Import** to extract the ZIPs and recover capture dates in one job.
    Keep all ZIP parts together so dates can be read from sidecars in other
    parts. The job also checks dates in duplicate year-folder copies and
-   can match a JPEG whose XMP was rewritten during import.
+   can match a JPEG whose XMP was rewritten during import. For JPEGs with
+   no reliable date, it also compares decoded pixels against dated copies,
+   including photos exported as `[UNSET].jpg`. A shared filename or similar
+   appearance alone cannot establish a match.
+
+   For an existing import, select its source and choose **Recover missing dates**.
+   This scans the source ZIPs for matching copies of flagged JPEGs. It updates
+   the catalog and extracted file times without replacing media or changing
+   manual dates. Review the remaining **Import warnings** for unresolved copies.
    If the workspace has media or catalog data, choose an import mode.
 
    - **Clean import** clears all local media across every source, including
@@ -481,9 +489,11 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 
 ### Review activity
 
-**Activity** stays below the header during work. Takeout shows the number of
+**Activity** shows the current phase below the header. Choose **Hide** to
+temporarily hide a running job and **Show activity** to bring it back. The
+result returns automatically when work finishes. Takeout shows the number of
 files processed once scanning establishes the total. The final summary separates
-extracted, skipped and failed files. Catalog registration follows extraction.
+extracted, skipped and failed files. After extraction the app indexes files, checks capture dates and updates the workspace.
 
 Expand **Activity log** to review the output. Choose **Warnings and errors**
 under **Log level** to focus on problems, or choose an individual level.

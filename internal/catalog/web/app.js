@@ -221,13 +221,13 @@ function edit(ids) {
 }
 function jobSummary(job) {
   let outcome = "finished";
-  if (job.running) outcome = job.detail ? "registering media" : "running";
+  if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase || "running";
   else if (job.cancelled) outcome = "cancelled";
   else if (job.error) outcome = "failed";
   else if (job.warnings) outcome = "finished with warnings";
   const parts = [job.kind + " " + outcome];
   if (job.detail) parts.push(job.detail);
-  else if (job.total) parts.push(job.done + "/" + job.total);
+  if (job.total && (!job.detail || (job.running && job.phase === "Checking capture dates"))) parts.push(job.done + "/" + job.total);
   if (job.warnings) parts.push(job.warnings + (job.warnings === 1 ? " warning" : " warnings"));
   return parts.join(" · ");
 }
@@ -318,6 +318,7 @@ function logViewer(container) {
   };
 }
 
+let hiddenRunningJob;
 let currentJob;
 let updateLog;
 function renderActivity(job) {
@@ -325,7 +326,9 @@ function renderActivity(job) {
   const changed = currentJob?.id !== job.id;
   const wasRunning = currentJob?.running;
   currentJob = job;
-  $("activity").hidden = !job.id || job.dismissed === true;
+  const temporarilyHidden = job.running && hiddenRunningJob === job.id && !job.duplicate;
+  $("show-activity").hidden = !temporarilyHidden;
+  $("activity").hidden = !job.id || job.dismissed === true || temporarilyHidden;
   if (changed) {
     $("job-details").open = !!job.id && !job.dismissed &&
       sessionStorage.getItem("expanded-job") === job.id;
@@ -338,11 +341,11 @@ function renderActivity(job) {
   $("job").classList.toggle("error", !!job.error);
   $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");
   $("job-error").hidden = !$("job-error").textContent;
-  $("activity-dismiss").hidden = job.running;
+  $("activity-dismiss").textContent = job.running ? "Hide" : "Dismiss";
   $("poll-label").hidden = !job.running;
   $("progress").hidden = !job.running;
   $("progress").max = Math.max(1, job.total);
-  if (!job.total || job.detail) $("progress").removeAttribute("value");
+  if (!job.total || (job.detail && job.phase !== "Checking capture dates")) $("progress").removeAttribute("value");
   else $("progress").value = job.done;
   if ($("job-details").open && (job.running || wasRunning)) updateLog?.(job);
 }
@@ -355,8 +358,17 @@ $("job-details").ontoggle = () => {
   updateLog ??= logViewer($("job-log"));
   updateLog(currentJob);
 };
+$("show-activity").onclick = () => {
+  hiddenRunningJob = null;
+  renderActivity(currentJob);
+};
 $("activity-dismiss").onclick = () =>
   action(async () => {
+    if (currentJob.running) {
+      hiddenRunningJob = currentJob.id;
+      renderActivity(currentJob);
+      return;
+    }
     const job = await api("activity/" + currentJob.id + "/dismiss", {});
     if (currentJob.id === job.id) renderActivity(job);
   });
@@ -409,7 +421,7 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("import-selected").disabled = busy || !savedSources.active;
+  $("recover-missing").disabled = $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
@@ -420,7 +432,7 @@ async function status() {
 }
 function schedule() {
   clearTimeout(timer);
-  const delay = Number($("poll").value) || (busy && currentJob.kind === "Import Takeout" ? 2000 : 0);
+  const delay = Number($("poll").value) || (busy && ["Import Takeout", "Recover missing dates"].includes(currentJob.kind) ? 2000 : 0);
   if (delay)
     timer = setTimeout(async () => {
       await action(status);
@@ -557,6 +569,11 @@ async function startImport(plan, mode) {
     $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
+$("recover-missing").onclick = () =>
+  action(async () => {
+    await api("recover-missing", { sourceId: savedSources.active });
+    await status();
+  });
 $("import-selected").onclick = () =>
   action(async () => {
     if (requestingImport || importDialog.open) return;

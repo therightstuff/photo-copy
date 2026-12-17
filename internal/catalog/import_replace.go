@@ -118,10 +118,12 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	}
 	a.jobMu.Lock()
 	a.job.Detail = fmt.Sprintf("%d extracted", result.Succeeded)
+	a.job.Phase = "Indexing media"
 	a.jobMu.Unlock()
-	if err := a.recoverDates(ctx, source, stage, items, false); err != nil {
+	if err := a.recoverDates(ctx, source, stage, items, importRecovery); err != nil {
 		return err
 	}
+	a.setPhase("Updating workspace")
 	if mode == "combine" {
 		if err := a.keepKnownDates(ctx, stage, items); err != nil {
 			return err

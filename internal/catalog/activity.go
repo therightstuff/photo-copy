@@ -19,6 +19,7 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	Phase        string           `json:"phase,omitempty"`
 	Duplicate    *duplicatePrompt `json:"duplicate,omitempty"`
 	ID           string           `json:"id"`
 	Kind         string           `json:"kind"`
@@ -104,6 +105,12 @@ func (a *App) activityLogger() *logging.Logger {
 	return logging.New(false, io.MultiWriter(activityWriter{a}, os.Stderr))
 }
 
+func (a *App) setPhase(phase string) {
+	a.jobMu.Lock()
+	defer a.jobMu.Unlock()
+	a.job.Phase = phase
+}
+
 func (a *App) start(kind string, fn func(context.Context) error) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
@@ -133,6 +140,7 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 		a.jobMu.Lock()
 		defer a.jobMu.Unlock()
 		a.job.Running = false
+		a.job.Phase = ""
 		a.job.Cancelled = cancelled
 		if err != nil {
 			a.job.Error = err.Error()

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/briandeitte/photo-copy/internal/google"
 	"github.com/briandeitte/photo-copy/internal/jpegmeta"
@@ -23,17 +24,38 @@ func (a *App) ReimportSource() error {
 		if err != nil {
 			return err
 		}
-		return a.recoverDates(ctx, source, "", nil, true)
+		return a.recoverDates(ctx, source, "", nil, legacyRepair)
 	})
 }
 
 func (a *App) reimportDates(ctx context.Context, source TakeoutSource) error {
-	return a.recoverDates(ctx, source, "", nil, false)
+	return a.recoverDates(ctx, source, "", nil, importRecovery)
+}
+
+type recoveryMode int
+
+const (
+	importRecovery recoveryMode = iota
+	legacyRepair
+	missingJPEGs
+)
+
+func (a *App) recoverMissing(sourceID string) error {
+	return a.start("Recover missing dates", func(ctx context.Context) error {
+		source, err := a.selectedSource()
+		if err != nil {
+			return err
+		}
+		if source.ID != sourceID {
+			return fmt.Errorf("selected source changed")
+		}
+		return a.recoverDates(ctx, source, "", nil, missingJPEGs)
+	})
 }
 
 // Staged imports repair both the catalog and file times before publication.
 // Standalone legacy repairs remain catalog-only.
-func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage string, staged map[string]Item, allowZIP bool) error {
+func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage string, staged map[string]Item, mode recoveryMode) error {
 	each := a.store.Each
 	if staged != nil {
 		each = func(fn func(Item) error) error {
@@ -46,6 +68,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		}
 	}
 	items := make(map[string]Item)
+	pixels := make(jpegmeta.PixelIndex)
 	sizes := make(map[uint64]bool)
 	fromFileTime := make(map[string]bool)
 	fingerprints := make(map[string]string)
@@ -58,11 +81,28 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		if item.DateEdited || item.Conflict || item.Size <= 0 {
 			return nil
 		}
+		if mode == missingJPEGs && !slices.ContainsFunc(item.Warnings, unverifiedDate) {
+			return nil
+		}
 		if path, matches := a.importedDatePath(item, source, stage); path != "" {
+			unverified := matches && isJPEG(path) && slices.ContainsFunc(item.Warnings, unverifiedDate)
+			if mode == missingJPEGs && !unverified {
+				return nil
+			}
+			if unverified {
+				file, err := a.root.Open(path)
+				if err != nil {
+					return err
+				}
+				pixels.Add(ctx, file, item.ID)
+				if err := file.Close(); err != nil {
+					return err
+				}
+			}
 			items[item.ID] = item
 			sizes[uint64(item.Size)] = true
 			fromFileTime[item.ID] = matches
-			if isJPEG(path) {
+			if mode != missingJPEGs && isJPEG(path) {
 				if fingerprint := a.importedJPEGFingerprint(ctx, item.ID, path); fingerprint != "" {
 					for _, itemPath := range item.Paths {
 						if relative, ok := strings.CutPrefix(filepath.ToSlash(itemPath), sourcePrefix); ok {
@@ -85,18 +125,32 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	dates := make(map[string]google.TakeoutDate)
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
+		a.setPhase("Checking capture dates")
 		log.Info("[catalog] Checking capture dates in %s", source.Name)
 		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, relativePath string, date google.TakeoutDate) error {
 			// ZIP times must never undo an embedded video, filename or upload date.
-			if date.Source == google.TakeoutZIPDate && !allowZIP {
+			if date.Source == google.TakeoutZIPDate && mode != legacyRepair {
 				return nil
 			}
-			if !sizes[f.UncompressedSize64] && (!isJPEG(f.Name) || len(fingerprints) == 0) {
-				return nil
+			var ids []string
+			if mode != missingJPEGs && (sizes[f.UncompressedSize64] || isJPEG(f.Name) && len(fingerprints) > 0) {
+				matches, err := matchReimportEntry(ctx, f, items, fingerprints, jpegPaths[filepath.ToSlash(relativePath)])
+				if err != nil {
+					return err
+				}
+				ids = append(ids, matches[:]...)
 			}
-			ids, err := matchReimportEntry(ctx, f, items, fingerprints, jpegPaths[filepath.ToSlash(relativePath)])
-			if err != nil {
-				return err
+			// Album placeholders may be baseline JPEGs while their dated originals
+			// are progressive. Neither the file hash nor stripping XMP matches those.
+			if len(pixels) > 0 && isJPEG(f.Name) && date.Source != google.TakeoutZIPDate {
+				r, err := f.Open()
+				if err != nil {
+					return err
+				}
+				ids = append(ids, pixels.Match(ctx, r)...)
+				if err := r.Close(); err != nil {
+					return err
+				}
 			}
 			for _, id := range ids {
 				if id == "" {
@@ -121,6 +175,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		}
 	}
 
+	a.setPhase("Applying capture dates")
 	var changes []Item
 	for id, date := range dates {
 		item := items[id]
@@ -133,6 +188,9 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		}
 		if staged != nil {
 			for _, path := range item.Paths {
+				if !strings.HasPrefix(filepath.ToSlash(path), sourcePrefix) {
+					continue
+				}
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -143,7 +201,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
 			staged[id] = item
 		}
-		if item.Date.Equal(date.Time) {
+		if item.Date.Equal(date.Time) && mode != missingJPEGs {
 			continue
 		}
 		item.Date = date.Time
@@ -153,17 +211,26 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		item.Dirty = true
 		item.Edited = true
 		item.Revision = revision()
+		if mode == missingJPEGs {
+			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
+			if err := a.saveRecoveredJPEG(ctx, sourcePrefix, item); err != nil {
+				return err
+			}
+		}
 		changes = append(changes, item)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if staged == nil && len(changes) > 0 {
+	if staged == nil && mode != missingJPEGs && len(changes) > 0 {
 		if err := a.store.PutMany(changes); err != nil {
 			return err
 		}
 	}
 	detail := fmt.Sprintf("%d dates corrected", len(changes))
+	if mode == missingJPEGs {
+		detail += fmt.Sprintf(" · %d still unresolved", len(items)-len(changes))
+	}
 	if len(ambiguous) > 0 {
 		detail += fmt.Sprintf(" · %d skipped with conflicting dates", len(ambiguous))
 	}
@@ -176,6 +243,42 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	}
 	a.jobMu.Unlock()
 	return nil
+}
+
+// Keep each repair retryable if a file or catalog write fails. A user may
+// have moved or changed a copy since the original import.
+func (a *App) saveRecoveredJPEG(ctx context.Context, prefix string, item Item) (err error) {
+	previous := map[string]time.Time{}
+	defer func() {
+		if err != nil {
+			for path, date := range previous {
+				err = errors.Join(err, a.root.Chtimes(path, date, date))
+			}
+		}
+	}()
+	for _, path := range item.Paths {
+		if !strings.HasPrefix(filepath.ToSlash(path), prefix) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		info, err := a.root.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || a.importedJPEGFingerprint(ctx, item.ID, path) == "" {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return fmt.Errorf("cannot verify imported JPEG %s", path)
+		}
+		if err := a.root.Chtimes(path, item.Date, item.Date); err != nil {
+			return err
+		}
+		previous[path] = info.ModTime()
+	}
+	return a.store.Put(item)
 }
 
 func (a *App) importedDatePath(item Item, source TakeoutSource, stage string) (string, bool) {
