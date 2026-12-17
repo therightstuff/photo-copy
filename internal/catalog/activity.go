@@ -107,8 +107,9 @@ func (a *App) activityLogger() *logging.Logger {
 
 func (a *App) setPhase(phase string) {
 	a.jobMu.Lock()
-	defer a.jobMu.Unlock()
 	a.job.Phase = phase
+	a.jobMu.Unlock()
+	a.activityLogger().Info("[catalog] %s", phase)
 }
 
 func (a *App) start(kind string, fn func(context.Context) error) error {

@@ -43,12 +43,18 @@ func WithCollisionReport(fn func(actual, requested string)) importOption {
 	return func(cfg *importConfig) { cfg.collision = fn }
 }
 
+// WithExtractionPhase labels this operation as one step of a larger import.
+func WithExtractionPhase() importOption {
+	return func(cfg *importConfig) { cfg.extractionPhase = true }
+}
+
 type importConfig struct {
-	collision     func(string, string)
-	dateWarnings  bool
-	progress      func(int, int)
-	afterExtract  func() // called after each successful file extraction; nil in production
-	beforeExtract func() // called before each extractFile call; nil in production
+	extractionPhase bool
+	collision       func(string, string)
+	dateWarnings    bool
+	progress        func(int, int)
+	afterExtract    func() // called after each successful file extraction; nil in production
+	beforeExtract   func() // called before each extractFile call; nil in production
 }
 
 // withAfterExtract returns an option that calls fn after each successful extraction.
@@ -77,7 +83,11 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 	}
 
 	result = transfer.NewResult("google-takeout", "import", outputDir)
-	log.Info("[google-takeout] Import started")
+	operation := "Import"
+	if cfg.extractionPhase {
+		operation = "Extraction"
+	}
+	log.Info("[google-takeout] %s started", operation)
 	defer func() {
 		result.Finish()
 		outcome := "completed successfully"
@@ -91,7 +101,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 		case len(result.Warnings) > 0:
 			outcome = "completed with warnings"
 		}
-		log.Info("[google-takeout] Import %s: extracted=%d, skipped=%d, failed=%d, expected=%d, warnings=%d", outcome, result.Succeeded, result.Skipped, result.Failed, result.Expected, len(result.Warnings))
+		log.Info("[google-takeout] %s %s: extracted=%d, skipped=%d, failed=%d, expected=%d, warnings=%d", operation, outcome, result.Succeeded, result.Skipped, result.Failed, result.Expected, len(result.Warnings))
 	}()
 
 	if err := os.MkdirAll(outputDir, 0755); err != nil {

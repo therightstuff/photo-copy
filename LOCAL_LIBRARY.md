@@ -493,7 +493,11 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 temporarily hide a running job and **Show activity** to bring it back. The
 result returns automatically when work finishes. Takeout shows the number of
 files processed once scanning establishes the total. The final summary separates
-extracted, skipped and failed files. After extraction the app indexes files, checks capture dates and updates the workspace.
+extracted, skipped and failed files. The extraction summary counts provisional warnings. The log announces indexing,
+date matching, workspace updates and cleanup as each phase starts. Only the
+final catalog message reports the import outcome. **Unverified dates** counts
+items still flagged for missing or conflicting capture dates after automatic
+recovery. Other warnings can remain even when this count is zero.
 
 Expand **Activity log** to review the output. Choose **Warnings and errors**
 under **Log level** to focus on problems, or choose an individual level.

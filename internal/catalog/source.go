@@ -189,7 +189,8 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 	defer func() { _ = root.Close() }()
 	log := a.activityLogger()
 	log.Info("[catalog] Scanning %s", source.Name)
-	result, importErr := google.ImportTakeout(ctx, source.Path, root.Name(), log, false, google.WithImportProgress(a.progress))
+	result, importErr := google.ImportTakeout(ctx, source.Path, root.Name(), log, false, google.WithExtractionPhase(), google.WithImportProgress(a.progress))
+	a.setPhase("Registering media in the workspace")
 	a.jobMu.Lock()
 	a.job.Warnings = len(result.Warnings)
 	a.job.Detail = fmt.Sprintf("%d extracted · %d skipped · %d failed", result.Succeeded, result.Skipped, result.Failed)
@@ -205,7 +206,6 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	log.Info("[catalog] Registering media in the workspace")
 	if err := a.discover(ctx); err != nil {
 		return err
 	}

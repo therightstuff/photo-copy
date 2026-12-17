@@ -77,6 +77,7 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	discard := true
 	defer func() {
 		if discard {
+			a.setPhase("Cleaning up temporary import files")
 			if err := a.root.RemoveAll(stage); err != nil {
 				a.activityLogger().Error("[catalog] Could not remove temporary import: %v", err)
 			}
@@ -91,13 +92,17 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	record := google.WithCollisionReport(func(actual, requested string) {
 		collisions[filepath.ToSlash(filepath.Join(relative, actual))] = filepath.ToSlash(filepath.Join(relative, requested))
 	})
-	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithImportProgress(a.progress), google.WithDateWarnings(), record)
+	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithExtractionPhase(), google.WithImportProgress(a.progress), google.WithDateWarnings(), record)
 	if err != nil {
 		return err
 	}
 	if result.Failed > 0 || result.Succeeded == 0 {
 		return fmt.Errorf("replacement import did not finish with usable media; the previous import was kept")
 	}
+	a.setPhase("Indexing media")
+	a.jobMu.Lock()
+	a.job.Detail = fmt.Sprintf("%d extracted", result.Succeeded)
+	a.jobMu.Unlock()
 	staged, err := a.root.OpenRoot(fresh)
 	if err != nil {
 		return err
@@ -116,10 +121,6 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	if !usable {
 		return fmt.Errorf("no usable media extracted; the previous library was kept")
 	}
-	a.jobMu.Lock()
-	a.job.Detail = fmt.Sprintf("%d extracted", result.Succeeded)
-	a.job.Phase = "Indexing media"
-	a.jobMu.Unlock()
 	if err := a.recoverDates(ctx, source, stage, items, importRecovery); err != nil {
 		return err
 	}
@@ -133,12 +134,16 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	if err != nil {
 		return err
 	}
-	warnings := 0
+	warnings, unresolved := 0, 0
 	for _, item := range items {
+		if slices.ContainsFunc(item.Warnings, unverifiedDate) || slices.Contains(item.Warnings, conflictingDate) {
+			unresolved++
+		}
 		warnings += len(item.Warnings)
 	}
 	a.jobMu.Lock()
 	a.job.Warnings = warnings
+	a.job.Detail += fmt.Sprintf(" · Unverified dates: %d", unresolved)
 	a.jobMu.Unlock()
 	applied := 0
 	for _, move := range moves {
@@ -169,10 +174,16 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 			}
 		}
 	}
+	if err == nil {
+		log.Info("[catalog] Workspace updated. Unverified dates: %d. Total warnings: %d", unresolved, warnings)
+	}
 	return err
 }
 
 func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source TakeoutSource, warnings []transfer.ValidationWarning) (map[string]Item, error) {
+	if a.onIndex != nil {
+		a.onIndex()
+	}
 	byPath := make(map[string][]string)
 	for _, warning := range warnings {
 		key := filepath.ToSlash(warning.File)

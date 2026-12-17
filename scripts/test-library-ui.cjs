@@ -239,7 +239,13 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         simulatedJob = { id: error ? "synthetic-failed-job" : "synthetic-job", kind: "Import", running, done: running ? 1 : 2, total: 2, error };
         await window.eval("status()");
         assert.equal($("activity").hidden, false, "activity remains until dismissed");
-        assert.equal($("activity-dismiss").hidden, running);
+        assert.equal($("activity-dismiss").textContent, running ? "Hide" : "Dismiss");
+        if (running) {
+          $("activity-dismiss").click();
+          assert($("activity").hidden);
+          $("show-activity").click();
+          assert(!$("activity").hidden);
+        }
         assert.equal($("progress").hidden, !running);
         const activityStyle = window.getComputedStyle($("activity"));
         assert.equal(activityStyle.position, "static", "activity flows beneath the header inside the sticky stack");
@@ -274,11 +280,13 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "imported card",
     );
     assert.equal($("total").textContent, "1");
-    assert.match($("job").textContent, /finished with warnings.*1 extracted.*1 warning/);
+    assert.match($("job").textContent, /finished with warnings.*1 extracted.*Unverified dates: 1.*2 warnings/);
     assert(!$("job").textContent.includes("0/0"));
     assert($("cards").textContent.includes("Import warnings"));
     $("job-details").open = true;
     await until(() => $("job-log").textContent.includes("parsing JSON sidecar"), "expand log");
+    assert.match($("job-log").textContent, /Extraction completed with warnings[^\n]*\n\[catalog\] Indexing media/);
+    assert.doesNotMatch($("job-log").textContent, /\[google-takeout\] Import completed/);
     function filterLog(container, level) {
       const select = container.querySelector(".log-filter select");
       select.value = level;
@@ -315,7 +323,8 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       }
     }
     for (const dialog of window.document.querySelectorAll("dialog")) {
-      const close = dialog.querySelector('[aria-label="Close"]');
+      const label = dialog.id === "duplicate" ? "Cancel import" : "Close";
+      const close = dialog.querySelector(`[aria-label="${label}"]`);
       assert.equal(close.textContent.trim(), "×", dialog.id);
     }
     $("history-title").click();
@@ -497,7 +506,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert($("known-tags").querySelector('option[value="family"]'));
     assert($("known-tags").querySelector('option[value="summer"]'));
     $("filters").elements.tag.value = "missing";
-    submit("filters");
+    $("filters").elements.tag.dispatchEvent(new window.Event("input", { bubbles: true }));
     await until(
       () => $("cards").textContent.includes("No media matches"),
       "empty filtered state",
@@ -505,7 +514,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert.equal($("cards").querySelectorAll(".thumbnail").length, 0);
     assertPagination("0 results", true, true);
     $("filters").elements.tag.value = "family";
-    submit("filters");
+    $("filters").elements.tag.dispatchEvent(new window.Event("input", { bubbles: true }));
     await until(
       () => $("cards").textContent.includes("photo.png"),
       "exact-tag query",
@@ -653,6 +662,10 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     const previousImport = (await (await window.fetch("/api/status")).json())
       .job.id;
     $("import-selected").click();
+    await until(() => $("import-confirm").open, "workspace options");
+    $("combine-import").click();
+    await until(() => $("duplicate").open, "shared photo");
+    $("rename-duplicate").click();
     await until(async () => {
       const s = await (await window.fetch("/api/status")).json();
       return s.job.id && s.job.id !== previousImport && !s.job.running;

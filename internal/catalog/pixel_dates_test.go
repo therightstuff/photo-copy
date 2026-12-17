@@ -108,6 +108,12 @@ func testPixelDates(t *testing.T, placeholder, original, different string) {
 				t.Fatalf("missing placeholder: %v", err)
 			}
 			job := a.jobState()
+			if mode == "clean" && (job.Warnings != 0 || !strings.Contains(job.Detail, "Unverified dates: 0")) {
+				t.Fatalf("clean import retained provisional warnings after recovery: %+v", job)
+			}
+			if (mode == "different" || mode == "conflict") && !strings.Contains(job.Detail, "Unverified dates: 1") {
+				t.Fatalf("clean import hid unresolved dates: %+v", job)
+			}
 			w := request(h, "POST", "/api/activity/"+job.ID+"/dismiss", host, "http://"+host, "", "{}")
 			if w.Code != http.StatusOK || !a.jobState().Dismissed || !strings.Contains(w.Body.String(), `"dismissed":true`) {
 				t.Fatalf("dismiss: %s", w.Body)

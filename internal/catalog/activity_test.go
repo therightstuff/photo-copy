@@ -265,3 +265,46 @@ func TestActivityLogPagesAndFailure(t *testing.T) {
 		t.Fatalf("failure missing from error-only log: %+v", filtered)
 	}
 }
+
+func TestHTTPImportLiveIndexingLog(t *testing.T) {
+	for _, tc := range []struct{ name, content, outcome string }{
+		{"warnings", "data", "completed with warnings"},
+		{"empty media", "", "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := openTest(t, nil)
+			settings, err := a.ConfigureSource("Test", takeoutFixture(t, map[string]string{"test.png": tc.content}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const host = "127.0.0.1:8787"
+			h := a.Handler(host)
+			readLog := func() string {
+				w := request(h, "GET", "/api/activity/"+a.jobState().ID+"/1", host, "", "", "")
+				var log string
+				if err := json.Unmarshal(w.Body.Bytes(), &log); err != nil {
+					t.Errorf("log response: %s", w.Body)
+				}
+				return log
+			}
+			// Observe the public live tail synchronously before indexing any files.
+			var live string
+			a.onIndex = func() { live = readLog() }
+			body := fmt.Sprintf(`{"sourceId":%q,"mode":"clean"}`, settings.Active)
+			w := request(h, "POST", "/api/import", host, "http://"+host, "", body)
+			if w.Code != http.StatusAccepted {
+				t.Fatal(w.Body)
+			}
+			waitJob(t, a)
+			if !strings.Contains(live, "[google-takeout] Extraction completed with warnings") ||
+				!strings.HasSuffix(live, "\n[catalog] Indexing media\n") || strings.Contains(live, "Import completed") || strings.Contains(live, "Import Takeout completed") {
+				t.Fatalf("unexpected live log before indexing: %s", live)
+			}
+			final := readLog()
+			_, tail, ok := strings.Cut(final, "[catalog] Cleaning up temporary import files\n")
+			if !ok || !strings.Contains(tail, "[catalog] Import Takeout "+tc.outcome) || strings.Count(final, "[catalog] Import Takeout ") != 2 {
+				t.Fatalf("unexpected terminal outcome: %s", final)
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,6 +57,21 @@ func TestHTTPWorkspaceImportChoices(t *testing.T) {
 		var status struct{ Job Job }
 		if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || status.Job.Duplicate == nil {
 			t.Fatalf("no duplicate prompt: %s", w.Body)
+		}
+		page := request(h, "GET", "/api/activity/"+status.Job.ID+"/1", host, "", "", "")
+		var log string
+		if err := json.Unmarshal(page.Body.Bytes(), &log); err != nil {
+			t.Fatal(err)
+		}
+		if !status.Job.Running || strings.Contains(log, "Import completed") || strings.Contains(log, "Import Takeout completed") {
+			t.Fatalf("premature completion while waiting for a choice: %s", log)
+		}
+		for _, phase := range []string{"Extraction completed with warnings", "Indexing media", "Preparing date matches", "Checking capture dates", "Applying capture dates", "Updating workspace"} {
+			_, rest, found := strings.Cut(log, phase)
+			if !found {
+				t.Fatalf("missing live phase %q in %s", phase, log)
+			}
+			log = rest
 		}
 		post("/choice", fmt.Sprintf(`{"id":%q,"choice":%q}`, status.Job.Duplicate.ID, choice))
 	}

@@ -42,6 +42,7 @@ type App struct {
 	jobMu       sync.Mutex
 	job         Job
 	choice      chan string
+	onIndex     func() // Optional notification before walking staged files.
 	onDuplicate func() // Optional notification after publishing a prompt.
 	logTail     []byte
 	wg          sync.WaitGroup

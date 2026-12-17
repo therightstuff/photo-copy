@@ -56,6 +56,7 @@ func (a *App) recoverMissing(sourceID string) error {
 // Staged imports repair both the catalog and file times before publication.
 // Standalone legacy repairs remain catalog-only.
 func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage string, staged map[string]Item, mode recoveryMode) error {
+	a.setPhase("Preparing date matches")
 	each := a.store.Each
 	if staged != nil {
 		each = func(fn func(Item) error) error {
@@ -126,7 +127,6 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
 		a.setPhase("Checking capture dates")
-		log.Info("[catalog] Checking capture dates in %s", source.Name)
 		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, relativePath string, date google.TakeoutDate) error {
 			// ZIP times must never undo an embedded video, filename or upload date.
 			if date.Source == google.TakeoutZIPDate && mode != legacyRepair {
@@ -180,7 +180,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	for id, date := range dates {
 		item := items[id]
 		if ambiguous[id] && staged != nil {
-			item.Warnings = append(item.Warnings, "Conflicting capture dates for matching copies. Check the date.")
+			item.Warnings = append(item.Warnings, conflictingDate)
 			staged[id] = item
 		}
 		if !fromFileTime[id] || ambiguous[id] {
@@ -301,6 +301,8 @@ func (a *App) importedDatePath(item Item, source TakeoutSource, stage string) (s
 	}
 	return candidate, false
 }
+
+const conflictingDate = "Conflicting capture dates for matching copies. Check the date."
 
 func unverifiedDate(w string) bool { return strings.HasSuffix(w, google.UnverifiedDate) }
 
