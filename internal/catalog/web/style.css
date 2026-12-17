@@ -628,11 +628,58 @@ footer {
   scrollbar-gutter: stable;
   padding: 3px;
 }
-.thumbnail {
+.media-frame {
   position: relative;
+  border-radius: 8px;
 }
-.thumbnail video {
-  pointer-events: none;
+#preview .media-frame {
+  width: fit-content;
+  max-width: 100%;
+  margin: 20px auto;
+}
+.open-preview {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.fullscreen-toggle {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  background: #192f35dc;
+  border: 1px solid #ffffff80;
+  font-size: 23px;
+  line-height: 1;
+}
+.fullscreen-toggle:hover {
+  background: #192f35;
+}
+.cards[data-scale="4"] .thumbnail:not(:fullscreen) .fullscreen-toggle {
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  min-height: 24px;
+  font-size: 18px;
+}
+.media-frame:fullscreen {
+  background: black;
+  border: none;
+  border-radius: 0;
+}
+.media-frame:fullscreen .open-preview {
+  display: none;
+}
+.media-frame:fullscreen :is(img, video) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  object-fit: contain;
 }
 .video-label {
   position: absolute;

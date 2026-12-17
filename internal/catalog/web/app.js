@@ -298,26 +298,68 @@ function videoPreview(item, controls) {
   return video;
 }
 
-function thumbnail(item) {
-  const button = node("button", undefined, "thumbnail");
-  button.type = "button";
-  button.setAttribute("aria-label", "Preview " + item.title);
-  button.addEventListener("click", () => edit([item.id]));
-  if (isVideo(item)) {
-    button.append(videoPreview(item, false), node("span", "▶ Video", "video-label"));
-    return button;
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !document.fullscreenElement?.matches(".media-frame")) return;
+  event.preventDefault();
+  document.fullscreenElement.querySelector(".fullscreen-toggle").click();
+});
+
+function mediaFrame(item, media, thumbnail = false) {
+  const frame = node("div", undefined, thumbnail ? "media-frame thumbnail" : "media-frame");
+  frame.append(media);
+  if (thumbnail) {
+    const preview = node("button", undefined, "open-preview");
+    preview.type = "button";
+    preview.setAttribute("aria-label", "Preview " + item.title);
+    preview.onclick = () => edit([item.id]);
+    if (isVideo(item)) preview.append(node("span", "▶ Video", "video-label"));
+    frame.append(preview);
   }
+
+  const toggle = node("button", undefined, "fullscreen-toggle");
+  toggle.type = "button";
+  function update() {
+    const active = document.fullscreenElement === frame;
+    toggle.title = active ? "Exit fullscreen" : "View fullscreen";
+    toggle.setAttribute("aria-label", toggle.title + " · " + item.title);
+    toggle.textContent = active ? "×" : "⛶";
+    if (thumbnail && isVideo(item)) {
+      if (media.controls && !active) media.pause();
+      media.controls = active;
+      media.muted = !active;
+    }
+  }
+  update();
+  frame.onfullscreenchange = update;
+  toggle.onclick = async () => {
+    try {
+      if (document.fullscreenElement === frame) await document.exitFullscreen();
+      else await frame.requestFullscreen();
+    } catch {
+      message("Fullscreen is unavailable in this browser.", true);
+    }
+  };
+  media.addEventListener("error", () => {
+    if (!document.fullscreenElement && (media.tagName === "IMG" || media.hasAttribute("src")))
+      toggle.remove();
+  });
+  frame.append(toggle);
+  return frame;
+}
+
+function thumbnail(item) {
+  if (isVideo(item)) return mediaFrame(item, videoPreview(item, false), true);
   const image = node("img");
   image.alt = "";
   image.setAttribute("loading", "lazy");
   image.setAttribute("decoding", "async");
   image.addEventListener("error", () => {
-    button.replaceChildren(node("span", "Preview unavailable"));
+    image.replaceWith(node("span", "Preview unavailable"));
   }, { once: true });
   image.src = "/api/media/" + item.id;
-  button.append(image);
-  return button;
+  return mediaFrame(item, image, true);
 }
+
 function edit(ids) {
   editing = ids;
   const item =
@@ -367,13 +409,13 @@ function edit(ids) {
     : "";
   $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
   if (item && isVideo(item)) {
-    $("preview").append(videoPreview(item, true));
+    $("preview").append(mediaFrame(item, videoPreview(item, true)));
   } else if (item) {
     const preview = node("img");
     preview.alt = item.title;
     preview.loading = "lazy";
     preview.src = "/api/media/" + item.id;
-    $("preview").append(preview);
+    $("preview").append(mediaFrame(item, preview));
   }
   $("keep-local").hidden = !item?.conflict;
   $("use-cloud").hidden = $("keep-local").hidden;

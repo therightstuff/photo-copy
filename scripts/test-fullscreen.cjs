@@ -1,0 +1,68 @@
+// Run with the same jsdom setup as test-library-ui.cjs.
+"use strict";
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { JSDOM } = require("jsdom");
+
+const asset = (name) => readFileSync(join(__dirname, "../internal/catalog/web", name), "utf8");
+const { window } = new JSDOM(asset("index.html"), { runScripts: "outside-only" });
+const { document } = window;
+window.IntersectionObserver = class {
+  observe() {}
+  disconnect() {}
+};
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+window.HTMLMediaElement.prototype.pause = function () { this.pausedByApp = true; };
+window.HTMLElement.prototype.requestFullscreen = function () {
+  document.fullscreenElement = this;
+  this.onfullscreenchange();
+};
+document.exitFullscreen = () => {
+  const frame = document.fullscreenElement;
+  document.fullscreenElement = null;
+  frame.onfullscreenchange();
+};
+
+async function test() {
+  const items = ["photo.png", "clip.mp4"].map((name, i) => ({
+    name, title: name, id: String(i), date: "2020-01-01", size: 500,
+  }));
+  window.fetch = async (url) => {
+    if (!url.startsWith("/api/items?")) return new Promise(() => {});
+    return { ok: true, json: async () => ({
+      items, offset: 0, total: 2, matched: 2, limit: 40, tags: [], categories: [],
+    }) };
+  };
+  await window.eval(asset("app.js") + "\nload();");
+  const editor = document.querySelector("#editor");
+  const cards = document.querySelectorAll(".thumbnail");
+  assert.equal(cards.length, items.length);
+  assert(cards[0].querySelector("img"));
+  assert(cards[1].querySelector("video"));
+  for (const card of cards) {
+    for (const editing of [false, true]) {
+      if (editing) card.querySelector(".open-preview").click();
+      const frame = editing ? editor.querySelector(".media-frame") : card;
+      const toggle = frame.querySelector(".fullscreen-toggle");
+      const video = frame.querySelector("video");
+      for (const escape of [false, true]) {
+        toggle.click();
+        assert.equal(document.fullscreenElement, frame);
+        assert.equal(toggle.title, "Exit fullscreen");
+        if (video) assert(video.controls);
+        if (escape) document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+        else toggle.click();
+        assert.equal(document.fullscreenElement, null);
+        assert.equal(toggle.title, "View fullscreen");
+        assert.equal(editor.open, editing);
+        if (video) {
+          assert.equal(video.controls, editing);
+          assert.equal(!!video.pausedByApp, !editing);
+        }
+      }
+      editor.open = false;
+    }
+  }
+}
+test().finally(() => window.close());
