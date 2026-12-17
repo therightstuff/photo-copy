@@ -65,7 +65,7 @@ func (a *App) saveChange(label string, before, after []Item) error {
 	count := 0
 	for n := len(h.entries) - 1; n >= 0; n-- {
 		count += len(h.entries[n].before)
-		if count > 1000 || len(h.entries)-n > 50 {
+		if count > 2*maxSelection || len(h.entries)-n > 50 {
 			h.entries = slices.Delete(h.entries, 0, n+1)
 			break
 		}

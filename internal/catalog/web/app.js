@@ -102,24 +102,31 @@ document.addEventListener("keydown", (event) => {
 function selectionState() {
   updateHistoryButtons();
   $("selected").textContent = selected.size + " selected";
+  const selection = [...selected.values()];
+  const restore = selection.some((item) => item.trashed);
+  $("trash-selection").textContent = restore ? "Restore selection" : "Trash selection";
+  $("trash-selection").disabled = busy || !selected.size;
+  $("ready-selection").disabled = busy || restore || !selection.some((item) => !item.ready);
   $("labels").disabled = busy || !selected.size;
-  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || [...selected.values()].some((i) => !i.ready || i.trashed);
+  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || selection.some((i) => !i.ready || i.trashed);
   $("select-page").checked =
     page.items.length > 0 && page.items.every((i) => selected.has(i.id));
 }
-async function load(offset = page.offset) {
+async function load(offset = page.offset, limit = page.limit, anchor = null) {
   const query = new URLSearchParams(new FormData($("filters")));
   query.set("offset", offset);
+  query.set("limit", limit);
   for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
   const sequence = ++loadSequence;
   const result = await api("items?" + query);
   if (sequence !== loadSequence) return;
   if (!result.items.length && result.matched && offset >= result.matched)
-    return load(Math.floor((result.matched - 1) / result.limit) * result.limit);
+    return load(Math.floor((result.matched - 1) / result.limit) * result.limit, result.limit);
   const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
   if (!replaying) $("change-feedback").textContent = "";
   page = result;
   videoObserver.disconnect();
+  $("cards").dataset.scale = Math.sqrt(page.limit / 40);
   for (const item of page.items)
     if (selected.has(item.id)) selected.set(item.id, item);
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
@@ -130,11 +137,16 @@ async function load(offset = page.offset) {
     const card = node("article", undefined, "card");
     const top = node("div", undefined, "card-top");
     const label = node("label", undefined, "check");
-    const check = node("input");
+    const check = node("input", undefined, "select-item");
     check.type = "checkbox";
     check.checked = selected.has(item.id);
     check.setAttribute("aria-label", "Select " + item.title);
     check.addEventListener("change", () => {
+      if (check.checked && selected.size >= 640) {
+        check.checked = false;
+        message("Select up to 640 items at a time.", true);
+        return;
+      }
       if (check.checked) selected.set(item.id, item);
       else selected.delete(item.id);
       selectionState();
@@ -156,7 +168,9 @@ async function load(offset = page.offset) {
       ready.type = "checkbox";
       ready.checked = item.ready;
       ready.onchange = () => changeReview(ready, ready.checked ? "ready" : "unreviewed");
-      readyLabel.append(ready, "Ready for migration");
+      ready.setAttribute("aria-label", "Ready for migration");
+      readyLabel.title = "Ready for migration";
+      readyLabel.append(ready, page.limit === 40 ? "Ready for migration" : "Ready");
       review.append(readyLabel);
     }
     const trash = node("button", item.trashed ? "Restore" : "🗑", "secondary");
@@ -179,6 +193,11 @@ async function load(offset = page.offset) {
     }
     const name = node("button", item.title, "media-name");
     name.addEventListener("click", () => edit([item.id]));
+    if (page.limit > 40) {
+      name.title = item.title;
+      card.append(top, thumbnail(item), name, review);
+      return card;
+    }
     card.append(
       top,
       ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name) || isVideo(item)
@@ -219,7 +238,8 @@ async function load(offset = page.offset) {
     return card;
   });
   $("cards").replaceChildren(...cards);
-  $("cards").scrollTop = scrollTop;
+  const target = anchor && cards[page.items.findIndex((item) => item.id === anchor)];
+  $("cards").scrollTop = target ? target.offsetTop - cards[0].offsetTop : scrollTop;
   if (!cards.length)
     $("cards").append(
       node(
@@ -233,6 +253,8 @@ async function load(offset = page.offset) {
     $("page" + suffix).textContent = page.matched
       ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.matched)} of ${page.matched}`
       : "0 results";
+    $("smaller" + suffix).disabled = page.limit === 640;
+    $("larger" + suffix).disabled = page.limit === 40;
     $("previous" + suffix).disabled = !page.offset;
     $("next" + suffix).disabled = page.offset + page.limit >= page.matched;
   }
@@ -243,11 +265,38 @@ function isVideo(item) {
 }
 const videoObserver = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
-    if (!isIntersecting || !target.isConnected) continue;
-    videoObserver.unobserve(target);
-    target.src = target.dataset.src;
+    if (!target.isConnected) continue;
+    if (isIntersecting) target.src = target.dataset.src;
+    else if (target.hasAttribute("src")) {
+      target.removeAttribute("src");
+      target.load();
+    }
   }
 }, { rootMargin: "150px" });
+
+function videoPreview(item, controls) {
+  const video = node("video");
+  video.controls = controls;
+  video.muted = !controls;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.onloadedmetadata = () => {
+    if (video.duration > 0) video.currentTime = Math.min(0.1, video.duration / 2);
+  };
+  video.onerror = () => {
+    if (video.hasAttribute("src")) {
+      videoObserver.unobserve(video);
+      video.replaceWith(node("span", "Preview unavailable"));
+    }
+  };
+  const src = "/api/media/" + item.id;
+  if (controls) video.src = src;
+  else {
+    video.dataset.src = src;
+    videoObserver.observe(video);
+  }
+  return video;
+}
 
 function thumbnail(item) {
   const button = node("button", undefined, "thumbnail");
@@ -255,17 +304,7 @@ function thumbnail(item) {
   button.setAttribute("aria-label", "Preview " + item.title);
   button.addEventListener("click", () => edit([item.id]));
   if (isVideo(item)) {
-    const video = node("video");
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-    video.dataset.src = "/api/media/" + item.id + "#t=0.1";
-    video.onloadedmetadata = () => {
-      if (video.duration > 0) video.currentTime = Math.min(0.1, video.duration / 2);
-    };
-    video.onerror = () => button.replaceChildren(node("span", "▶ Video · Preview unavailable"));
-    button.append(video, node("span", "▶ Video", "video-label"));
-    videoObserver.observe(video);
+    button.append(videoPreview(item, false), node("span", "▶ Video", "video-label"));
     return button;
   }
   const image = node("img");
@@ -282,7 +321,7 @@ function thumbnail(item) {
 function edit(ids) {
   editing = ids;
   const item =
-    ids.length === 1 ? page.items.find((i) => i.id === ids[0]) : null;
+    ids.length === 1 ? page.items.find((i) => i.id === ids[0]) ?? selected.get(ids[0]) : null;
   $("edit-title").textContent = item
     ? item.name
     : `Edit ${ids.length} selected items`;
@@ -327,16 +366,12 @@ function edit(ids) {
     ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
     : "";
   $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
-  if (item) {
-    const video = isVideo(item);
-    const preview = node(video ? "video" : "img");
-    if (video) {
-      preview.controls = true;
-      preview.preload = "none";
-    } else {
-      preview.alt = item.title;
-      preview.loading = "lazy";
-    }
+  if (item && isVideo(item)) {
+    $("preview").append(videoPreview(item, true));
+  } else if (item) {
+    const preview = node("img");
+    preview.alt = item.title;
+    preview.loading = "lazy";
     preview.src = "/api/media/" + item.id;
     $("preview").append(preview);
   }
@@ -782,18 +817,48 @@ $("refresh").onclick = () =>
     message("");
     await status();
   });
+function resizeThumbnails(limit) {
+  const gallery = $("cards");
+  const index = Math.max(0, [...gallery.children].findIndex(
+    (card) => card.offsetTop + card.offsetHeight > gallery.scrollTop,
+  ));
+  const offset = Math.floor((page.offset + index) / limit) * limit;
+  action(() => load(offset, limit, page.items[index]?.id));
+}
 for (const suffix of ["", "-top"]) {
+  $("smaller" + suffix).onclick = () => resizeThumbnails(page.limit * 4);
+  $("larger" + suffix).onclick = () => resizeThumbnails(page.limit / 4);
   $("previous" + suffix).onclick = () =>
     action(() => load(Math.max(0, page.offset - page.limit)));
   $("next" + suffix).onclick = () => action(() => load(page.offset + page.limit));
 }
 $("select-page").onchange = (e) => {
+  if (e.target.checked && selected.size + page.items.filter((i) => !selected.has(i.id)).length > 640) {
+    e.target.checked = false;
+    message("Select up to 640 items at a time.", true);
+    return;
+  }
   for (const i of page.items) {
     if (e.target.checked) selected.set(i.id, i);
     else selected.delete(i.id);
   }
-  action(() => load());
+  for (const input of $("cards").querySelectorAll(".select-item"))
+    input.checked = e.target.checked;
+  selectionState();
 };
+async function reviewSelection(operation) {
+  const ids = [...selected.keys()];
+  await api("review", { ids, action: operation });
+  for (const id of ids) {
+    if (operation !== "ready") selected.delete(id);
+    else if (selected.has(id)) selected.get(id).ready = true;
+  }
+  message("");
+  await load();
+}
+$("ready-selection").onclick = () => action(() => reviewSelection("ready"));
+$("trash-selection").onclick = () => action(() =>
+  reviewSelection([...selected.values()].some((item) => item.trashed) ? "restore" : "trash"));
 $("labels").onclick = () => edit([...selected.keys()]);
 $("migrate").onclick = () =>
   action(async () => {

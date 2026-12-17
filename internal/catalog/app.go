@@ -254,31 +254,38 @@ func (a *App) edit(change metadataEdit) error {
 	return a.saveChange("edit details", before, items)
 }
 
-func (a *App) review(id, action string) error {
+func (a *App) review(ids []string, action string) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
 	defer a.gate.Unlock()
-	item, err := a.store.Get(id)
-	if err != nil {
-		return err
-	}
-	before := item
-	switch action {
-	case "trash", "restore":
-		item.Trashed = action == "trash"
-	case "ready", "unreviewed":
-		if item.Trashed || item.Migrated {
-			return fmt.Errorf("only active, unmigrated media can change readiness")
+	var before, after []Item
+	for _, id := range ids {
+		item, err := a.store.Get(id)
+		if err != nil {
+			return err
 		}
-		item.Ready = action == "ready"
-	default:
-		return fmt.Errorf("unknown review action")
+		original := item
+		switch action {
+		case "trash", "restore":
+			item.Trashed = action == "trash"
+		case "ready", "unreviewed":
+			if item.Trashed || (item.Migrated && action == "unreviewed") {
+				return fmt.Errorf("only active, unmigrated media can change readiness")
+			}
+			item.Ready = action == "ready"
+		default:
+			return fmt.Errorf("unknown review action")
+		}
+		if item.Ready != original.Ready || item.Trashed != original.Trashed {
+			before = append(before, original)
+			after = append(after, item)
+		}
 	}
-	if item.Ready == before.Ready && item.Trashed == before.Trashed {
+	if len(after) == 0 {
 		return nil
 	}
-	return a.saveChange(action, []Item{before}, []Item{item})
+	return a.saveChange(action, before, after)
 }
 
 // Migrate uploads only selected items and saves their metadata after verification.

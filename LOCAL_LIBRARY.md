@@ -129,14 +129,19 @@ not a multiuser or LAN server. Local processes can access the app.
    Switching also selects that source in the library filter. Choose **All sources**
    to see the combined library. Search by title, description, filename, album path, category, or tag.
    Filter by exact tag/category, date, and migration state. Source-filtered totals
-   show that source's unique media; results are paginated, 40 items per page.
+   show that source's unique media. Use **−** and **+** in either pagination
+   bar to halve or double thumbnail width. Full, half, and quarter widths
+   show up to 40, 160, and 640 items per page respectively.
    Scroll inside the gallery to keep **Previous** and **Next** in view.
-   Video thumbnails use a frame near the start when your browser can decode
+   Video cards and the editor show a frame near the start when your browser can decode
    the file. Loading these previews can incur cloud reads for remote media.
    **Sort by** sets the primary order and defaults to newest timestamp first.
    Each **Then by** field breaks ties in the preceding fields.
    New media starts **Unreviewed**. Check **Ready for migration** or save an
    edit (including a batch edit) to mark it ready. Uncheck it to undo approval.
+   Select up to 640 items across pages and choose **Mark ready for migration**
+   or **Trash selection**. In the Trash filter, use **Restore selection**.
+   Each action can be undone as a batch.
    Every selected item must be ready or already migrated to start a migration.
    The trash button on a card or at the bottom left of its editor hides
    the item across sources without deleting files or cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
@@ -170,7 +175,7 @@ choices. A batch edit counts as one change. Text fields keep their usual
 editing shortcuts. A new change clears redo.
 
 History is shared by tabs connected to the running app. It keeps up to 50
-changes covering up to 1,000 item snapshots per direction. Restarting the app
+changes covering up to 1,280 item snapshots per direction. Restarting the app
 or starting an import, date recovery, migration, or cloud refresh clears history.
 Undo never reverses cloud writes or removes saved category suggestions.
 

@@ -3,6 +3,7 @@ package catalog
 import (
 	"archive/zip"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -482,4 +483,66 @@ func TestHTTPUndoRedoCatalogChanges(t *testing.T) {
 		t.Fatal("migration must invalidate old snapshots")
 	}
 	post("changes", `{"action":"undo","id":"`+editID+`"}`, 409)
+}
+
+func TestHTTPGallerySizesAndBatchReview(t *testing.T) {
+	a := openTest(t, nil)
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	items := make([]Item, 641)
+	ids := make([]string, len(items))
+	for n := range items {
+		ids[n] = fmt.Sprintf("%064x", n)
+		items[n] = Item{Asset: Asset{ID: ids[n], Name: "photo.jpg", Title: "Photo"}}
+	}
+	if err := a.store.PutMany(items); err != nil {
+		t.Fatal(err)
+	}
+	check := func(query string, want int) {
+		t.Helper()
+		if got := len(listSortedItems(t, a, query)); got != want {
+			t.Fatalf("%s: got %d items, want %d", query, got, want)
+		}
+	}
+	check("", 40)
+	check("?limit=160", 160)
+	check("?limit=640", 640)
+	check("?limit=640&offset=640", 1)
+	check("?limit=999999", 40)
+	review := func(action string, selection []string, want int) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"ids": selection, "action": action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := request(h, "POST", "/api/review", host, "http://"+host, "", string(body))
+		if w.Code != want {
+			t.Fatalf("%s: got %d, want %d: %s", action, w.Code, want, w.Body)
+		}
+	}
+	undo := func() {
+		t.Helper()
+		id := a.changes.options()["undo"].ID
+		w := request(h, "POST", "/api/changes", host, "http://"+host, "", `{"action":"undo","id":"`+id+`"}`)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	review("ready", ids, 400)
+	review("ready", []string{ids[0], strings.Repeat("f", 64)}, 409)
+	check("?status=ready", 0)
+	review("ready", ids[:640], 200)
+	check("?status=ready&limit=640", 640)
+	review("trash", ids[:640], 200)
+	check("", 1)
+	check("?status=trash&limit=640", 640)
+	undo()
+	check("?status=ready&limit=640", 640)
+	undo()
+	check("?status=ready", 0)
+	review("trash", ids[:2], 200)
+	review("restore", ids[:2], 200)
+	check("?status=trash", 0)
+	undo()
+	check("?status=trash", 2)
 }

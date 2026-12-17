@@ -125,7 +125,7 @@ func source(t *testing.T, a *App) Item {
 func readySource(t *testing.T, a *App) Item {
 	t.Helper()
 	i := source(t, a)
-	if err := a.review(i.ID, "ready"); err != nil {
+	if err := a.review([]string{i.ID}, "ready"); err != nil {
 		t.Fatal(err)
 	}
 	return onlyItem(t, a)
@@ -477,7 +477,7 @@ func TestEmptyMediaCannotBeMigrated(t *testing.T) {
 	if i.Error == "" {
 		t.Fatal("empty media was not flagged")
 	}
-	if err := a.review(i.ID, "ready"); err != nil {
+	if err := a.review([]string{i.ID}, "ready"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Migrate([]string{i.ID}); err != nil {

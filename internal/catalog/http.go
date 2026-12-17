@@ -107,11 +107,24 @@ func (a *App) Handler(host string) http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/review", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ ID, Action string }
-		if !decode(w, r, &body) || !selection(w, []string{body.ID}) {
+		var body struct {
+			ID, Action string
+			IDs        []string
+		}
+		if !decode(w, r, &body) {
 			return
 		}
-		if err := a.review(body.ID, body.Action); err != nil {
+		if body.ID != "" {
+			if body.IDs != nil {
+				http.Error(w, "Supply either id or ids", http.StatusBadRequest)
+				return
+			}
+			body.IDs = []string{body.ID}
+		}
+		if !selection(w, body.IDs) {
+			return
+		}
+		if err := a.review(body.IDs, body.Action); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -227,9 +240,13 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
+
+// A single selection can include an entire page at the smallest thumbnail size.
+const maxSelection = 640
+
 func selection(w http.ResponseWriter, ids []string) bool {
-	if len(ids) == 0 || len(ids) > 500 {
-		http.Error(w, "Select 1–500 items", http.StatusBadRequest)
+	if len(ids) == 0 || len(ids) > maxSelection {
+		http.Error(w, "Select 1–640 items", http.StatusBadRequest)
 		return false
 	}
 	seen := map[string]bool{}
@@ -263,6 +280,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 	limit := 40
+	switch query.Get("limit") {
+	case "160":
+		limit = 160
+	case "640":
+		limit = maxSelection
+	}
 	items := []Item{}
 	tags := map[string]bool{}
 	total, matched, migrated, dirty := 0, 0, 0, 0

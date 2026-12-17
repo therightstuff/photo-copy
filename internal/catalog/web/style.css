@@ -190,8 +190,12 @@ button:disabled {
 }
 .cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  --columns: 3;
+  --scale: 1;
+  grid-template-columns: repeat(calc(var(--columns) * var(--scale)), minmax(0, 1fr));
+  row-gap: calc(16px / var(--scale));
+  /* Keep total space between columns constant as the column count grows. */
+  column-gap: calc(16px * (var(--columns) - 1) / max(1, var(--columns) * var(--scale) - 1));
 }
 .card {
   border: 1px solid var(--border);
@@ -524,7 +528,7 @@ footer {
 }
 @media (max-width: 900px) {
   .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --columns: 2;
   }
   .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -549,7 +553,9 @@ footer {
   .stats {
     grid-template-columns: repeat(2, 1fr);
   }
-  .cards,
+  .cards {
+    --columns: 1;
+  }
   .filters {
     grid-template-columns: 1fr;
   }
@@ -615,6 +621,7 @@ footer {
   scroll-margin-bottom: 68px;
 }
 #cards {
+  position: relative;
   grid-auto-rows: max-content;
   overflow-y: auto;
   align-content: start;
@@ -674,4 +681,86 @@ main:has(#gallery) {
 .panel:has(#gallery) {
   margin-bottom: 0;
   padding-bottom: 10px;
+}
+.pagination .zoom {
+  min-width: 36px;
+  padding: 0;
+  font-size: 1.3rem;
+}
+.pagination span {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 460px) {
+  .pagination {
+    font-size: 0.8rem;
+  }
+  .pagination button {
+    padding: 4px;
+  }
+}
+.cards[data-scale="2"] {
+  --scale: 2;
+}
+.cards[data-scale="4"] {
+  --scale: 4;
+}
+.cards:not([data-scale="1"]) .card {
+  padding: calc(19px / var(--scale) - 1px);
+  min-height: 0;
+  min-width: 0;
+}
+.cards:not([data-scale="1"]) .thumbnail {
+  margin-top: 4px;
+  min-height: 0;
+  font-size: 0.72rem;
+}
+.cards:not([data-scale="1"]) .media-name {
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+  padding: 4px 0;
+  min-height: 0;
+}
+.cards:not([data-scale="1"]) .check {
+  gap: 3px;
+}
+.cards:not([data-scale="1"]) .review {
+  margin: 0;
+  gap: 2px;
+}
+.cards:not([data-scale="1"]) .review button {
+  padding: 0 4px;
+  min-height: 26px;
+  font-size: 0.85rem;
+}
+.cards:not([data-scale="1"]) .card-top .muted {
+  display: none;
+}
+.cards[data-scale="2"] .review label {
+  font-size: 0.78rem;
+}
+.cards[data-scale="4"] .card > .card-top:first-child .check {
+  flex-direction: column;
+  width: 100%;
+  font-size: 0.65rem;
+}
+.cards[data-scale="4"] .review label {
+  flex-direction: column;
+  font-size: 0.6rem;
+}
+.cards[data-scale="4"] .review input {
+  margin: 0;
+}
+.cards[data-scale="4"] .badge {
+  padding: 2px;
+  font-size: 0.6rem;
+}
+.cards[data-scale="4"] .video-label {
+  left: 2px;
+  bottom: 2px;
+  padding: 1px 2px;
+  font-size: 0.6rem;
 }
