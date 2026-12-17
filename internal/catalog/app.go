@@ -271,6 +271,15 @@ func (a *App) review(ids []string, action string) error {
 		}
 		original := item
 		switch action {
+		case "rotate-left", "rotate-right":
+			degrees := 90
+			if action == "rotate-left" {
+				degrees = 270
+			}
+			item.Rotation = (item.Rotation + degrees) % 360
+			item.Edited = true
+			item.Dirty = true
+			item.Revision = revision()
 		case "trash", "restore":
 			item.Trashed = action == "trash"
 		case "ready", "unreviewed":
@@ -281,7 +290,7 @@ func (a *App) review(ids []string, action string) error {
 		default:
 			return fmt.Errorf("unknown review action")
 		}
-		if item.Ready != original.Ready || item.Trashed != original.Trashed {
+		if item.Rotation != original.Rotation || item.Ready != original.Ready || item.Trashed != original.Trashed {
 			before = append(before, original)
 			after = append(after, item)
 		}
@@ -524,6 +533,9 @@ func destination(opts Options) string {
 	return string(data)
 }
 func (a *App) validAsset(asset Asset) bool {
+	if asset.Rotation < 0 || asset.Rotation >= 360 || asset.Rotation%90 != 0 {
+		return false
+	}
 	if !validID(asset.ID) || asset.Key != a.objectKey(asset.ID) || asset.Size < 0 || asset.Revision == "" || len(asset.Name) > 1024 || !media.IsSupportedFile(asset.Name) || len(asset.Category) > 100 ||
 		len(asset.Title) > maxTitleBytes || len(asset.Description) > maxDescriptionBytes {
 		return false

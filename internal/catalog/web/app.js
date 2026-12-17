@@ -51,6 +51,8 @@ function choices(id, values) {
   );
 }
 const changeLabels = {
+  "rotate-left": "Rotate left",
+  "rotate-right": "Rotate right",
   ready: "Mark ready",
   unreviewed: "Mark unreviewed",
   trash: "Move to Trash",
@@ -173,11 +175,7 @@ async function load(offset = page.offset, limit = page.limit, anchor = null) {
       readyLabel.append(ready, page.limit === 40 ? "Ready for migration" : "Ready");
       review.append(readyLabel);
     }
-    const trash = node("button", item.trashed ? "Restore" : "🗑", "secondary");
-    trash.title = item.trashed ? "Restore from trash" : "Move to trash";
-    trash.setAttribute("aria-label", trash.title + " · " + item.title);
-    trash.onclick = () => changeReview(trash, item.trashed ? "restore" : "trash");
-    review.append(trash);
+    review.append(mediaActions(item, changeReview));
     function changeReview(control, operation) {
       control.disabled = true;
       action(async () => {
@@ -304,8 +302,38 @@ document.addEventListener("keydown", (event) => {
   document.fullscreenElement.querySelector(".fullscreen-toggle").click();
 });
 
+function mediaActions(item, choose) {
+  const group = node("div", undefined, "media-actions");
+  const trigger = node("button", "⋮", "secondary");
+  trigger.type = "button";
+  trigger.setAttribute("aria-label", "Media actions · " + item.title);
+  const menu = node("div", undefined, "media-menu");
+  menu.popover = "auto";
+  trigger.popoverTargetElement = menu;
+  menu.ontoggle = (event) => {
+    if (event.newState !== "open") return;
+    const rect = trigger.getBoundingClientRect();
+    menu.style.left = Math.max(4, rect.right - menu.offsetWidth) + "px";
+    menu.style.top = (rect.bottom + menu.offsetHeight + 8 < window.innerHeight
+      ? rect.bottom + 4 : Math.max(4, rect.top - menu.offsetHeight - 4)) + "px";
+  };
+  for (const operation of ["rotate-left", "rotate-right", item.trashed ? "restore" : "trash"]) {
+    const button = node("button", changeLabels[operation], "secondary");
+    button.type = "button";
+    button.onclick = () => {
+      menu.hidePopover();
+      trigger.focus();
+      choose(trigger, operation);
+    };
+    menu.append(button);
+  }
+  group.append(trigger, menu);
+  return group;
+}
+
 function mediaFrame(item, media, thumbnail = false) {
   const frame = node("div", undefined, thumbnail ? "media-frame thumbnail" : "media-frame");
+  frame.dataset.rotation = item.rotation || 0;
   frame.append(media);
   if (thumbnail) {
     const preview = node("button", undefined, "open-preview");
@@ -367,20 +395,15 @@ function edit(ids) {
   $("edit-title").textContent = item
     ? item.name
     : `Edit ${ids.length} selected items`;
-  const trash = $("trash-editor");
-  trash.hidden = !item;
+  const actions = $("editor-actions");
+  actions.hidden = !item;
+  actions.replaceChildren();
   if (item) {
-    const label = item.trashed ? "Restore from trash" : "Move to trash";
-    trash.textContent = item.trashed ? "Restore" : "🗑";
-    trash.title = label;
-    trash.setAttribute("aria-label", label);
-    trash.onclick = () => {
-      if (hasUnsavedChanges() && !window.confirm(label + " and discard unsaved edits?")) return;
-      action(() => updateEditor("review", {
-        id: item.id,
-        action: item.trashed ? "restore" : "trash",
-      }));
-    };
+    actions.append(mediaActions(item, (_, operation) => {
+      if ((operation === "trash" || operation === "restore") && hasUnsavedChanges() &&
+          !window.confirm(changeLabels[operation] + " and discard unsaved edits?")) return;
+      action(() => updateEditor("review", { id: item.id, action: operation }));
+    }));
   }
   $("media-details").hidden = !item;
   $("media-title").value = item?.title || "";
@@ -1147,6 +1170,13 @@ async function updateEditor(path, data) {
   editForm.inert = true;
   try {
     await api(path, data);
+    if (path === "review" && data.action.startsWith("rotate-")) {
+      // Refresh the gallery without replacing the editor's draft or restarting playback.
+      await load();
+      const item = page.items.find((i) => i.id === data.id) ?? selected.get(data.id);
+      if (item) $("preview").firstElementChild.dataset.rotation = item.rotation || 0;
+      return;
+    }
   } catch (error) {
     $("item-error").textContent = error.message;
     return;

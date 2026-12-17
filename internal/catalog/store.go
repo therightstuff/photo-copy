@@ -17,6 +17,7 @@ import (
 type Asset struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
+	Rotation    int       `json:"rotation,omitempty"` // Clockwise degrees relative to the original preview.
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
 	Size        int64     `json:"size"`

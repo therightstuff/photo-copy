@@ -357,6 +357,34 @@ func TestHTTPMediaSortByFieldAndPriority(t *testing.T) {
 	}
 }
 
+func TestHTTPRotateMedia(t *testing.T) {
+	a := openTest(t, newFake())
+	item := source(t, a)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host)
+	for _, step := range []struct {
+		action string
+		want   int
+	}{
+		{"rotate-left", 270}, {"rotate-right", 0}, {"rotate-right", 90},
+	} {
+		body := `{"id":"` + item.ID + `","action":"` + step.action + `"}`
+		w := request(h, "POST", "/api/review", host, "http://"+host, "secret", body)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		items := listSortedItems(t, a, "")
+		if len(items) != 1 {
+			t.Fatal(items)
+		}
+		got := items[0]
+		if got.Rotation != step.want || got.ID != item.ID || got.Ready || got.Trashed || !got.Dirty || !got.Edited || got.Revision == item.Revision {
+			t.Fatalf("%s: %+v", step.action, got)
+		}
+		item = got
+	}
+}
+
 func TestHTTPReviewTrashAndRestore(t *testing.T) {
 	cloud := newFake()
 	a := openTest(t, cloud)

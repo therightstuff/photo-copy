@@ -26,7 +26,7 @@ document.exitFullscreen = () => {
 
 async function test() {
   const items = ["photo.png", "clip.mp4"].map((name, i) => ({
-    name, title: name, id: String(i), date: "2020-01-01", size: 500,
+    rotation: i ? 270 : 90, name, title: name, id: String(i), date: "2020-01-01", size: 500,
   }));
   window.fetch = async (url) => {
     if (!url.startsWith("/api/items?")) return new Promise(() => {});
@@ -44,6 +44,10 @@ async function test() {
     for (const editing of [false, true]) {
       if (editing) card.querySelector(".open-preview").click();
       const frame = editing ? editor.querySelector(".media-frame") : card;
+      assert.equal(frame.dataset.rotation, card === cards[0] ? "90" : "270");
+      const container = editing ? editor : card.closest(".card");
+      assert.deepEqual(Array.from(container.querySelectorAll(".media-menu button"), b => b.textContent),
+        ["Rotate left", "Rotate right", "Move to Trash"]);
       const toggle = frame.querySelector(".fullscreen-toggle");
       const video = frame.querySelector("video");
       for (const escape of [false, true]) {

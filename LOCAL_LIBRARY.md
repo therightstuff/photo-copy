@@ -143,7 +143,10 @@ not a multiuser or LAN server. Local processes can access the app.
    or **Trash selection**. In the Trash filter, use **Restore selection**.
    Each action can be undone as a batch.
    Every selected item must be ready or already migrated to start a migration.
-   The trash button on a card or at the bottom left of its editor hides
+   Open **⋮** on a card or at the bottom left of its editor. **Rotate left**
+   and **Rotate right** turn photos and videos 90° per click. The catalog
+   saves the rotation immediately and syncs it as metadata on migration.
+   Original files stay unchanged. **Move to Trash** hides
    the item across sources without deleting files or cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
    Readiness and trash are local to the workspace. Editing a trashed item
    marks it ready but leaves it in Trash.
