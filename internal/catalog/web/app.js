@@ -727,9 +727,8 @@ function edit(ids) {
   $("tags").value = item?.tags?.join(", ") || "";
   $("all-tags").replaceChildren();
   updateTagList();
-  $("details").textContent = item
-    ? `SHA-256: ${item.id}`
-    : "Saving replaces the category and tags on every selected item. Titles and descriptions stay unchanged.";
+  if (item) $("details").replaceChildren("SHA-256: ", copyValue("SHA-256 hash", item.id));
+  else $("details").textContent = "Saving replaces the category and tags on every selected item. Titles and descriptions stay unchanged.";
   $("item-error").textContent = item?.error || "";
   $("item-warnings").hidden = !item?.warnings?.length;
   $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
@@ -1031,8 +1030,9 @@ async function loadSources(legacyPath = "") {
   $("takeout-source").value = settings.active;
   $("source-filter").value = filter;
   const current = settings.sources.find((s) => s.id === settings.active);
-  $("source-path").textContent =
-    current?.path || "No source selected. Save an export directory below.";
+  $("source-path").replaceChildren(current?.path
+    ? copyValue("source path", current.path)
+    : "No source selected. Save an export directory below.");
   if (firstLoad && !$("takeout").value && !settings.sources.length)
     $("takeout").value = legacyPath;
 }
@@ -1673,7 +1673,8 @@ $("check-credentials").onclick = async () => {
     const region = snapshotTarget?.region || $("storage-region").value;
     const result = await api("storage/credentials?region=" + encodeURIComponent(region));
     if (request !== credentialRequest) return;
-    status.textContent = `Valid ${result.profile} · AWS account ${result.account}. Resource permissions are checked separately.`;
+    status.replaceChildren(`Valid ${result.profile} · AWS account `, copyValue("AWS account ID", result.account),
+      node("br"), "Resource permissions are checked separately.");
     status.className = "verified";
   } catch (error) {
     if (request !== credentialRequest) return;
@@ -1691,6 +1692,7 @@ let gallerySettings;
 function renderGalleryConfig() {
   $("gallery-output").hidden = true;
   $("gallery-json").value = "";
+  $("gallery-values").replaceChildren();
   $("gallery-feedback").textContent = "";
   if (!gallerySettings) return;
   try {
@@ -1701,6 +1703,11 @@ function renderGalleryConfig() {
     }
     const api = { ...gallerySettings, origins: [url.origin], verifiers: {} };
     $("gallery-json").value = JSON.stringify({ api }, null, 2);
+    for (const [key, value] of Object.entries(api)) {
+      const field = node("dd");
+      field.append(copyValue(key, typeof value === "string" ? value : JSON.stringify(value)));
+      $("gallery-values").append(node("dt", key), field);
+    }
     $("gallery-output").hidden = false;
   } catch {
     $("gallery-feedback").textContent = "Enter an HTTPS origin without a path, credentials, query or fragment.";
@@ -1721,16 +1728,7 @@ $("load-gallery-config").onclick = async () => {
     $("load-gallery-config").disabled = false;
   }
 };
-$("copy-gallery-config").onclick = async () => {
-  const output = $("gallery-json");
-  try {
-    await navigator.clipboard.writeText(output.value);
-    $("gallery-feedback").textContent = "Configuration copied.";
-  } catch {
-    output.select();
-    $("gallery-feedback").textContent = "Copy the selected JSON with your keyboard.";
-  }
-};
+attachCopy($("gallery-json"), "gallery JSON", $("copy-gallery-config"));
 
 const snapshotDialog = $("snapshot-confirm");
 bindDismissal(snapshotDialog);
@@ -1744,6 +1742,7 @@ $("snapshot-tier").onchange = () => {
 function reviewSnapshot(settings, description, action, pricing) {
   snapshotProposal = { ...snapshotTarget, ...settings };
   $("snapshot-review").textContent = `Table ${snapshotProposal.table} in ${snapshotProposal.region}. ${description}`;
+  if (settings.name) $("snapshot-review").append(node("br"), "Snapshot name ", copyValue("snapshot name", settings.name));
   $("snapshot-apply").textContent = action;
   $("snapshot-pricing").href = pricing;
   $("snapshot-feedback").textContent = "";
@@ -1754,7 +1753,7 @@ $("manual-snapshot").onsubmit = (event) => {
   const name = $("snapshot-name").value.trim() ||
     "photo-copy-" + new Date().toISOString().replace(/[:.]/g, "-");
   reviewSnapshot({ kind: "manual", name },
-    `Create snapshot ${name} now and retain it until manually deleted.`,
+    `Create a snapshot now and retain it until manually deleted.`,
     "Create snapshot", "https://aws.amazon.com/dynamodb/pricing/");
 };
 let backupRole;
@@ -1787,7 +1786,8 @@ async function lookupBackupRole() {
     const result = await api("storage/backup-role?name=" + encodeURIComponent(name));
     if (request !== roleRequest) return;
     backupRole = result;
-    status.textContent = `Found ${result.name}`;
+    status.replaceChildren("Found ", copyValue("role name", result.name), node("br"),
+      copyValue("role ARN", result.arn));
     status.className = "note verified";
   } catch (error) {
     if (request !== roleRequest) return;
@@ -1836,7 +1836,9 @@ $("snapshot-apply").onclick = async () => {
   $("snapshot-feedback").textContent = "Submitting backup request…";
   try {
     const result = await api("storage/snapshot", { ...request, confirmed: true });
-    $("snapshot-feedback").textContent = result.message;
+    const label = request.kind === "manual" ? "Snapshot ARN" : "Plan ID";
+    $("snapshot-feedback").replaceChildren(result.message, node("br"), label + " ",
+      copyValue(label, result.identifier));
   } catch (error) {
     $("snapshot-feedback").textContent = error.message;
   } finally {
@@ -1932,8 +1934,15 @@ $("storage-form").addEventListener("submit", async (event) => {
       table: $("storage-table").value,
     });
     storageProposal = plan;
-    $("storage-proposal").textContent =
-      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}. Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`;
+    $("storage-proposal").replaceChildren(
+      "AWS account (default profile) ", copyValue("AWS account ID", plan.bucket.account),
+      node("br"), "AWS region ", copyValue("AWS region", plan.bucket.region),
+      node("br"), plan.create ? "Create and configure bucket " : "Check and use bucket ",
+      copyValue("bucket name", plan.bucket.name),
+      node("br"), plan.createTable ? "Create on-demand catalog table " : "Use existing catalog table ",
+      copyValue("table name", plan.table), node("br"),
+      `Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`,
+    );
     $("storage-backup-review").textContent = plan.backupDays
       ? `Enable paid DynamoDB point-in-time recovery for ${plan.table} with a recovery window of ${plan.backupDays} days if disabled. Existing recovery settings will be preserved. S3 media is separate.`
       : "No backup changes requested.";

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>photo-copy · Local workspace</title>
     <link rel="stylesheet" href="/style.css" />
+    <script src="/clipboard.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -117,9 +118,9 @@
               </details>
             </div>
             <dl class="storage-grid storage-current" hidden>
-              <div><dt>Bucket name</dt><dd id="current-bucket"></dd></div>
-              <div><dt>Object prefix</dt><dd id="current-prefix"></dd></div>
-              <div><dt>AWS region</dt><dd id="current-region"></dd></div>
+              <div><dt>Bucket name</dt><dd><span id="current-bucket" data-copy-label="bucket name"></span></dd></div>
+              <div><dt>Object prefix</dt><dd><span id="current-prefix" data-copy-label="object prefix"></span></dd></div>
+              <div><dt>AWS region</dt><dd><span id="current-region" data-copy-label="AWS region"></span></dd></div>
             </dl>
           </section>
           <section class="storage-section" id="table-settings" aria-labelledby="table-heading">
@@ -142,9 +143,9 @@
                 Previews remain pending. Choose v1 for legacy tables. Connecting a workspace fixes its destination and format.</p>
             </div>
             <dl class="storage-grid storage-current" hidden>
-              <div><dt>Table name</dt><dd id="current-table"></dd></div>
-              <div><dt>Library</dt><dd id="current-library"></dd></div>
-              <div><dt>Migration format</dt><dd id="current-format"></dd></div>
+              <div><dt>Table name</dt><dd><span id="current-table" data-copy-label="table name"></span></dd></div>
+              <div><dt>Library</dt><dd><span id="current-library" data-copy-label="library"></span></dd></div>
+              <div><dt>Migration format</dt><dd><span id="current-format" data-copy-label="migration format"></span></dd></div>
             </dl>
           <details id="gallery-setup" hidden>
             <summary>Configure s3-photo-gallery</summary>
@@ -160,6 +161,10 @@
                 <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
               </label>
               <button type="button" id="copy-gallery-config">Copy JSON</button>
+              <details>
+                <summary>Copy individual settings</summary>
+                <dl id="gallery-values"></dl>
+              </details>
             </div>
             <p id="gallery-feedback" role="status"></p>
           </details>
@@ -302,7 +307,7 @@
             its policy. Review existing grants; do not overwrite a policy
             blindly.
           </p>
-          <pre id="storage-policy" class="policy-example"></pre>
+          <pre data-copy-label="bucket policy" id="storage-policy" class="policy-example"></pre>
         </details>
         <p>
           Only confirm if this is the AWS account, region and destination you

@@ -128,6 +128,16 @@ func TestSnapshotRequests(t *testing.T) {
 		if w.Code != code {
 			t.Fatalf("got %d want %d: %s", w.Code, code, w.Body.String())
 		}
+		if code == http.StatusOK {
+			var result map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{"manual": "synthetic-backup", "monthly": "plan"}
+			if result["identifier"] != want[body.Kind] {
+				t.Fatalf("wrong copyable identifier: %v", result)
+			}
+		}
 	}
 	s := snapshotRequest{Kind: "manual", Table: "catalog", Region: cfg.Region, Name: "before-import"}
 	post(s, 400)

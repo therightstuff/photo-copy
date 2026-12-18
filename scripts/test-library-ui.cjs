@@ -164,6 +164,10 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "web startup must defer workspace creation",
     );
     const setupWindow = dom.window;
+    let copied;
+    setupWindow.navigator.clipboard = { writeText: async value => { copied = value; } };
+    setupWindow.document.querySelector('[aria-label="Copy terminal command"]').click();
+    assert.equal(copied, "photo-copy serve --configure");
     const workspaceField = setupWindow.document.getElementById("workspace");
     const submitSetup = () =>
       setupWindow.document
@@ -691,6 +695,15 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
 
     assert.equal(window.document.querySelector("h1").textContent, "photo-copy");
     assert.equal($("gallery-setup").hidden, true);
+    window.navigator.clipboard = { writeText: async value => { copied = value; } };
+    function checkCopy(container, label, expected) {
+      copied = undefined;
+      const button = $(container).querySelector(`button[aria-label="Copy ${label}"]`);
+      assert(button, label);
+      assert.equal(button.type, "button");
+      button.click();
+      assert.equal(copied, expected, label);
+    }
     assert.equal($("storage-panel").hidden, false);
     $("storage-disclosure").querySelector("summary").click();
     assert.equal($("storage-disclosure").open, true);
@@ -718,6 +731,8 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     submit("storage-form");
     await until(() => $("storage-confirm").open, "review storage proposal");
     assert($("storage-proposal").textContent.includes("123456789012"));
+    checkCopy("storage-confirm", "bucket policy", $("storage-policy").textContent);
+    checkCopy("storage-proposal", "AWS account ID", "123456789012");
     assert.match($("storage-proposal").textContent, /v2 for s3-photo-gallery/);
     assert.match($("storage-backup-review").textContent, /paid.*35 days/);
     assert.equal($("gallery-recommendation").hidden, false);
@@ -763,6 +778,11 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("current-bucket").textContent, settings.bucket);
     assert.equal($("current-table").textContent, settings.table);
     assert.equal($("current-region").textContent, settings.region);
+    checkCopy("bucket-settings", "bucket name", settings.bucket);
+    checkCopy("bucket-settings", "object prefix", settings.prefix);
+    checkCopy("bucket-settings", "AWS region", settings.region);
+    checkCopy("table-settings", "table name", settings.table);
+    checkCopy("table-settings", "library", settings.library);
     assert.equal($("storage-table").closest(".storage-setup-fields").hidden, true);
     $("check-credentials").click();
     await until(() => $("credential-status").textContent.includes("123456789012"), "connected profile verified");
@@ -789,14 +809,16 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       assert.equal($("gallery-json").value, "");
       $("gallery-origin").value = "https://example.org";
       $("gallery-origin").dispatchEvent(new window.Event("input"));
-      let copied;
-      window.navigator.clipboard = { writeText: async value => { copied = value; } };
+      for (const [key, value] of Object.entries(JSON.parse($("gallery-json").value).api)) {
+        checkCopy("gallery-values", key, typeof value === "string" ? value : JSON.stringify(value));
+      }
       $("copy-gallery-config").click();
       assert.deepEqual(JSON.parse(copied).api.origins, ["https://example.org"]);
     }
     $("monthly-settings").open = true;
     await until(() => $("role-status").textContent.includes("Found AWSBackupDefaultServiceRole"), "automatic IAM role lookup");
     assert.equal($("snapshot-role").value, "");
+    checkCopy("role-status", "role ARN", "arn:aws:iam::123456789012:role/service-role/AWSBackupDefaultServiceRole");
     $("snapshot-tier").value = "cold";
     $("snapshot-tier").dispatchEvent(new window.Event("change"));
     $("snapshot-retain").value = "119";
@@ -816,6 +838,12 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/dynamodb/pricing/");
     $("snapshot-apply").click();
     await until(() => $("snapshot-feedback").textContent.includes("synthetic-arn-test-snapshot"), "manual snapshot request");
+    checkCopy("snapshot-feedback", "Snapshot ARN", "synthetic-arn-test-snapshot");
+    window.navigator.clipboard.writeText = async () => { throw new Error("Clipboard denied"); };
+    const fallback = $("credential-status").querySelector("button");
+    fallback.click();
+    await until(() => $("credential-status").textContent.includes("Ctrl+C"), "manual copy feedback");
+    assert.equal(window.getSelection().toString(), "123456789012");
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
       "UI DOM integration passed: web workspace setup, library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",

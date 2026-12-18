@@ -177,6 +177,9 @@ func staticRoutes(mux *http.ServeMux) {
 		case "/app.js":
 			name = "web/app.js"
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		case "/clipboard.js":
+			name = "web/clipboard.js"
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "/picker.js":
 			name = "web/picker.js"
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

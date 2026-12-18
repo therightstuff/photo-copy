@@ -305,6 +305,9 @@ Choose **Load catalog settings**. Photo Copy checks the catalog identity and
 generation against DynamoDB. The JSON contains the active bucket, table, object
 prefix, library, catalog ID and generation. The generation stays a decimal string.
 
+Choose **Copy individual settings** to copy one field, such as the catalog ID.
+If your browser blocks clipboard access, use Ctrl+C or ⌘C on the selected value.
+
 Review the allowed website origin before copying. Replace the example with
 your trusted HTTPS origin if different. Use **Copy JSON** and merge the
 `api` section into your [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery)

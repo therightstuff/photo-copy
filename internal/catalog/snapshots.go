@@ -84,17 +84,21 @@ func (a *App) snapshot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	var message string
+	var identifier string
 	if req.Kind == "manual" {
-		message, err = c.manualSnapshot(ctx, req.Name)
+		identifier, err = c.manualSnapshot(ctx, req.Name)
 	} else {
-		message, err = c.monthlySnapshots(ctx, aws.ToString(table.TableArn), req)
+		identifier, err = c.monthlySnapshots(ctx, aws.ToString(table.TableArn), req)
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, map[string]string{"message": message})
+	message := "Monthly plan assigned to " + req.Table + ". Check AWS Backup for job results."
+	if req.Kind == "manual" {
+		message = "Snapshot requested. Check DynamoDB for availability."
+	}
+	writeJSON(w, map[string]string{"message": message, "identifier": identifier})
 }
 
 func (c *AWSCloud) manualSnapshot(ctx context.Context, name string) (string, error) {
@@ -106,7 +110,7 @@ func (c *AWSCloud) manualSnapshot(ctx context.Context, name string) (string, err
 	if out.BackupDetails == nil || out.BackupDetails.BackupArn == nil {
 		return "", fmt.Errorf("missing snapshot confirmation; check DynamoDB backups before retrying")
 	}
-	return fmt.Sprintf("Snapshot requested. Check DynamoDB for availability. %s", *out.BackupDetails.BackupArn), nil
+	return *out.BackupDetails.BackupArn, nil
 }
 
 func (c *AWSCloud) monthlySnapshots(ctx context.Context, table string, s snapshotRequest) (string, error) {
@@ -189,7 +193,7 @@ func (c *AWSCloud) monthlySnapshots(ctx context.Context, table string, s snapsho
 	if aws.ToString(selection.SelectionId) == "" {
 		return "", fmt.Errorf("check table assignment for plan %s in AWS Backup", *id)
 	}
-	return fmt.Sprintf("Monthly plan %s assigned to %s. Check AWS Backup for job results.", *id, s.Table), nil
+	return *id, nil
 }
 
 func matchesMonthlyPlan(plan *bt.BackupPlan, schedule string, s snapshotRequest) bool {

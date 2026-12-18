@@ -1090,3 +1090,31 @@ main:has(#gallery) {
     padding: 14px;
   }
 }
+
+.copy-value {
+  overflow-wrap: anywhere;
+}
+button.copy-button {
+  margin-inline-start: 6px;
+  padding: 4px 9px;
+  font-size: .8rem;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.copy-feedback:not(.manual-copy) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.manual-copy {
+  display: block;
+  font-size: .85rem;
+}
+#gallery-values dd {
+  margin: 0 0 10px;
+}
+#gallery-values dt {
+  font-weight: 600;
+}

@@ -126,6 +126,10 @@ Details on the features can be read in README.md
 
 ## Reminders
 
+- Always place a copy-to-clipboard button beside values intended for reuse in the web UI.
+  Copy only the value, provide confirmation and select the value for manual copying if
+  clipboard access fails. Use the shared helpers in `internal/catalog/web/clipboard.js`.
+
 - Require exact regression coverage for bug fixes. If a change fixes a branch-specific bug, add or
 update a test that exercises the exact failing branch through the public entrypoint. Do not accept
 tests that only cover adjacent branches or internal helpers when the bug is user-visible at the
