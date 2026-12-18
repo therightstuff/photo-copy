@@ -84,6 +84,32 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 		}
 	}()
 	relative := filepath.Join("sources", source.ID)
+	preview := &importPreview{stage: stage, clean: mode == "clean", items: make(map[string]*Item)}
+	a.previewMu.Lock()
+	a.importing = preview
+	a.previewMu.Unlock()
+	defer func() {
+		a.previewMu.Lock()
+		a.importing = nil
+		a.previewMu.Unlock()
+	}()
+	// Reuse the extraction hashes during the sorted walk, which picks the
+	// canonical title and attaches warnings across duplicate paths.
+	extracted := make(map[string]*Item)
+	index := google.WithExtractedFile(func(root *os.Root, path string) error {
+		item, err := a.catalogFile(ctx, root, path)
+		if err != nil {
+			return err
+		}
+		path = filepath.ToSlash(path)
+		extracted[path] = &item
+		item.Title = filepath.ToSlash(filepath.Join(filepath.Dir(path), item.Name))
+		item.Paths = []string{filepath.ToSlash(filepath.Join(relative, path))}
+		a.previewMu.Lock()
+		preview.items[item.ID] = &item
+		a.previewMu.Unlock()
+		return nil
+	})
 	fresh := filepath.Join(stage, relative)
 
 	log := a.activityLogger()
@@ -92,7 +118,7 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	record := google.WithCollisionReport(func(actual, requested string) {
 		collisions[filepath.ToSlash(filepath.Join(relative, actual))] = filepath.ToSlash(filepath.Join(relative, requested))
 	})
-	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithExtractionPhase(), google.WithImportProgress(a.progress), google.WithDateWarnings(), record)
+	result, err := google.ImportTakeout(ctx, source.Path, filepath.Join(a.root.Name(), fresh), log, false, google.WithExtractionPhase(), google.WithImportProgress(a.progress), google.WithDateWarnings(), record, index)
 	if err != nil {
 		return err
 	}
@@ -107,7 +133,7 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	if err != nil {
 		return err
 	}
-	items, readErr := a.stageSourceItems(ctx, staged, source, result.Warnings)
+	items, readErr := a.stageSourceItems(ctx, staged, source, result.Warnings, extracted)
 	if err := errors.Join(readErr, staged.Close()); err != nil {
 		return err
 	}
@@ -180,7 +206,7 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	return err
 }
 
-func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source TakeoutSource, warnings []transfer.ValidationWarning) (map[string]Item, error) {
+func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source TakeoutSource, warnings []transfer.ValidationWarning, extracted map[string]*Item) (map[string]Item, error) {
 	if a.onIndex != nil {
 		a.onIndex()
 	}
@@ -200,14 +226,14 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 		if !entry.Type().IsRegular() || !media.IsSupportedFile(path) {
 			return nil
 		}
-		fresh, err := a.catalogFile(ctx, root, path)
-		if err != nil {
-			return err
+		fresh, ok := extracted[path]
+		if !ok {
+			return fmt.Errorf("missing extraction hash for %q", path)
 		}
 		item, exists := items[fresh.ID]
 		if !exists {
-			item = fresh
-			item.Title = filepath.ToSlash(filepath.Join(filepath.Dir(path), item.Name))
+			item = *fresh
+			item.Paths = nil
 		}
 		item.Paths = append(item.Paths, filepath.ToSlash(filepath.Join("sources", source.ID, path)))
 		item.Warnings = append(item.Warnings, byPath[path]...)

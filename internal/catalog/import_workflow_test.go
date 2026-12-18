@@ -182,3 +182,43 @@ func TestHTTPImportTimestampFallbacks(t *testing.T) {
 		t.Fatalf("%v missing %v job %+v", err, expected, a.jobState())
 	}
 }
+
+func TestCleanImportGalleryBeforeCommit(t *testing.T) {
+	a := openTest(t, nil)
+	old := readySource(t, a)
+	settings, err := a.ConfigureSource("Next", takeoutFixture(t, map[string]string{"next.png": "new bytes"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	var observed bool
+	a.onIndex = func() {
+		observed = true
+		w := request(h, "GET", "/api/items", host, "", "", "")
+		var page struct {
+			CleanImport bool
+			Total       int
+			Items       []Item
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || !page.CleanImport || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Name != "next.png" {
+			t.Errorf("live gallery: %s", w.Body)
+			return
+		}
+		media := request(h, "GET", "/api/media/"+page.Items[0].ID, host, "", "", "")
+		if media.Code != 200 || media.Body.String() != "new bytes" {
+			t.Errorf("live preview: %d %s", media.Code, media.Body)
+		}
+		if _, err := a.store.Get(old.ID); err != nil {
+			t.Errorf("original removed prematurely: %v", err)
+		}
+	}
+	w := request(h, "POST", "/api/import", host, "http://"+host, "", fmt.Sprintf(`{"sourceId":%q,"mode":"clean"}`, settings.Active))
+	if w.Code != http.StatusAccepted {
+		t.Fatal(w.Body)
+	}
+	waitJob(t, a)
+	if !observed || a.jobState().Error != "" || onlyItem(t, a).Name != "next.png" {
+		t.Fatalf("import: %+v", a.jobState())
+	}
+}

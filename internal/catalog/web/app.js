@@ -143,15 +143,29 @@ function showRange(suffix, start) {
     ? `–${Math.min(start + page.limit - 1, page.matched)} of ${page.matched}`
     : "0 results";
 }
-async function load(offset = page.offset, zoom = scale, anchor = null) {
+let loadingPage = false;
+async function load(offset = page.offset, zoom = scale, anchor = null, live = false) {
+  if (live && loadingPage) return;
   const limit = pageSize(zoom);
   const query = new URLSearchParams(new FormData($("filters")));
   query.set("offset", offset);
   query.set("limit", limit);
   for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
   const sequence = ++loadSequence;
-  const result = await api("items?" + query);
+  loadingPage = true;
+  let result;
+  try {
+    result = await api("items?" + query);
+  } finally {
+    if (sequence === loadSequence) loadingPage = false;
+  }
   if (sequence !== loadSequence) return;
+  if (result.cleanImport && !page.cleanImport) selected.clear();
+  // Leave playing videos and focused controls alone between changes.
+  if (live && JSON.stringify(page) === JSON.stringify(result)) {
+    for (const control of $("cards").querySelectorAll(".review input")) control.disabled = busy;
+    return;
+  }
   const lastOffset = Math.max(0, result.matched - result.limit);
   if (offset > lastOffset) return load(lastOffset, zoom, anchor);
   const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
@@ -209,6 +223,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null) {
       const ready = node("input");
       ready.type = "checkbox";
       ready.checked = item.ready;
+      ready.disabled = busy;
       ready.onchange = () => changeReview(ready, ready.checked ? "ready" : "unreviewed");
       ready.setAttribute("aria-label", "Ready for migration");
       readyLabel.title = "Ready for migration";
@@ -222,7 +237,12 @@ async function load(offset = page.offset, zoom = scale, anchor = null) {
         try {
           await api("review", { id: item.id, action: operation });
           if (operation === "trash" || operation === "restore") selected.delete(item.id);
-          message("");
+          if (operation === "ready" || operation === "unreviewed") {
+            if (selected.has(item.id)) selected.set(item.id, {
+              ...item, ready: operation === "ready", approvalRevoked: operation === "unreviewed",
+            });
+            message(item.title + (operation === "ready" ? " is ready for migration." : " is no longer ready for migration."));
+          } else message("");
         } finally {
           control.disabled = false;
           await load();
@@ -683,7 +703,7 @@ async function status() {
   if (request !== statusRequest) return;
   busy = s.job.running === true;
   renderActivity(s.job);
-  if (busy && !Number($("poll").value)) schedule();
+  if (busy && !Number($("poll").value) && timer == null) schedule();
   showDuplicate(s.job.duplicate);
   await loadSources(s.takeoutDirectory);
   if (request !== statusRequest) return;
@@ -700,14 +720,17 @@ async function status() {
   $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
-  if (!busy && s.job.id && s.job.id !== lastFinishedJob) {
-    lastFinishedJob = s.job.id;
+  if (busy) {
+    await load(page.offset, scale, null, true);
+  } else if (s.job.id && s.job.id !== lastFinishedJob) {
     await load();
+    lastFinishedJob = s.job.id;
   }
   selectionState();
 }
 function schedule() {
   clearTimeout(timer);
+  timer = null;
   const delay = Number($("poll").value) || (busy && currentJob.kind === "Import Takeout" ? 2000 : 0);
   if (delay)
     timer = setTimeout(async () => {
@@ -833,6 +856,17 @@ async function startImport(plan, mode) {
   issue.hidden = true;
   try {
     await api("import", { sourceId: plan.sourceId, mode });
+    if (mode === "clean") {
+      ++loadSequence;
+      loadingPage = false;
+      selected.clear();
+      $("filters").reset();
+      renderSorts();
+      page.offset = 0;
+      $("cards").replaceChildren();
+      $("cards").scrollTop = 0;
+      selectionState();
+    }
     if (importDialog.open) importDialog.close();
     message("");
     await status();
@@ -1001,7 +1035,7 @@ async function reviewSelection(operation) {
   await api("review", { ids, action: operation });
   for (const id of ids) {
     if (operation !== "ready") selected.delete(id);
-    else if (selected.has(id)) selected.get(id).ready = true;
+    else if (selected.has(id)) selected.set(id, { ...selected.get(id), ready: true, approvalRevoked: false });
   }
   message("");
   await load();
@@ -1282,7 +1316,7 @@ async function updateEditor(path, data) {
     return;
   }
   for (const id of editing) {
-    if (selected.has(id)) selected.get(id).ready = true;
+    if (selected.has(id)) selected.get(id).ready = !selected.get(id).approvalRevoked;
   }
   message("Changes saved locally. Items in Trash stay excluded from migration.");
   await load();

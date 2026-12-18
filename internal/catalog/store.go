@@ -30,8 +30,9 @@ type Asset struct {
 
 // Item adds device-local paths and migration bookkeeping to an asset.
 type Item struct {
-	Ready   bool `json:"ready"`
-	Trashed bool `json:"trashed"`
+	ApprovalRevoked bool `json:"approvalRevoked,omitempty"`
+	Ready           bool `json:"ready"`
+	Trashed         bool `json:"trashed"`
 	Asset
 	Warnings      []string `json:"warnings,omitempty"`
 	Paths         []string `json:"paths"`

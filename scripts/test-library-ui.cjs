@@ -229,7 +229,9 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     const originalFetch = window.fetch;
     const idleStatus = await (await originalFetch("/api/status")).json();
     let simulatedJob;
+    let livePages = 0;
     window.fetch = async (input, options) => {
+      if (input.startsWith("/api/items?") && simulatedJob.running) livePages++;
       if (input === "/api/status") {
         return { ok: true, json: async () => ({ ...idleStatus, job: simulatedJob }) };
       }
@@ -252,6 +254,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         assert.equal(activityStyle.position, "static", "activity flows beneath the header inside the sticky stack");
         if (!running && !error) assert.equal($("job").textContent, "Import finished · 2/2");
       }
+      assert.equal(livePages, 2, "refresh gallery on every running status update");
       assert.equal($("job-error").textContent, "Synthetic import failure");
       assert.equal($("job-error").hidden, false);
       window.eval('message("Labels saved locally.")');
@@ -275,7 +278,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       const s = await (await window.fetch("/api/status")).json();
       return s.job.kind && !s.job.running;
     }, "Takeout extraction");
-    $("reload").click();
+    await window.eval("status()");
     await until(
       () => $("cards").textContent.includes("photo.png"),
       "imported card",
@@ -284,6 +287,15 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     assert.match($("job").textContent, /finished with warnings.*1 extracted.*Unverified dates: 1.*2 warnings/);
     assert(!$("job").textContent.includes("0/0"));
     assert($("cards").textContent.includes("Import warnings"));
+    const approval = () => $("cards").querySelector('[aria-label="Ready for migration"]');
+    for (const ready of [true, false]) {
+      const control = approval();
+      control.click();
+      await until(() => approval() !== control && approval()?.checked === ready, "toggle migration readiness");
+      assert($("cards").textContent.includes(ready ? "Ready" : "Unreviewed"));
+    }
+    await window.eval("load()");
+    assert.equal(approval().checked, false);
     $("job-details").open = true;
     await until(() => $("job-log").textContent.includes("parsing JSON sidecar"), "expand log");
     assert.match($("job-log").textContent, /Extraction completed with warnings[^\n]*\n\[catalog\] Indexing media/);
@@ -339,7 +351,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     const thumbnail = $("cards").querySelector(".thumbnail");
     const thumbnailImage = thumbnail.querySelector("img");
     const openPreview = thumbnail.querySelector(".open-preview");
-    assert.equal(openPreview.getAttribute("aria-label"), "Preview photo.png");
+    assert.equal(openPreview.getAttribute("aria-label"), "Preview Album/photo.png");
     assert.equal(thumbnailImage.getAttribute("loading"), "lazy");
     const imageResponse = await window.fetch(thumbnailImage.src);
     assert.equal(imageResponse.status, 200);
@@ -455,6 +467,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       () => !$("editor").open && $("cards").textContent.includes("summer"),
       "saved labels",
     );
+    assert.equal(approval().checked, false, "editing respects explicit uncheck");
     assert($("known-tags").querySelector('option[value="family"]'));
     assert($("known-tags").querySelector('option[value="summer"]'));
     $("filters").elements.tag.value = "missing";
@@ -464,7 +477,10 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "empty filtered state",
     );
     assert.equal($("cards").querySelectorAll(".thumbnail").length, 0);
-    assertPagination("0 results", true, true);
+    for (const suffix of ["", "-top"]) {
+      assert.equal($("page" + suffix).textContent, "0 results");
+      assert($("previous" + suffix).disabled && $("next" + suffix).disabled);
+    }
     $("filters").elements.tag.value = "family";
     $("filters").elements.tag.dispatchEvent(new window.Event("input", { bubbles: true }));
     await until(

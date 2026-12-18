@@ -124,6 +124,10 @@ not a multiuser or LAN server. Local processes can access the app.
    - **Cancel** leaves the workspace library unchanged, even after earlier
      duplicate choices. Reopen the app page to resume a pending prompt.
 
+   The gallery refreshes with activity progress. A clean import clears the
+   current filters, selection and gallery, then shows completed files as they
+   arrive. If the import fails, the previous library reappears.
+
    Allow room for a fresh extraction alongside existing files. The app stages
    extraction and date recovery before replacing any files.
 2. Use **Saved Takeout source** to switch between exports without restarting.
@@ -145,7 +149,7 @@ not a multiuser or LAN server. Local processes can access the app.
    **Sort by** sets the primary order and defaults to newest timestamp first.
    Each **Then by** field breaks ties in the preceding fields.
    New media starts **Unreviewed**. Check **Ready for migration** or save an
-   edit (including a batch edit) to mark it ready. Uncheck it to undo approval.
+   edit (including a batch edit) to mark it ready. Uncheck it to undo approval. Later edits leave it unreviewed until you explicitly mark it ready again.
    Select up to 640 items across pages and choose **Mark ready for migration**
    or **Trash selection**. In the Trash filter, use **Restore selection**.
    Each action can be undone as a batch.
@@ -156,7 +160,7 @@ not a multiuser or LAN server. Local processes can access the app.
    Original files stay unchanged. **Move to Trash** hides
    the item across sources without deleting files or cloud copies. Filter by **Trash** and choose **Restore** to bring it back.
    Readiness and trash are local to the workspace. Editing a trashed item
-   marks it ready but leaves it in Trash.
+   leaves it in Trash and respects any explicit removal of approval.
 3. Click a title or thumbnail to preview the item and edit its details.
    **Title** includes the album path for new Takeout imports. Clear it and save to use just the
    filename. **Description** is optional and can span multiple lines. These

@@ -49,7 +49,14 @@ func WithExtractionPhase() importOption {
 	return func(cfg *importConfig) { cfg.extractionPhase = true }
 }
 
+// WithExtractedFile visits each completed file after metadata has been applied.
+// The root is valid only during the callback. An error stops extraction.
+func WithExtractedFile(fn func(*os.Root, string) error) importOption {
+	return func(cfg *importConfig) { cfg.extractedFile = fn }
+}
+
 type importConfig struct {
+	extractedFile   func(*os.Root, string) error
 	extractionPhase bool
 	collision       func(string, string)
 	dateWarnings    bool
@@ -349,6 +356,11 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			log.Info("[%d/%d] %sextracted %s%s", processed, result.Expected, estimator.Estimate(result.Expected-processed), displayPath, detail)
 
 			reportProgress()
+			if cfg.extractedFile != nil {
+				if err := cfg.extractedFile(root, destPath); err != nil {
+					return result, errors.Join(err, r.Close())
+				}
+			}
 			if cfg.afterExtract != nil {
 				cfg.afterExtract()
 			}

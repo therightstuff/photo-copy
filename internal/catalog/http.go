@@ -291,7 +291,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	items := []Item{}
 	tags := map[string]bool{}
 	total, matched, migrated, dirty := 0, 0, 0, 0
-	err := a.store.Each(func(i Item) error {
+	clean, err := a.galleryItems(func(i Item) error {
 		if err := r.Context().Err(); err != nil {
 			return err
 		}
@@ -416,17 +416,21 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	}
 	end := min(offset+limit, len(items))
 	items = items[offset:end]
-	cs, vocabErr := a.store.SavedCategories()
-	if vocabErr != nil {
-		http.Error(w, "Cannot read saved labels", http.StatusInternalServerError)
-		return
+	cs := []string{}
+	if !clean {
+		var vocabErr error
+		cs, vocabErr = a.store.SavedCategories()
+		if vocabErr != nil {
+			http.Error(w, "Cannot read saved labels", http.StatusInternalServerError)
+			return
+		}
 	}
 	ts := make([]string, 0, len(tags))
 	for t := range tags {
 		ts = append(ts, t)
 	}
 	slices.Sort(ts)
-	writeJSON(w, map[string]any{"changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	writeJSON(w, map[string]any{"cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {
@@ -446,14 +450,14 @@ func boolInt(v bool) int {
 }
 
 func (a *App) preview(w http.ResponseWriter, r *http.Request) {
-	item, err := a.store.Get(r.PathValue("id"))
+	item, stage, err := a.galleryItem(r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", mediaType(item.Name))
 	for _, path := range item.Paths {
-		f, e := a.root.Open(path)
+		f, e := a.root.Open(filepath.Join(stage, path))
 		if e != nil {
 			continue
 		}

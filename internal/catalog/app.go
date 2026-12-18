@@ -40,6 +40,8 @@ type App struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 	gate        sync.Mutex
+	previewMu   sync.RWMutex
+	importing   *importPreview
 	changes     changeHistory
 	jobMu       sync.Mutex
 	job         Job
@@ -254,7 +256,7 @@ func (a *App) edit(change metadataEdit) error {
 		items[n].Category = category
 		items[n].Dirty = true
 		items[n].Edited = true
-		items[n].Ready = true
+		items[n].Ready = !items[n].ApprovalRevoked
 		items[n].Revision = revision()
 		items[n].Error = ""
 	}
@@ -290,6 +292,7 @@ func (a *App) review(ids []string, action string) error {
 				return fmt.Errorf("only active, unmigrated media can change readiness")
 			}
 			item.Ready = action == "ready"
+			item.ApprovalRevoked = !item.Ready
 		default:
 			return fmt.Errorf("unknown review action")
 		}
