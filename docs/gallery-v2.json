@@ -1,0 +1,649 @@
+{
+  "control": {
+    "PK": "LIBRARY#personal",
+    "SK": "CONTROL",
+    "catalogId": "0e70fcde-732c-4c51-9be4-44acc30ee100",
+    "schemaVersion": 2,
+    "generation": "1",
+    "sequence": "4",
+    "state": "ready"
+  },
+  "media": [
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "MEDIA#1111111111111111111111111111111111111111111111111111111111111111",
+      "revision": "r1",
+      "sequence": "1",
+      "kind": "image",
+      "cloudTrashed": false,
+      "browsePK": "LIBRARY#personal#ACTIVE",
+      "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111",
+      "albums": [
+        {
+          "key": "sea",
+          "label": "Sea",
+          "copy": "2"
+        },
+        {
+          "key": "été",
+          "label": "Été",
+          "copy": "9007199254740993"
+        }
+      ],
+      "hasUnset": false,
+      "warningCodes": [],
+      "thumbnails": {
+        "320": {
+          "recipe": 1,
+          "status": "ready",
+          "width": 240,
+          "height": 320,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "1280": {
+          "recipe": 1,
+          "status": "ready",
+          "width": 960,
+          "height": 1280,
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      "dateOrigin": "manual",
+      "futureFlag": true,
+      "data": "{\"id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"name\":\"sample.heic\",\"title\":\"Edited & shared\",\"description\":\"\",\"size\":123456,\"date\":\"2026-01-01T00:30:00.123456789+02:00\",\"category\":\"Sea #1\",\"tags\":[\"été\"],\"key\":\"photo-copy/personal/media/1111111111111111111111111111111111111111111111111111111111111111\",\"revision\":\"r1\",\"rotation\":90,\"future\":{\"opaque\":\"keep\"}}"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "MEDIA#2222222222222222222222222222222222222222222222222222222222222222",
+      "revision": "r2",
+      "sequence": "2",
+      "kind": "video",
+      "cloudTrashed": true,
+      "browsePK": "LIBRARY#personal#TRASH",
+      "browseSK": "0001-01-01T00:00:00.000000000Z#2222222222222222222222222222222222222222222222222222222222222222",
+      "albums": [],
+      "hasUnset": true,
+      "warningCodes": [
+        "date_unknown"
+      ],
+      "thumbnails": {
+        "320": {
+          "recipe": 1,
+          "status": "error",
+          "code": "poster_tool_missing",
+          "retryable": true
+        },
+        "1280": {
+          "recipe": 1,
+          "status": "error",
+          "code": "poster_tool_missing",
+          "retryable": true
+        }
+      },
+      "dateOrigin": "unknown",
+      "data": "{\"id\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"name\":\"sample.mp4\",\"title\":\"Edited & shared\",\"description\":\"\",\"size\":123456,\"date\":\"0001-01-01T00:00:00Z\",\"category\":\"Sea #1\",\"tags\":[\"été\"],\"key\":\"photo-copy/personal/media/2222222222222222222222222222222222222222222222222222222222222222\",\"revision\":\"r2\"}"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "MEDIA#3333333333333333333333333333333333333333333333333333333333333333",
+      "revision": "r3",
+      "sequence": "3",
+      "kind": "image",
+      "cloudTrashed": false,
+      "browsePK": "LIBRARY#personal#ACTIVE",
+      "browseSK": "2025-12-31T22:30:00.123456789Z#3333333333333333333333333333333333333333333333333333333333333333",
+      "albums": [],
+      "hasUnset": false,
+      "warningCodes": [],
+      "thumbnails": {
+        "320": {
+          "recipe": 1,
+          "status": "pending"
+        },
+        "1280": {
+          "recipe": 1,
+          "status": "pending"
+        }
+      },
+      "dateOrigin": "unknown",
+      "payloadHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "data": "{\"id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"name\":\"sample.jpg\",\"title\":\"Edited & shared\",\"description\":\"\",\"size\":123456,\"date\":\"2026-01-01T00:30:00.123456789+02:00\",\"category\":\"Sea #1\",\"tags\":[\"été\"],\"key\":\"photo-copy/personal/media/3333333333333333333333333333333333333333333333333333333333333333\",\"revision\":\"r3\"}"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "MEDIA#4444444444444444444444444444444444444444444444444444444444444444",
+      "revision": "r4",
+      "sequence": "4",
+      "kind": "image",
+      "cloudTrashed": true,
+      "browsePK": "LIBRARY#personal#TRASH",
+      "browseSK": "2025-12-31T22:30:00.123456789Z#4444444444444444444444444444444444444444444444444444444444444444",
+      "albums": [],
+      "hasUnset": false,
+      "warningCodes": [],
+      "thumbnails": {
+        "320": {
+          "recipe": 1,
+          "status": "pending"
+        },
+        "1280": {
+          "recipe": 1,
+          "status": "pending"
+        }
+      },
+      "dateOrigin": "unknown",
+      "payloadHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "data": "{\"id\":\"4444444444444444444444444444444444444444444444444444444444444444\",\"name\":\"sample.jpg\",\"title\":\"Edited & shared\",\"description\":\"\",\"size\":123456,\"date\":\"2026-01-01T00:30:00.123456789+02:00\",\"category\":\"Sea #1\",\"tags\":[\"été\"],\"key\":\"photo-copy/personal/media/4444444444444444444444444444444444444444444444444444444444444444\",\"revision\":\"r4\"}"
+    }
+  ],
+  "workspaceTrashed": [
+    false,
+    false,
+    true,
+    true
+  ],
+  "examples": [
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#C",
+      "browsePK": "LIBRARY#personal#ACTIVE#CATEGORY#U2VhICMx",
+      "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T00",
+      "browsePK": "LIBRARY#personal#ACTIVE#TAG#w6l0w6k",
+      "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "CATEGORY#U2VhICMx",
+      "label": "Sea #1"
+    },
+    {
+      "PK": "LIBRARY#personal",
+      "SK": "CHANGE#00000000000000000004",
+      "id": "4444444444444444444444444444444444444444444444444444444444444444",
+      "revision": "r4"
+    }
+  ],
+  "cases": {
+    "albumInputs": [
+      "Sea (1)/x(7).heic",
+      "Sea/x(2).heic",
+      "Été/y(9007199254740993).heic"
+    ],
+    "replaceTags": {
+      "asset": 1,
+      "before": [
+        "old00",
+        "old01",
+        "old02",
+        "old03",
+        "old04",
+        "old05",
+        "old06",
+        "old07",
+        "old08",
+        "old09",
+        "old10",
+        "old11",
+        "old12",
+        "old13",
+        "old14",
+        "old15",
+        "old16",
+        "old17",
+        "old18",
+        "old19",
+        "old20",
+        "old21",
+        "old22",
+        "old23",
+        "old24",
+        "old25",
+        "old26",
+        "old27",
+        "old28",
+        "old29",
+        "old30",
+        "old31",
+        "old32",
+        "old33",
+        "old34",
+        "old35",
+        "old36",
+        "old37",
+        "old38",
+        "old39",
+        "old40",
+        "old41",
+        "old42",
+        "old43",
+        "old44",
+        "old45",
+        "old46",
+        "old47",
+        "old48",
+        "old49"
+      ],
+      "after": [
+        "new00",
+        "new01",
+        "new02",
+        "new03",
+        "new04",
+        "new05",
+        "new06",
+        "new07",
+        "new08",
+        "new09",
+        "new10",
+        "new11",
+        "new12",
+        "new13",
+        "new14",
+        "new15",
+        "new16",
+        "new17",
+        "new18",
+        "new19",
+        "new20",
+        "new21",
+        "new22",
+        "new23",
+        "new24",
+        "new25",
+        "new26",
+        "new27",
+        "new28",
+        "new29",
+        "new30",
+        "new31",
+        "new32",
+        "new33",
+        "new34",
+        "new35",
+        "new36",
+        "new37",
+        "new38",
+        "new39",
+        "new40",
+        "new41",
+        "new42",
+        "new43",
+        "new44",
+        "new45",
+        "new46",
+        "new47",
+        "new48",
+        "new49"
+      ],
+      "expectedSlots": [
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T00",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDA",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T01",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDE",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T02",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDI",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T03",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDM",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T04",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDQ",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T05",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDU",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T06",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDY",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T07",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDc",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T08",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDg",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T09",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MDk",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T10",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTA",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T11",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTE",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T12",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTI",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T13",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTM",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T14",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTQ",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T15",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTU",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T16",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTY",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T17",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTc",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T18",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTg",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T19",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MTk",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T20",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjA",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T21",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjE",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T22",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjI",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T23",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjM",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T24",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjQ",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T25",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjU",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T26",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MjY",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T27",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mjc",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T28",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mjg",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T29",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mjk",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T30",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzA",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T31",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzE",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T32",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzI",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T33",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzM",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T34",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzQ",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T35",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzU",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T36",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3MzY",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T37",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mzc",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T38",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mzg",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T39",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3Mzk",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T40",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDA",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T41",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDE",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T42",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDI",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T43",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDM",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T44",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDQ",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T45",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDU",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T46",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDY",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T47",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDc",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T48",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDg",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "PK": "LIBRARY#personal",
+          "SK": "FACET#1111111111111111111111111111111111111111111111111111111111111111#T49",
+          "browsePK": "LIBRARY#personal#ACTIVE#TAG#bmV3NDk",
+          "browseSK": "2025-12-31T22:30:00.123456789Z#1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "expectedDeletes": []
+    },
+    "stale": {
+      "asset": 3,
+      "expectedRevision": "old",
+      "result": "conflict",
+      "sequence": "4"
+    },
+    "restoreRace": {
+      "asset": 2,
+      "producerRead": "r2",
+      "restore": [
+        "r5",
+        "5"
+      ],
+      "producerAttempt": "conflict",
+      "rebasedTitleSave": [
+        "r6",
+        "6"
+      ],
+      "expectedBrowsePK": "LIBRARY#personal#ACTIVE",
+      "cloudTrashed": false
+    },
+    "batchReplay": {
+      "asset": 4,
+      "batchSK": "BATCH#YmF0Y2gx",
+      "receiptSK": "RECEIPT#YmF0Y2gx#4444444444444444444444444444444444444444444444444444444444444444",
+      "restore": [
+        "r5",
+        "5"
+      ],
+      "producerTitleSave": [
+        "r6",
+        "6"
+      ],
+      "replayResult": [
+        "r5",
+        "5"
+      ],
+      "finalMedia": [
+        "r6",
+        "6"
+      ],
+      "facetWritesOnReplay": 0
+    },
+    "interruptedBackfill": {
+      "state": "building",
+      "committed": [
+        1,
+        2
+      ],
+      "savedCursorAfter": 1,
+      "resume": [
+        2,
+        3,
+        4
+      ],
+      "expectedNewChanges": [
+        3,
+        4
+      ],
+      "sequenceBeforeValidation": "4",
+      "expectedStateAfterValidation": "ready"
+    }
+  }
+}
