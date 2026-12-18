@@ -137,6 +137,13 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	if err := errors.Join(readErr, staged.Close()); err != nil {
 		return err
 	}
+	// This count describes the incoming export before Combine resolves
+	// conflicts with copies already in the workspace.
+	summary := fmt.Sprintf("%d extracted · %d unique in export · %d extra copies", result.Succeeded, len(preview.items), len(extracted)-len(preview.items))
+	a.jobMu.Lock()
+	a.job.Detail = summary
+	a.jobMu.Unlock()
+	log.Info("[catalog] %s", summary)
 	usable := false
 	for _, item := range items {
 		if item.Size > 0 {

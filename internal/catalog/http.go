@@ -290,11 +290,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	var firstYear, lastYear int
 	items := []Item{}
 	tags := map[string]bool{}
-	total, matched, migrated, dirty := 0, 0, 0, 0
+	workspaceTotal, total, matched, migrated, dirty := 0, 0, 0, 0, 0
 	clean, err := a.galleryItems(func(i Item) error {
 		if err := r.Context().Err(); err != nil {
 			return err
 		}
+		// Count each content hash once, including Trash and all sources.
+		workspaceTotal++
 		// Suggestions span the workspace, even when viewing one source.
 		for _, tag := range i.Tags {
 			tags[tag] = true
@@ -430,7 +432,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		ts = append(ts, t)
 	}
 	slices.Sort(ts)
-	writeJSON(w, map[string]any{"cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	writeJSON(w, map[string]any{"cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {

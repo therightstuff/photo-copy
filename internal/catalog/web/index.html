@@ -240,7 +240,7 @@
         </form>
       </section>
       <section class="stats" aria-label="Library totals">
-        <div><strong id="total">0</strong><span>unique media</span></div>
+        <div><strong id="total">0</strong><span>unique media <span class="workspace-total"></span></span></div>
         <div><strong id="migrated">0</strong><span>migrated</span></div>
         <div><strong id="pending">0</strong><span>not migrated</span></div>
         <div><strong id="dirty">0</strong><span>unsynced metadata</span></div>
@@ -301,6 +301,7 @@
           ><label>From<input name="after" type="date" /></label
           ><label>Through<input name="before" type="date" /></label
           >
+        <button id="clear-filters" type="button" class="secondary">Clear filters</button>
         <div id="sorts"></div>
         </form>
         <div class="batch">
@@ -318,7 +319,7 @@
             <button id="previous-top" class="secondary">Previous</button>
             <button id="smaller-top" class="secondary zoom" aria-label="Smaller thumbnails" title="Smaller thumbnails">−</button>
             <div class="position">
-              <div><input id="start-top" aria-label="First item" inputmode="numeric" hidden /><span id="page-top">No media yet</span></div>
+              <div><input id="start-top" aria-label="First item" inputmode="numeric" hidden /><span id="page-top">Loading…</span> <span class="workspace-total"></span></div>
               <input id="slider-top" type="range" aria-label="Gallery position" min="1" disabled />
             </div>
             <button id="larger-top" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>
@@ -331,7 +332,7 @@
             <button id="previous" class="secondary">Previous</button>
             <button id="smaller" class="secondary zoom" aria-label="Smaller thumbnails" title="Smaller thumbnails">−</button>
             <div class="position">
-              <div><input id="start" aria-label="First item" inputmode="numeric" hidden /><span id="page">No media yet</span></div>
+              <div><input id="start" aria-label="First item" inputmode="numeric" hidden /><span id="page">Loading…</span> <span class="workspace-total"></span></div>
               <input id="slider" type="range" aria-label="Gallery position" min="1" disabled />
             </div>
             <button id="larger" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>

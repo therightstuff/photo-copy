@@ -200,6 +200,11 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     if (selected.has(item.id)) selected.set(item.id, item);
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
   $("pending").textContent = page.total - page.migrated;
+  const workspaceTotal = page.workspaceTotal ?? page.total;
+  for (const label of document.querySelectorAll(".workspace-total")) {
+    label.textContent = "(" + workspaceTotal.toLocaleString() + " total)";
+    label.title = "Unique photos and videos across all sources, including Trash";
+  }
   choices("known-tags", page.tags);
   choices("known-categories", page.categories);
   const cards = page.items.map((item) => {
@@ -315,9 +320,11 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     $("cards").append(
       node(
         "p",
-        page.total
-          ? "No media matches these filters."
-          : "Your library is empty. Import Takeout ZIPs to get started.",
+        workspaceTotal
+          ? "No media matches these filters. Clear filters to see all sources or select Trash to view trashed items."
+          : page.cleanImport
+            ? "Clean import in progress. Media will appear as files are extracted."
+            : "Your library is empty. Import Takeout ZIPs to get started.",
       ),
     );
   for (const suffix of ["", "-top"]) {
@@ -968,6 +975,11 @@ function renderSorts() {
   });
 }
 renderSorts();
+$("clear-filters").onclick = () => {
+  $("filters").reset();
+  renderSorts();
+  refreshFilters();
+};
 $("filters").addEventListener("submit", (e) => e.preventDefault());
 $("filters").addEventListener("input", (e) => { if (!e.target.closest("#sorts")) refreshFilters(); });
 $("reload").onclick = () =>

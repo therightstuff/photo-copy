@@ -639,6 +639,19 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       "second source saved and selected",
     );
     assert.notEqual($("takeout-source").value, personalSource);
+    await until(() => $("total").textContent === "0" && $("cards").textContent.includes("No media matches"),
+      "empty source in a populated workspace");
+    await window.eval("load()");
+    assert.equal(window.document.querySelectorAll(".workspace-total").length, 3);
+    for (const label of window.document.querySelectorAll(".workspace-total"))
+      assert.equal(label.textContent, "(1 total)");
+    const activeSource = $("takeout-source").value;
+    $("clear-filters").click();
+    await until(() => $("cards").textContent.includes("photo.png"), "show media hidden by source filter");
+    assert.equal($("source-filter").value, "");
+    assert.equal($("takeout-source").value, activeSource);
+    $("source-filter").value = activeSource;
+    await window.eval("load()");
     const previousImport = (await (await window.fetch("/api/status")).json())
       .job.id;
     $("import-selected").click();
@@ -666,6 +679,8 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       "switch back to personal account",
     );
     assert($("cards").textContent.includes("Personal"));
+    for (const label of window.document.querySelectorAll(".workspace-total"))
+      assert.equal(label.textContent, "(2 total)");
     const allMedia = await (await window.fetch("/api/items")).json();
     assert.equal(
       allMedia.total,

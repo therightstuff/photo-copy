@@ -883,8 +883,12 @@ main:has(#gallery) {
 .pagination .position {
   flex: 0 1 24rem;
   text-align: center;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.pagination .workspace-total {
+  display: inline-block;
+  color: #526365;
+  font-size: 0.85em;
 }
 .position input[inputmode] {
   width: calc(var(--digits) * 1ch + 1rem);

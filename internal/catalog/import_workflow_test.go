@@ -222,3 +222,29 @@ func TestCleanImportGalleryBeforeCommit(t *testing.T) {
 		t.Fatalf("import: %+v", a.jobState())
 	}
 }
+
+func TestHTTPImportCountsRepeatedFilesOnceAcrossFilters(t *testing.T) {
+	a := openTest(t, nil)
+	dir := takeoutFixture(t, map[string]string{"first.png": "same", "second.png": "same", "third.png": "same", "fourth.png": "different"})
+	settings, err := a.ConfigureSource("Copies", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	w := request(h, "POST", "/api/import", host, "http://"+host, "", fmt.Sprintf(`{"sourceId":%q,"mode":"clean"}`, settings.Active))
+	if w.Code != http.StatusAccepted {
+		t.Fatal(w.Body)
+	}
+	waitJob(t, a)
+	if job := a.jobState(); job.Error != "" || !strings.Contains(job.Detail, "4 extracted · 2 unique in export · 2 extra copies") {
+		t.Fatalf("unexpected import counts: %+v", job)
+	}
+	for query, want := range map[string]int{"": 2, "?source=other": 0, "?status=trash": 0, "?q=first": 1} {
+		w := request(h, "GET", "/api/items"+query, host, "", "", "")
+		var page struct{ WorkspaceTotal, Matched int }
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.WorkspaceTotal != 2 || page.Matched != want {
+			t.Fatalf("query %q: %s", query, w.Body)
+		}
+	}
+}

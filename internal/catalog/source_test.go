@@ -136,13 +136,14 @@ func TestHTTPSourcesSwitchIsolationDeduplicationAndRestart(t *testing.T) {
 	}
 	for _, id := range []string{first, second} {
 		var result struct {
-			Items []Item `json:"items"`
-			Total int    `json:"total"`
+			WorkspaceTotal int    `json:"workspaceTotal"`
+			Items          []Item `json:"items"`
+			Total          int    `json:"total"`
 		}
 		if err = json.Unmarshal(call("GET", "/api/items?source="+id, nil), &result); err != nil {
 			t.Fatal(err)
 		}
-		if result.Total != 2 || len(result.Items) != 2 {
+		if result.WorkspaceTotal != 3 || result.Total != 2 || len(result.Items) != 2 {
 			t.Fatalf("source filter: %+v", result)
 		}
 	}

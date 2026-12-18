@@ -134,7 +134,12 @@ not a multiuser or LAN server. Local processes can access the app.
    Switching also selects that source in the library filter. Choose **All sources**
    to see the combined library. Search by title, description, filename, album path, category, or tag.
    Filter by exact tag/category, date, and migration state. Source-filtered totals
-   show that source's unique media. Use **−** and **+** in either pagination
+   show that source's unique media. The number in parentheses always counts
+   unique photos and videos across all sources, including Trash. **Clear filters**
+   returns to all sources and hides Trash. The import summary counts extracted
+   files separately from unique items. Files with identical bytes share a
+   catalog entry even if they have different names or album paths.
+   Use **−** and **+** in either pagination
    bar to halve or double thumbnail width. Full, half, and quarter widths
    show up to 40, 160, and 640 items per page respectively.
    Page sizes round down to whole rows. The last page overlaps the previous
