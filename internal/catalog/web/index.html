@@ -294,6 +294,10 @@
             </select></label
           >
           <label
+            >Album<select id="album-filter" name="album">
+              <option value="">All albums</option>
+            </select></label
+          ><label
             >Search<input
               name="q"
               placeholder="Title, description, filename or labels" /></label
@@ -323,8 +327,10 @@
           ><label>From<input name="after" type="date" /></label
           ><label>Through<input name="before" type="date" /></label
           >
-        <button id="clear-filters" type="button" class="secondary">Clear filters</button>
-        <div id="sorts"></div>
+          <div class="sort-controls">
+            <div id="sorts"></div>
+            <button id="clear-filters" type="button" class="secondary">Clear filters</button>
+          </div>
         </form>
         <div id="duplicate-scan" hidden>
           <button type="button" class="secondary" id="stop-scan">Stop scan</button>

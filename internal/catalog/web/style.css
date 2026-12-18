@@ -117,7 +117,7 @@ p {
 }
 .filters {
   display: grid;
-  grid-template-columns: 2fr repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr 1.5fr 1fr;
   gap: 12px;
   margin: 20px 0;
 }
@@ -619,8 +619,14 @@ footer {
   overflow: auto;
 }
 
-#sorts {
+.sort-controls {
   grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+#sorts {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;

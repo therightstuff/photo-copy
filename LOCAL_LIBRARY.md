@@ -169,6 +169,13 @@ not a multiuser or LAN server. Local processes can access the app.
    covered by entries matching the other filters.
    Video cards and the editor show a frame near the start when your browser can decode
    the file. Loading these previews can incur cloud reads for remote media.
+   Choose **Album** to filter by folder and automatically sort by **Album + number**.
+   For example, selecting `taglit` includes `taglit(1)`. The last parenthesized
+   number before the extension puts `[UNSET](4).jpg` beside `taglit(4).jpg`
+   and ahead of `taglit(17).jpg`. Unnumbered files sort first in ascending order.
+   Use **All except trash** to compare files even when their content hashes differ.
+   You can also choose **Album + number** across all albums. This leaves
+   filenames, titles and folder names unchanged.
    **Sort by** sets the primary order and defaults to newest timestamp first.
    Each **Then by** field breaks ties in the preceding fields.
    New media starts **Unreviewed**. Check **Ready for migration** or save an

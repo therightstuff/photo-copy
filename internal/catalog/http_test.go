@@ -689,3 +689,60 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 	review("restore", 3)
 	check("", 0, 3)
 }
+
+func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
+	a := openTest(t, nil)
+	var items []Item
+	for n, title := range []string{
+		"taglit(1)/taglit(17).jpg",
+		"taglit/[UNSET](4).jpg",
+		"Beach/beach(4).jpg",
+		"taglit(1)/taglit(3).jpg",
+		"taglit(1)/taglit(4).jpg",
+		"taglit/[UNSET](20).jpg",
+		"taglit(2)/movie(8)(10).mov",
+		"taglit(3)/cloud(5).jpg",
+		"taglit/hidden(4).jpg",
+	} {
+		item := Item{Asset: Asset{ID: fmt.Sprintf("%064x", n), Name: filepath.Base(title), Title: title}, Trashed: n == 8}
+		if n != 7 {
+			item.Paths = []string{"sources/first/" + title}
+		}
+		items = append(items, item)
+	}
+	items[2].Paths = append(items[2].Paths, "sources/second/taglit(1)/also(7).jpg")
+	items[4].Title = "Manually renamed"
+	if err := a.store.PutMany(items); err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	w := request(a.Handler(host), "GET", "/api/items?source=first&album=taglit", host, "", "", "")
+	var page struct {
+		Albums  []string
+		Matched int
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(page.Albums, []string{"Beach", "taglit"}) || page.Matched != 6 {
+		t.Fatalf("unexpected album choices or count: %+v", page)
+	}
+	check := func(query string, want ...int) {
+		t.Helper()
+		got := listSortedItems(t, a, "?"+query)
+		if len(got) != len(want) {
+			t.Fatalf("%s got %d items, want %v", query, len(got), want)
+		}
+		for i, n := range want {
+			if got[i].ID != items[n].ID {
+				t.Fatalf("%s position %d got %q, want %q", query, i, got[i].Title, items[n].Title)
+			}
+		}
+	}
+	check("sort=album:asc", 2, 3, 1, 4, 7, 6, 0, 5)
+	check("album=TAGLIT(1)&sort=album:asc", 3, 1, 4, 7, 2, 6, 0, 5)
+	check("album=taglit&source=first&sort=album:desc", 5, 0, 6, 1, 4, 3)
+	check("album=taglit&sort=album:asc&sort=title:asc&limit=2&offset=1", 4, 1)
+	check("album=taglit&source=second", 2)
+	check("album=taglit&status=trash", 8)
+}

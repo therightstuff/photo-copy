@@ -290,6 +290,11 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	var firstYear, lastYear int
 	items := []Item{}
 	tags := map[string]bool{}
+	source := query.Get("source")
+	album := strings.ToLower(albumName(query.Get("album")))
+	albums := make(map[string]string)
+	positions := make(map[string]albumPosition)
+	sortAlbum := slices.ContainsFunc(query["sort"], func(order string) bool { return order == "album" || strings.HasPrefix(order, "album:") })
 	workspaceTotal, total, matched, migrated, dirty := 0, 0, 0, 0, 0
 	clean, err := a.galleryItems(func(i Item) error {
 		if err := r.Context().Err(); err != nil {
@@ -301,7 +306,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		for _, tag := range i.Tags {
 			tags[tag] = true
 		}
-		if source := query.Get("source"); source != "" && !sourceMatches(i, source) {
+		if source != "" && !sourceMatches(i, source) {
 			return nil
 		}
 		total++
@@ -310,6 +315,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		}
 		if i.Dirty {
 			dirty++
+		}
+		position := galleryAlbum(i, source, album, albums)
+		if album != "" && position.name == "" {
+			return nil
+		}
+		if sortAlbum {
+			positions[i.ID] = position
 		}
 		status := query.Get("status")
 		if i.Trashed != (status == "trash") {
@@ -388,6 +400,8 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			parts := strings.SplitN(order, ":", 2)
 			var c int
 			switch parts[0] {
+			case "album":
+				c = compareAlbum(positions[a.ID], positions[b.ID])
 			case "category":
 				c = strings.Compare(a.Category, b.Category)
 			case "mediaType":
@@ -458,7 +472,12 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			duplicateHashes[item.ID] = payloads[item.ID]
 		}
 	}
-	writeJSON(w, map[string]any{"duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	albumNames := make([]string, 0, len(albums))
+	for _, name := range albums {
+		albumNames = append(albumNames, name)
+	}
+	slices.SortFunc(albumNames, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	writeJSON(w, map[string]any{"albums": albumNames, "duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {

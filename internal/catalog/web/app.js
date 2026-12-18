@@ -121,6 +121,7 @@ function restoreView(library) {
   try {
     const view = JSON.parse(sessionStorage.getItem(viewKey));
     if (!view) return;
+    if (view.filters.album) $("album-filter").add(new Option(view.filters.album));
     for (const field of $("filters").elements) {
       if (field.name) field.value = view.filters[field.name] ?? "";
     }
@@ -284,6 +285,12 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     label.textContent = "(" + workspaceTotal.toLocaleString() + " total)";
     label.title = "Unique photos and videos across all sources, including Trash";
   }
+  const album = $("album-filter");
+  const currentAlbum = album.value;
+  const names = page.albums.slice();
+  if (currentAlbum && !names.includes(currentAlbum)) names.push(currentAlbum);
+  album.replaceChildren(new Option("All albums", ""), ...names.map((name) => new Option(name)));
+  album.value = currentAlbum;
   choices("known-tags", page.tags);
   choices("known-categories", page.categories);
   const cards = page.items.map((item) => {
@@ -1142,7 +1149,7 @@ importDialog.addEventListener("close", () => {
   importPlan = null;
   if (!$("import-selected").disabled) $("import-selected").focus();
 });
-const sortFields = [["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
+const sortFields = [["album", "Album + number"], ["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
 function refreshFilters() {
   $("cards").scrollTop = 0;
   selected.clear();
@@ -1161,7 +1168,12 @@ function renderSorts() {
       const option = node("option", text); option.value = value; field.append(option);
     }
     field.value = sort.field;
-    field.onchange = () => { sort.field = field.value; renderSorts(); refreshFilters(); };
+    field.onchange = () => {
+      sort.field = field.value;
+      if (sort.field === "album") sort.direction = "asc";
+      renderSorts();
+      refreshFilters();
+    };
     const direction = node("select");
     direction.setAttribute("aria-label", "Sort direction " + (index + 1));
     for (const [value, text] of [["asc", "Ascending"], ["desc", "Descending"]]) {
@@ -1190,7 +1202,14 @@ $("clear-filters").onclick = () => {
   refreshFilters();
 };
 $("filters").addEventListener("submit", (e) => e.preventDefault());
-$("filters").addEventListener("input", (e) => { if (!e.target.closest("#sorts")) refreshFilters(); });
+$("filters").addEventListener("input", (e) => {
+  if (e.target.closest("#sorts")) return;
+  if (e.target === $("album-filter") && e.target.value && sorts[0].field !== "album") {
+    sorts = [{ field: "album", direction: "asc" }, ...sorts.filter((sort) => sort.field !== "album")];
+    renderSorts();
+  }
+  refreshFilters();
+});
 $("reload").onclick = () =>
   action(async () => {
     await status();
