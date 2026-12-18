@@ -328,7 +328,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				}
 				photoDate = applyTakeoutMetadata(log, me, root, destPath, jd, result, cfg.dateWarnings)
 				if photoDate.IsZero() {
-					photoDate = takeoutFileFallback(root, destPath, time.Time{}, me.zipModTime, result, cfg.dateWarnings)
+					photoDate = takeoutFileDate(root, destPath, me.basename, takeoutMeta{}, me.zipModTime, result, cfg.dateWarnings)
 					if !photoDate.IsZero() {
 						setTakeoutFileTime(log, root, destPath, photoDate, result)
 					}
@@ -383,10 +383,7 @@ func applyTakeoutMetadata(log *logging.Logger, entry *mediaEntry, root *os.Root,
 		return time.Time{}
 	}
 
-	photoDate := meta.PhotoTakenTime
-	if photoDate.IsZero() {
-		photoDate = takeoutFileFallback(root, destPath, meta.CreationTime, entry.zipModTime, result, warn)
-	}
+	photoDate := takeoutFileDate(root, destPath, entry.basename, *meta, entry.zipModTime, result, warn)
 
 	// A sibling's sidecar supplies the capture date but may describe other edits.
 	if entry.sharedSidecar {
@@ -451,9 +448,8 @@ func filenameDate(path string) time.Time {
 	return date
 }
 
-func takeoutFileFallback(root *os.Root, path string, created, zipDate time.Time, result *transfer.Result, warn bool) time.Time {
-	ext := strings.ToLower(filepath.Ext(path))
-	if isTakeoutJPEG(path) || ext == ".mov" || ext == ".mp4" || ext == ".m4v" {
+func takeoutFileDate(root *os.Root, path, originalName string, meta takeoutMeta, zipDate time.Time, result *transfer.Result, warn bool) time.Time {
+	if isTakeoutJPEG(path) || meta.PhotoTakenTime.IsZero() && isMovie(path) {
 		file, err := root.Open(path)
 		if err == nil {
 			defer func() { _ = file.Close() }()
@@ -466,17 +462,43 @@ func takeoutFileFallback(root *os.Root, path string, created, zipDate time.Time,
 			}
 		}
 	}
-	if date := filenameDate(path); !date.IsZero() {
-		return date
+	if isMovie(originalName) && meta.PhotoTakenTime.IsZero() {
+		if date := filenameDate(originalName); !date.IsZero() {
+			return date
+		}
+	}
+	if date := photoOrFilenameDate(originalName, meta); !date.Time.IsZero() {
+		return date.Time
 	}
 	if warn {
 		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: path, Message: UnverifiedDate})
 	}
-	if !created.IsZero() {
-		return created
+	if !meta.CreationTime.IsZero() {
+		return meta.CreationTime
 	}
 	return zipDate
 }
+
+func isMovie(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".mov" || ext == ".mp4" || ext == ".m4v"
+}
+
+func photoOrFilenameDate(name string, meta takeoutMeta) TakeoutDate {
+	if date := filenameDate(name); !date.IsZero() && !isMovie(name) {
+		return TakeoutDate{Time: date, Source: TakeoutFilenameDate}
+	}
+	source := TakeoutSidecarDate
+	// Imported albums often report the batch upload as photoTakenTime.
+	// Retain it when no better evidence exists for this image.
+	nearUpload := !meta.CreationTime.IsZero() && meta.CreationTime.Sub(meta.PhotoTakenTime).Abs() <= time.Second
+	if isTakeoutJPEG(name) && (placeholderName.MatchString(filepath.Base(name)) || nearUpload) {
+		source = TakeoutUploadDate
+	}
+	return TakeoutDate{Time: meta.PhotoTakenTime, Source: source}
+}
+
+var placeholderName = regexp.MustCompile(`(?i)^\[UNSET\](?:\(\d+\))?\.jpe?g$`)
 
 func isTakeoutJPEG(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {

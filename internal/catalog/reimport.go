@@ -37,11 +37,11 @@ type recoveryMode int
 const (
 	importRecovery recoveryMode = iota
 	legacyRepair
-	missingJPEGs
+	repairJPEGs
 )
 
 func (a *App) recoverMissing(sourceID string) error {
-	return a.startCatalogJob("Recover missing dates", func(ctx context.Context) error {
+	return a.startCatalogJob("Update photo dates", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
 			return err
@@ -49,7 +49,7 @@ func (a *App) recoverMissing(sourceID string) error {
 		if source.ID != sourceID {
 			return fmt.Errorf("selected source changed")
 		}
-		return a.recoverDates(ctx, source, "", nil, missingJPEGs)
+		return a.recoverDates(ctx, source, "", nil, repairJPEGs)
 	})
 }
 
@@ -73,6 +73,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	sizes := make(map[uint64]bool)
 	fromFileTime := make(map[string]bool)
 	fingerprints := make(map[string]string)
+	verifiedJPEGs := make(map[string]string)
 	jpegPaths := make(map[string]reimportJPEGPath)
 	sourcePrefix := "sources/" + source.ID + "/"
 	if err := each(func(item Item) error {
@@ -82,12 +83,10 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		if item.DateEdited || item.Conflict || item.Size <= 0 {
 			return nil
 		}
-		if mode == missingJPEGs && !slices.ContainsFunc(item.Warnings, unverifiedDate) {
-			return nil
-		}
+
 		if path, matches := a.importedDatePath(item, source, stage); path != "" {
 			unverified := matches && isJPEG(path) && slices.ContainsFunc(item.Warnings, unverifiedDate)
-			if mode == missingJPEGs && !unverified {
+			if mode == repairJPEGs && (!matches || !isJPEG(path)) {
 				return nil
 			}
 			if unverified {
@@ -103,8 +102,9 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			items[item.ID] = item
 			sizes[uint64(item.Size)] = true
 			fromFileTime[item.ID] = matches
-			if mode != missingJPEGs && isJPEG(path) {
+			if isJPEG(path) {
 				if fingerprint := a.importedJPEGFingerprint(ctx, item.ID, path); fingerprint != "" {
+					verifiedJPEGs[item.ID] = path
 					for _, itemPath := range item.Paths {
 						if relative, ok := strings.CutPrefix(filepath.ToSlash(itemPath), sourcePrefix); ok {
 							jpegPaths[relative] = reimportJPEGPath{id: item.ID, fingerprint: fingerprint}
@@ -133,7 +133,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 				return nil
 			}
 			var ids []string
-			if mode != missingJPEGs && (sizes[f.UncompressedSize64] || isJPEG(f.Name) && len(fingerprints) > 0) {
+			if sizes[f.UncompressedSize64] || isJPEG(f.Name) && len(fingerprints) > 0 {
 				matches, err := matchReimportEntry(ctx, f, items, fingerprints, jpegPaths[filepath.ToSlash(relativePath)])
 				if err != nil {
 					return err
@@ -160,13 +160,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 				if f.ModifiedDate != 0 && items[id].Date.Equal(f.Modified) {
 					fromFileTime[id] = true
 				}
-				previous := dates[id]
-				if date.Source > previous.Source {
-					dates[id] = date
-					delete(ambiguous, id)
-				} else if date.Source == previous.Source && !previous.Time.Equal(date.Time) {
-					ambiguous[id] = true
-				}
+				recordDate(dates, ambiguous, id, date)
 			}
 			return nil
 		})
@@ -175,6 +169,17 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		}
 	}
 
+	// Only infer dates for recognized archive entries or previously flagged
+	// fallbacks. Other files may have been added to the workspace by hand.
+	for id := range verifiedJPEGs {
+		if dates[id].Time.IsZero() && !slices.ContainsFunc(items[id].Warnings, unverifiedDate) {
+			delete(verifiedJPEGs, id)
+		}
+	}
+	a.setPhase("Checking matching photos")
+	if err := a.matchUploadCopies(ctx, filepath.Join(stage, sourcePrefix), verifiedJPEGs, dates, ambiguous); err != nil {
+		return err
+	}
 	a.setPhase("Applying capture dates")
 	var changes []Item
 	for id, date := range dates {
@@ -184,6 +189,10 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			staged[id] = item
 		}
 		if !fromFileTime[id] || ambiguous[id] {
+			continue
+		}
+		// A fallback from the archive must not undo an earlier repair.
+		if mode == repairJPEGs && date.Source == google.TakeoutUploadDate && !slices.ContainsFunc(item.Warnings, unverifiedDate) {
 			continue
 		}
 		if staged != nil {
@@ -201,7 +210,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
 			staged[id] = item
 		}
-		if item.Date.Equal(date.Time) && mode != missingJPEGs {
+		if item.Date.Equal(date.Time) && (mode != repairJPEGs || !slices.ContainsFunc(item.Warnings, unverifiedDate)) {
 			continue
 		}
 		item.Date = date.Time
@@ -211,7 +220,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		item.Dirty = true
 		item.Edited = true
 		item.Revision = revision()
-		if mode == missingJPEGs {
+		if mode == repairJPEGs {
 			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
 			if err := a.saveRecoveredJPEG(ctx, sourcePrefix, item); err != nil {
 				return err
@@ -222,14 +231,20 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if staged == nil && mode != missingJPEGs && len(changes) > 0 {
+	if staged == nil && mode != repairJPEGs && len(changes) > 0 {
 		if err := a.store.PutMany(changes); err != nil {
 			return err
 		}
 	}
 	detail := fmt.Sprintf("%d dates corrected", len(changes))
-	if mode == missingJPEGs {
-		detail += fmt.Sprintf(" · %d still unresolved", len(items)-len(changes))
+	if mode == repairJPEGs {
+		unresolved := 0
+		for id, item := range items {
+			if slices.ContainsFunc(item.Warnings, unverifiedDate) && (dates[id].Time.IsZero() || ambiguous[id]) {
+				unresolved++
+			}
+		}
+		detail += fmt.Sprintf(" · %d still unresolved", unresolved)
 	}
 	if len(ambiguous) > 0 {
 		detail += fmt.Sprintf(" · %d skipped with conflicting dates", len(ambiguous))

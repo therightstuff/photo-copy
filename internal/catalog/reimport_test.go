@@ -229,7 +229,7 @@ func TestHTTPImportUsesJPEGCaptureDateBeforeZIPDate(t *testing.T) {
 	waitJob(t, a)
 	got := listSortedItems(t, a, "")
 	if len(got) != 2 || got[1].Name != "original.jpg" || !got[1].Date.Equal(time.Date(2011, 3, 4, 12, 0, 0, 0, time.UTC)) ||
-		!got[0].Date.Equal(time.Unix(1600000000, 0)) {
+		!got[0].Date.Equal(time.Date(2011, 4, 5, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("unexpected Capture/EXIF ordering: %+v", got)
 	}
 }

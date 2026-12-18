@@ -227,9 +227,9 @@ func TestScanZips_AlbumAndYearFolders(t *testing.T) {
 	takeoutDir := t.TempDir()
 	createTestZip(t, takeoutDir, map[string]string{
 		"Google Photos/Trip/photo.jpg":             "jpegdata1234",
-		"Google Photos/Trip/photo.jpg.json":         `{"title":"trip photo"}`,
-		"Google Photos/Photos from 2022/photo.jpg":  "jpegdata1234",
-		"Google Photos/Photos from 2022/other.jpg":  "otherdata",
+		"Google Photos/Trip/photo.jpg.json":        `{"title":"trip photo"}`,
+		"Google Photos/Photos from 2022/photo.jpg": "jpegdata1234",
+		"Google Photos/Photos from 2022/other.jpg": "otherdata",
 	})
 
 	zipPath := filepath.Join(takeoutDir, "takeout.zip")
@@ -340,8 +340,8 @@ func TestScanZips_JSONSidecarMatched(t *testing.T) {
 func TestScanZips_SupplementalMetadataSidecar(t *testing.T) {
 	takeoutDir := t.TempDir()
 	createTestZip(t, takeoutDir, map[string]string{
-		"Google Photos/Trip/photo.jpg":                                "jpegdata",
-		"Google Photos/Trip/photo.jpg.supplemental-metadata.json":    `{"title":"my photo"}`,
+		"Google Photos/Trip/photo.jpg":                            "jpegdata",
+		"Google Photos/Trip/photo.jpg.supplemental-metadata.json": `{"title":"my photo"}`,
 	})
 
 	zipPath := filepath.Join(takeoutDir, "takeout.zip")
@@ -437,8 +437,8 @@ func TestScanZips_TakeoutPrefix(t *testing.T) {
 	// Google Takeout zips use "Takeout/Google Photos/..." as the top-level path.
 	takeoutDir := t.TempDir()
 	createTestZip(t, takeoutDir, map[string]string{
-		"Takeout/Google Photos/Trip/photo.jpg":      "jpegdata",
-		"Takeout/Google Photos/Trip/photo.jpg.json": `{"title":"my photo"}`,
+		"Takeout/Google Photos/Trip/photo.jpg":             "jpegdata",
+		"Takeout/Google Photos/Trip/photo.jpg.json":        `{"title":"my photo"}`,
 		"Takeout/Google Photos/Photos from 2022/other.jpg": "otherdata",
 	})
 
@@ -505,12 +505,16 @@ func TestScanZips_DedupAcrossZips(t *testing.T) {
 	}
 }
 
-func TestMatchJSONToMedia_NumberedSupplementalSuffix(t *testing.T) {
+func TestMatchJSONToMedia_SupplementalSuffix(t *testing.T) {
 	for _, tc := range []struct {
 		name, sidecar string
 		media         []string
 		want          string
 	}{
+		{"first copy", "scan.supplemental-metadata.json", []string{"scan.jpg", "scan(1).jpg"}, "scan.jpg"},
+		{"ambiguous first copy", "scan.supplemental-metadata.json", []string{"scan.jpg", "scan.png"}, ""},
+		{"duplicate first copy", "scan.supplemental-metadata.json", []string{"scan.jpg", "scan.jpg"}, ""},
+		{"no first copy", "scan.supplemental-metadata.json", []string{"scan(1).jpg"}, ""},
 		{"extension elided", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET].jpg", "[UNSET](554).jpg"}, "[UNSET](554).jpg"},
 		{"extension retained", "image.jpg.supplemental-metadata(11).json", []string{"image(11).png", "image(11).jpg"}, "image(11).jpg"},
 		{"number required", "[UNSET].supplemental-metadata(554).json", []string{"[UNSET].jpg", "[UNSET](555).jpg"}, ""},

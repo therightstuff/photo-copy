@@ -63,7 +63,7 @@ func matchJSONToMedia(jsonName string, mediaNames []string) string {
 		if suffix := numberedSuffix.FindString(base[i:]); suffix != "" {
 			// Takeout can number the sidecar after the metadata suffix, even
 			// when it omitted the media extension from the sidecar name.
-			return matchNumberedSupplemental(base[:i], suffix, mediaNames)
+			return matchSupplemental(base[:i], suffix, mediaNames)
 		}
 		normalizedJSON = base[:i] + ".json"
 	}
@@ -98,10 +98,16 @@ func matchJSONToMedia(jsonName string, mediaNames []string) string {
 		}
 	}
 
+	// Takeout can omit the extension even on the first, unnumbered copy.
+	// Require the complete suffix and a unique stem, never a truncated prefix.
+	if strings.HasSuffix(base, ".supplemental-metadata") && !media.IsSupportedFile(directBase) && utf8.RuneCountInString(directBase) < 46 {
+		return matchSupplemental(directBase, "", mediaNames)
+	}
+
 	return ""
 }
 
-func matchNumberedSupplemental(base, suffix string, mediaNames []string) string {
+func matchSupplemental(base, suffix string, mediaNames []string) string {
 	ext := ""
 	if media.IsSupportedFile(base) {
 		ext = filepath.Ext(base)
@@ -118,7 +124,7 @@ func matchNumberedSupplemental(base, suffix string, mediaNames []string) string 
 			continue
 		}
 		if matched != "" {
-			// A number is only useful when it identifies one entry in the folder.
+			// An omitted extension must still identify a unique file.
 			return ""
 		}
 		matched = name
@@ -290,7 +296,11 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 						best = ze
 					}
 				}
-				me.jsonEntry = best
+				// Prefer an explicit filename over a stem-only sidecar regardless of map order.
+				stemOnly := strings.TrimSuffix(matched, filepath.Ext(matched)) + ".supplemental-metadata.json"
+				if jsonBase != stemOnly || (me.jsonEntry == nil && len(zes) == 1) {
+					me.jsonEntry = best
+				}
 			}
 		}
 

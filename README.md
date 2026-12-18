@@ -63,7 +63,7 @@ Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
 titles, descriptions, tags and categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
-When the workspace contains data, choose **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
+When the workspace contains data, choose **Update photo dates** to check existing JPEGs without extracting again, **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
 
 Bare app launches offer web setup or terminal prompts and remember your choices.
 Use `serve --web` to choose the workspace in the browser, or `serve --configure`
@@ -317,7 +317,7 @@ Flickr and Google Takeout downloads preserve original dates and embed metadata.
 - Title, description, and tags embedded as XMP (Dublin Core) into JPEG and MP4/MOV files. HTML in descriptions is stripped to plain text.
 
 **Google Takeout downloads:**
-- Dates from JSON sidecar `photoTakenTime` set as file system modification times. MP4/MOV files also get container metadata updated. Fallbacks in order are JPEG EXIF capture time or MP4/MOV creation time, a camera filename timestamp, Google creation time and the ZIP entry timestamp.
+- Photo file times prefer JPEG EXIF `DateTimeOriginal`, then a camera filename timestamp, then Google's `photoTakenTime`. MP4/MOV files use the sidecar date, falling back to the movie header and filename. Google creation time and ZIP entry time are last resorts. The web importer also compares JPEG copies to recover capture dates when Google appears to have recorded an upload time.
 - Title and description from JSON sidecars embedded as XMP into JPEG and MP4/MOV files.
 
 `--no-metadata` leaves downloaded files unmodified during Flickr and Google Takeout downloads — skips XMP embedding, container timestamp updates, and filesystem timestamp restoration.

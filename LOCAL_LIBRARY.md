@@ -112,6 +112,11 @@ not a multiuser or LAN server. Local processes can access the app.
    Review **Import warnings** for dates the import could not verify.
    If the workspace has media or catalog data, choose an import mode.
 
+   - **Update photo dates** checks existing JPEGs from the selected source,
+     including photos without warnings. It updates the catalog and local file
+     modification times without extracting again or rewriting image bytes.
+     Manual dates and conflicted items are skipped. Completed repairs persist
+     if you cancel. Run it separately for each source.
    - **Clean import** clears all local media across every source, including
      edits, labels, import logs and migration checkpoints. It keeps saved
      settings, activity history, original ZIPs and cloud data.
@@ -459,15 +464,20 @@ local source records. Preserve your workspace and original exports.
 The web importer reuses the existing Takeout importer, including JPEG/MP4 metadata
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
-including sidecars and unsupported formats. New imports prefer the capture timestamp from a usable sidecar, then the
-JPEG’s original EXIF timestamp or MP4/MOV creation time, then a camera
-filename such as `IMG_20120501_121314.jpg` (interpreted as UTC), then Google's
-creation time and finally the ZIP modification time. Upload and ZIP times may
-reflect export or upload instead of capture. The web importer flags these
-fallbacks for review and applies recovered dates to the catalog and extracted
-file modification times.
-The web app's **Import** also checks stronger date evidence from matching
-duplicates and edited copies. Corrected dates for migrated items are pending
+including sidecars and unsupported formats. Photos use JPEG EXIF `DateTimeOriginal` first, then a
+camera filename such as `IMG_20120501_121314.jpg`, then Google's
+`photoTakenTime`. Camera times without an offset are interpreted as UTC.
+MP4/MOV files prefer Google's timestamp, then movie creation time, then the
+filename. Google creation time and ZIP modification time are last resorts
+and trigger an import warning.
+
+Google may record an upload as the capture time. For JPEGs named `[UNSET]`
+(including numbered copies) or with capture and creation times within one
+second, the app looks for stronger dates on matching copies. It checks exact
+decoded pixels across the source and compares detailed resized images in
+corresponding albums. Resized matching is an estimate. Conflicting dates of
+the same strength are skipped. Without a stronger match the Google timestamp
+may still reflect an upload. Corrected dates for migrated items are pending
 until migrated again. ZIP parts from
 unrelated exports must be in separate source directories. The web app isolates
 each named source's extraction and resume log within the shared workspace. The

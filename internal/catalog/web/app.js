@@ -778,11 +778,15 @@ let requestingImport = false;
 async function startImport(plan, mode) {
   if (requestingImport) return;
   requestingImport = true;
-  $("combine-import").disabled = $("confirm-import").disabled = true;
+  $("update-dates").disabled = $("combine-import").disabled = $("confirm-import").disabled = true;
   const issue = $("import-confirm-error");
   issue.hidden = true;
   try {
-    await api("import", { sourceId: plan.sourceId, mode });
+    if (mode === "dates") {
+      await api("recover-missing", { sourceId: plan.sourceId });
+    } else {
+      await api("import", { sourceId: plan.sourceId, mode });
+    }
     if (importDialog.open) importDialog.close();
     message("");
     await status();
@@ -792,7 +796,7 @@ async function startImport(plan, mode) {
     issue.hidden = false;
   } finally {
     requestingImport = false;
-    $("combine-import").disabled = $("confirm-import").disabled = false;
+    $("update-dates").disabled = $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
 $("import-selected").onclick = () =>
@@ -810,6 +814,7 @@ $("import-selected").onclick = () =>
       `This workspace already contains data. Choose how to import “${plan.sourceName}”.`;
     importDialog.showModal();
   });
+$("update-dates").onclick = () => action(() => startImport(importPlan, "dates"));
 $("confirm-import").onclick = () => action(() => startImport(importPlan, "clean"));
 $("combine-import").onclick = () => action(() => startImport(importPlan, "combine"));
 function cancelImport() {
