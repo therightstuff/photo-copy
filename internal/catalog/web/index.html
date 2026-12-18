@@ -67,6 +67,20 @@
             and increases storage use. No completed media is automatically
             deleted or archived.
           </p>
+          <div id="connected-backups" hidden>
+            <h3>DynamoDB backups</h3>
+            <button type="button" class="secondary" id="check-backups">Check backup status</button>
+            <p id="backup-status" role="status"></p>
+            <div id="enable-backups" hidden>
+              <p>Point-in-time recovery protects the catalog from now on. AWS charges apply. S3 media is separate.</p>
+              <form class="filters" id="backup-form">
+                <label>Recovery window (1–35 days)
+                  <input id="backup-days" type="number" min="1" max="35" value="35" required />
+                </label>
+                <button id="confirm-backups">Enable backups</button>
+              </form>
+            </div>
+          </div>
           <form id="storage-form" class="filters">
             <label
               >Bucket source<select id="bucket-source">
@@ -137,6 +151,15 @@
                 required
                 placeholder="photo-catalog"
             /></label>
+            <div class="backup-choice"><label>DynamoDB backups
+              <select id="storage-backups">
+                <option value="keep">Leave unchanged</option>
+                <option value="enable">Enable point-in-time recovery if off (paid)</option>
+              </select>
+            </label></div>
+            <div class="backup-choice"><label>Recovery window (1–35 days)
+              <input id="storage-backup-days" type="number" min="1" max="35" value="35" required disabled />
+            </label></div>
             <button id="review-storage">Review storage setup</button>
           </form>
           <p class="note">
@@ -158,6 +181,7 @@
           <button type="button" class="secondary dialog-close" id="close-storage" aria-label="Close" title="Close">×</button>
         </div>
         <p id="storage-proposal"></p>
+        <p id="storage-backup-review"></p>
         <p id="storage-cost" class="note"></p>
         <p><strong>Access and migration</strong> <span id="storage-access"></span>
           <span id="gallery-recommendation" hidden>We recommend

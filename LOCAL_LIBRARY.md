@@ -292,6 +292,31 @@ through your normal AWS infrastructure process, then pass its table-name output.
 The web app can provision both an S3 bucket and a DynamoDB table after
 confirmation. Terminal setup requires an existing table.
 
+### Optional DynamoDB backups
+
+For a new or existing table, open **Storage setup → DynamoDB backups** and
+choose **Enable point-in-time recovery if off (paid)**. Choose 1–35 days
+(default 35), review the proposal and confirm. **Leave unchanged** skips
+backup checks and changes. Both v1 and v2 support this option.
+
+For an already connected table, choose **Check backup status** under
+**Storage setup**. This uses the connected AWS credentials. If recovery is
+disabled, check the displayed table and region, choose a window and click
+**Enable backups**. Photo Copy checks again before enabling and verifies the
+result. It preserves existing recovery windows and never disables backups.
+You do not have to reconnect the bucket or migrate the media again.
+
+[Point-in-time recovery](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Point-in-time-recovery.html)
+protects the DynamoDB catalog from activation onward. S3 originals are separate.
+AWS charges apply. Grant `dynamodb:DescribeContinuousBackups` for status and
+`dynamodb:UpdateContinuousBackups` for activation on the selected table.
+Activation also uses the normal catalog validation permissions. See
+`OptionalCatalogBackups` in the [setup policy](infra/bucket-setup-policy.example.json).
+If verification fails, recheck the table before retrying. A table created
+during an incomplete setup is retained. Retry with **Use an existing table**.
+
+### Connect a workspace
+
 Use `serve --configure` to add the bucket, region, and table to an offline
 workspace after creating the resources; its existing labels remain intact.
 A workspace already bound to one cloud destination still requires a different

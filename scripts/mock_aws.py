@@ -14,6 +14,7 @@ class MockAWS:
         self.root = Path(directory)
         self.root.mkdir(parents=True, exist_ok=True)
         self.state = {"creates": [], "writes": [], "wrong_profile": False}
+        self.backup_days = 0
         self.state_file = self.root / "aws-state.json"
         self.state_file.write_text(json.dumps(self.state))
         credentials = self.root / "credentials"
@@ -40,6 +41,19 @@ class MockAWS:
                 raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 target = self.headers.get('X-Amz-Target', '')
                 headers = {'Content-Type': 'application/x-amz-json-1.0'}
+                if target.endswith('DescribeContinuousBackups'):
+                    pitr = {'PointInTimeRecoveryStatus': 'ENABLED' if fixture.backup_days else 'DISABLED'}
+                    if fixture.backup_days:
+                        pitr['RecoveryPeriodInDays'] = fixture.backup_days
+                    self.respond(json.dumps({'ContinuousBackupsDescription': {
+                        'ContinuousBackupsStatus': 'ENABLED', 'PointInTimeRecoveryDescription': pitr}}), headers=headers)
+                    return
+                if target.endswith('UpdateContinuousBackups'):
+                    spec = json.loads(raw)['PointInTimeRecoverySpecification']
+                    if spec['PointInTimeRecoveryEnabled']:
+                        fixture.backup_days = spec['RecoveryPeriodInDays']
+                    self.respond('{}', headers=headers)
+                    return
                 if target.endswith('DescribeTable'):
                     keys = [{'AttributeName': 'PK', 'KeyType': 'HASH'}, {'AttributeName': 'SK', 'KeyType': 'RANGE'}]
                     attrs = [{'AttributeName': k['AttributeName'], 'AttributeType': 'S'} for k in keys]

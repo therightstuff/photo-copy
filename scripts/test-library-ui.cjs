@@ -698,11 +698,18 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     $("storage-region").value = "us-east-1";
     $("storage-table").value = "synthetic-catalog";
     assert.equal($("catalog-version").value, "2");
+    assert.equal($("storage-backup-days").disabled, true);
+    $("table-source").value = "create";
+    $("storage-backups").value = "enable";
+    $("storage-backups").dispatchEvent(new window.Event("change"));
+    assert.equal($("storage-backup-days").disabled, false);
+    assert.equal($("storage-backup-days").value, "35");
     assert.equal($("format-help").querySelector("a").href, "https://github.com/industrial-curiosity/s3-photo-gallery");
     submit("storage-form");
     await until(() => $("storage-confirm").open, "review storage proposal");
     assert($("storage-proposal").textContent.includes("123456789012"));
     assert.match($("storage-proposal").textContent, /v2 for s3-photo-gallery/);
+    assert.match($("storage-backup-review").textContent, /paid.*35 days/);
     assert.equal($("gallery-recommendation").hidden, false);
     assert.equal($("gallery-recommendation").querySelector("a").href,
       "https://github.com/industrial-curiosity/s3-photo-gallery");
@@ -714,6 +721,9 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     backdrop($("storage-confirm"));
     assert(!$("storage-confirm").open);
     assert.match($("storage-feedback").textContent, /canceled/);
+    $("table-source").value = "existing";
+    $("storage-backups").value = "keep";
+    $("storage-backups").dispatchEvent(new window.Event("change"));
     $("catalog-version").value = "1";
     submit("storage-form");
     await until(() => $("storage-confirm").open, "repeat review");
@@ -737,6 +747,15 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     );
     assert.equal(settings.profile, "default");
     assert.equal(settings.catalogVersion, 1);
+    $("reload").click();
+    await until(() => !$("connected-backups").hidden, "connected table controls");
+    $("check-backups").click();
+    await until(() => !$("enable-backups").hidden, "PITR disabled");
+    assert.match($("backup-status").textContent, /synthetic-catalog.*disabled/);
+    $("backup-days").value = "14";
+    submit("backup-form");
+    await until(() => $("backup-status").textContent.includes("14 days"), "verified recovery window");
+    assert.equal($("enable-backups").hidden, true);
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.deepEqual(errors, [], "client-side errors");
     console.log(

@@ -12,6 +12,7 @@ import (
 
 // StorageRequest describes the destination reviewed in the UI.
 type StorageRequest struct {
+	BackupDays     int32  `json:"backupDays"`
 	CatalogVersion int    `json:"catalogVersion"`
 	CreateTable    bool   `json:"createTable"`
 	Create         bool   `json:"create"`
@@ -47,6 +48,9 @@ func (a *App) EnableStorageSetup(save func(Options, string) error) {
 
 // Review identifies the default profile and validates the local binding without creating resources.
 func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[string]any, error) {
+	if r.BackupDays < 0 || r.BackupDays > 35 {
+		return nil, fmt.Errorf("choose 1–35 recovery days or 0 to leave backups unchanged")
+	}
 	if r.CatalogVersion == 0 {
 		r.CatalogVersion = 2
 	}
@@ -83,7 +87,7 @@ func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"catalogVersion": r.CatalogVersion, "accessNotice": StorageAccessNotice, "httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
+	return map[string]any{"backupDays": r.BackupDays, "catalogVersion": r.CatalogVersion, "accessNotice": StorageAccessNotice, "httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
 }
 
 // Apply consumes one reviewed proposal and schedules provisioning/validation, then connects the catalog.
@@ -132,6 +136,11 @@ func (s *StorageManager) Apply(id string) error {
 			}
 			opts.galleryIdentity = c.identity
 		}
+		if p.request.BackupDays > 0 {
+			if _, err = ensureBackups(ctx, cloud, p.request.BackupDays); err != nil {
+				return err
+			}
+		}
 		if p.request.Create {
 			if err := p.provisioner.Create(ctx, p.bucket); err != nil {
 				return err
@@ -165,6 +174,8 @@ func (s *StorageManager) Apply(id string) error {
 }
 
 func (a *App) storageRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/storage/backups", a.connectedBackups)
+	mux.HandleFunc("POST /api/storage/backups", a.connectedBackups)
 	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"enabled": a.storage != nil, "options": a.optionsSnapshot(), "requirements": BucketRequirements})
 	})

@@ -960,6 +960,9 @@ async function status() {
   if (request !== statusRequest) return;
   if (!viewKey) restoreView(s.library);
   $("review-storage").disabled = busy;
+  $("connected-backups").hidden = !s.cloud;
+  for (const choice of document.querySelectorAll(".backup-choice")) choice.hidden = !!s.cloud;
+  if (s.cloud) $("storage-backup-days").disabled = true;
   $("catalog-version").disabled = !!s.cloud || busy;
   if (s.cloud) $("catalog-version").value = String(s.catalogVersion || 1);
   $("storage-binding").textContent = s.cloud
@@ -1662,6 +1665,39 @@ function storageFeedback(text, error = false) {
   $("storage-feedback").textContent = text;
   $("storage-feedback").classList.toggle("error", error);
 }
+$("storage-backups").onchange = () => {
+  $("storage-backup-days").disabled = $("storage-backups").value !== "enable";
+};
+let backupTarget;
+function showBackups(result) {
+  const { table, region, backups } = result;
+  backupTarget = result;
+  const windowText = backups.days ? ` (recovery window of ${backups.days} days)` : "";
+  $("backup-status").textContent = `${table} in ${region} · Point-in-time recovery ` +
+    (backups.enabled ? `enabled${windowText}.` : "disabled.");
+  $("enable-backups").hidden = backups.enabled;
+}
+async function backupRequest(body) {
+  $("check-backups").disabled = true;
+  $("confirm-backups").disabled = true;
+  $("enable-backups").hidden = true;
+  $("backup-status").textContent = body ? "Enabling and verifying backups…" : "Checking backups…";
+  try {
+    showBackups(await api("storage/backups", body));
+  } catch (error) {
+    $("backup-status").textContent = error.message;
+  } finally {
+    $("check-backups").disabled = false;
+    $("confirm-backups").disabled = false;
+  }
+}
+$("check-backups").onclick = () => backupRequest();
+$("backup-form").onsubmit = (event) => {
+  event.preventDefault();
+  if (!backupTarget || backupTarget.backups.enabled) return;
+  const { table, region } = backupTarget;
+  return backupRequest({ table, region, days: $("backup-days").valueAsNumber, confirmed: true });
+};
 let bucketMode = "existing";
 let existingBucketName = "";
 let createBucketPrefix = "photo-copy-media";
@@ -1686,6 +1722,7 @@ $("storage-form").addEventListener("submit", async (event) => {
       "Identifying the default AWS profile and preparing a proposal…",
     );
     const plan = await api("storage/plan", {
+      backupDays: $("storage-backup-days").disabled ? 0 : $("storage-backup-days").valueAsNumber,
       catalogVersion: Number($("catalog-version").value),
       createTable: $("table-source").value === "create",
       create: $("bucket-source").value === "create",
@@ -1696,6 +1733,9 @@ $("storage-form").addEventListener("submit", async (event) => {
     storageProposal = plan;
     $("storage-proposal").textContent =
       `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}. Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`;
+    $("storage-backup-review").textContent = plan.backupDays
+      ? `Enable paid DynamoDB point-in-time recovery for ${plan.table} with a recovery window of ${plan.backupDays} days if disabled. Existing recovery settings will be preserved. S3 media is separate.`
+      : "No backup changes requested.";
     $("storage-cost").textContent = plan.cost;
     $("storage-access").textContent = plan.accessNotice;
     $("gallery-recommendation").hidden = plan.catalogVersion !== 2;

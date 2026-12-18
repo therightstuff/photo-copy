@@ -39,6 +39,15 @@
       "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
     },
     {
+      "Sid": "OptionalCatalogBackups",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:DescribeContinuousBackups",
+        "dynamodb:UpdateContinuousBackups"
+      ],
+      "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
+    },
+    {
       "Sid": "CreateNewCatalog",
       "Effect": "Allow",
       "Action": "dynamodb:CreateTable",
