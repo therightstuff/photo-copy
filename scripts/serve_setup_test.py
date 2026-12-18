@@ -193,7 +193,7 @@ class SetupTests(unittest.TestCase):
             self.env.update(mock.env)
             process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"),
                                      "--create-bucket", "--bucket", "photo-copy-test", "--region", "us-east-1",
-                                     "--table", "synthetic-catalog", "--port", "0"])
+                                     "--table", "synthetic-catalog", "--catalog-version", "1", "--port", "0"])
             process.until("Type create to confirm")
             self.assertEqual(mock.state['creates'], [])
             self.assertIn(b'123456789012', process.output)
@@ -211,6 +211,8 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(process.process.wait(timeout=15), 0)
 
     def test_partial_cloud_flags_are_preserved_and_missing_values_are_prompted(self):
+        mock = self.enterContext(MockAWS(self.root / "gallery", gallery=True))
+        self.env.update(mock.env)
         process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"),
                                  "--bucket", "synthetic-bucket", "--port", "0"])
         process.until("AWS region")
@@ -222,6 +224,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(settings["bucket"], "synthetic-bucket")
         self.assertEqual(settings["region"], "us-east-1")
         self.assertEqual(settings["table"], "synthetic-catalog")
+        self.assertEqual(settings["catalogVersion"], 2)
         self.assertNotIn(b"Workspace directory", process.output)
         self.assertNotIn(b"S3 bucket (blank", process.output)
 
@@ -341,6 +344,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.settings()["workspace"], str(workspace))
 
     def test_workspace_restores_its_own_destination_in_web_and_terminal(self):
+        mock = self.enterContext(MockAWS(self.root / "gallery", gallery=True))
+        self.env.update(mock.env)
         a, b = str(self.root / "a"), str(self.root / "b")
         for path, name, region in [(a, "alpha", "us-east-1"), (b, "beta", "us-west-2")]:
             process = self.terminal([BINARY, "serve", "--port", "0", "--workspace", path,

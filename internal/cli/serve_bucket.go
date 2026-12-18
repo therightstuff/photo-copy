@@ -39,7 +39,7 @@ func prepareLibraryBucket(cmd *cobra.Command, cfg *config.LibraryConfig, yes boo
 	if err != nil {
 		return err
 	}
-	opts := catalog.Options{Workspace: cfg.Workspace, Library: cfg.Library, Prefix: cfg.Prefix, Region: cfg.Region, Bucket: plan.Name, Table: cfg.Table}
+	opts := catalog.Options{CatalogVersion: cfg.CatalogVersion, Workspace: cfg.Workspace, Library: cfg.Library, Prefix: cfg.Prefix, Region: cfg.Region, Bucket: plan.Name, Table: cfg.Table}
 	if err = catalog.CheckWorkspaceDestination(opts); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func prepareLibraryBucket(cmd *cobra.Command, cfg *config.LibraryConfig, yes boo
 			return fmt.Errorf("bucket creation canceled; startup settings were not changed")
 		}
 	}
-	cloud, err := catalog.NewAWSCloud(cmd.Context(), plan.Region, plan.Name, cfg.Table, cfg.Library, "default")
+	cloud, err := catalog.NewDestinationCloud(cmd.Context(), opts, "default")
 	if err != nil {
 		return err
 	}

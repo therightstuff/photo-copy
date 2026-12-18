@@ -123,6 +123,10 @@
                 <option value="cn-north-1">cn-north-1 — China (Beijing)</option>
                 <option value="cn-northwest-1">cn-northwest-1 — China (Ningxia)</option>
               </select></label>
+            <label>Migration format<select id="catalog-version" aria-describedby="format-help">
+                <option value="2" selected>v2 — s3-photo-gallery</option>
+                <option value="1">v1 — Photo Copy legacy</option>
+              </select></label>
             <label>Catalog table source<select id="table-source">
                 <option value="existing">Use an existing table</option>
                 <option value="create">Create a new on-demand table</option>
@@ -136,6 +140,10 @@
             <button id="review-storage">Review storage setup</button>
           </form>
           <p class="note">
+            <span id="format-help">v2 is designed specifically for
+            <a href="https://github.com/industrial-curiosity/s3-photo-gallery" target="_blank" rel="noopener noreferrer">s3-photo-gallery</a>.
+            Use a separate v2 table. Gallery previews remain pending in this build. Choose v1 for legacy catalogs.
+            The format is fixed when you connect this workspace. This does not convert existing data.</span>
             New tables use on-demand billing and string keys PK and SK.
             Existing tables must have those keys in this region.
             Existing buckets are inspected without changing

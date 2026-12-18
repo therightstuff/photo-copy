@@ -960,11 +960,13 @@ async function status() {
   if (request !== statusRequest) return;
   if (!viewKey) restoreView(s.library);
   $("review-storage").disabled = busy;
+  $("catalog-version").disabled = !!s.cloud || busy;
+  if (s.cloud) $("catalog-version").value = String(s.catalogVersion || 1);
   $("storage-binding").textContent = s.cloud
     ? "This workspace is bound to its current bucket and catalog. Start with a separate workspace to select a different destination."
     : "This local workspace can be connected to S3 and DynamoDB here without restarting.";
   $("destination").textContent = s.cloud
-    ? `${s.library} · ${s.bucket} / ${s.table}`
+    ? `${s.library} · ${s.bucket} / ${s.table} · ${s.catalogVersion === 2 ? "v2 · s3-photo-gallery" : "v1 · legacy"}`
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
@@ -1650,6 +1652,10 @@ async function loadStorage() {
   }
   $("storage-region").value = region;
   $("storage-table").value = setup.options.Table || "";
+  if (setup.options.Table) {
+    $("catalog-version").value = String(setup.options.CatalogVersion || 1);
+    $("catalog-version").disabled = true;
+  }
   $("storage-name").value = setup.options.Bucket || "";
 }
 function storageFeedback(text, error = false) {
@@ -1680,6 +1686,7 @@ $("storage-form").addEventListener("submit", async (event) => {
       "Identifying the default AWS profile and preparing a proposal…",
     );
     const plan = await api("storage/plan", {
+      catalogVersion: Number($("catalog-version").value),
       createTable: $("table-source").value === "create",
       create: $("bucket-source").value === "create",
       name: $("storage-name").value,
@@ -1688,7 +1695,7 @@ $("storage-form").addEventListener("submit", async (event) => {
     });
     storageProposal = plan;
     $("storage-proposal").textContent =
-      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}.`;
+      `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}. Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`;
     $("storage-cost").textContent = plan.cost;
     $("storage-access").textContent = plan.accessNotice;
     $("storage-policy").textContent = JSON.stringify(

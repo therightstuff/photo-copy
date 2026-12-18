@@ -30,7 +30,7 @@ func chooseStartupMode(cmd *cobra.Command, configure, web bool) (mode string, er
 		return "terminal", nil
 	}
 	// Explicit configuration flags select the CLI route; --port alone still permits the opening choice.
-	for _, name := range []string{"workspace", "bucket", "region", "table", "library", "prefix", "create-bucket", "yes"} {
+	for _, name := range []string{"catalog-version", "workspace", "bucket", "region", "table", "library", "prefix", "create-bucket", "yes"} {
 		if cmd.Flags().Changed(name) {
 			return "terminal", nil
 		}
@@ -135,14 +135,14 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 		}
 		next.Workspace = path
 		workspace = path
-		opts := catalog.Options{Workspace: workspace, DefaultProfile: next.Profile == "default", Region: next.Region, Bucket: next.Bucket, Table: next.Table, Library: next.Library, Prefix: next.Prefix}
+		opts := catalog.Options{CatalogVersion: next.CatalogVersion, Workspace: workspace, DefaultProfile: next.Profile == "default", Region: next.Region, Bucket: next.Bucket, Table: next.Table, Library: next.Library, Prefix: next.Prefix}
 		var cloud catalog.Cloud
 		if next.Region != "" || next.Bucket != "" || next.Table != "" {
 			if next.Region == "" || next.Bucket == "" || next.Table == "" {
 				return fmt.Errorf("cloud mode requires --bucket, --table and --region together; complete the CLI flags or use terminal --configure")
 			}
 			var e error
-			cloud, e = catalog.NewAWSCloud(cmd.Context(), next.Region, next.Bucket, next.Table, next.Library, next.Profile)
+			cloud, e = catalog.NewDestinationCloud(cmd.Context(), opts, next.Profile)
 			if e != nil {
 				return e
 			}
@@ -159,6 +159,7 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 		opened.EnableStorageSetup(func(o catalog.Options, profile string) error {
 			// Workspace selection finishes before library requests are enabled.
 			updated := next
+			updated.CatalogVersion = o.CatalogVersion
 			updated.Region, updated.Bucket, updated.Table, updated.Profile = o.Region, o.Bucket, o.Table, profile
 			return config.SaveLibraryConfig(config.DefaultDir(), &updated)
 		})

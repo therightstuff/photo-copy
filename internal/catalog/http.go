@@ -34,7 +34,7 @@ func (a *App) Handler(host string) http.Handler {
 			return
 		}
 		opts, cloud := a.storageSnapshot()
-		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "table": opts.Table})
+		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
 	})
 	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
 		source, err := a.selectedSource()

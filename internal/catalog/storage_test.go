@@ -36,7 +36,7 @@ func TestWebStorageCreationRequiresConfirmationAndConnectsAfterPersistence(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		if opts == nil || opts.Bucket != "synthetic-generated" || opts.Table != "synthetic" || profile == nil || *profile != "default" {
+		if opts == nil || opts.CatalogVersion != 2 || opts.Bucket != "synthetic-generated" || opts.Table != "synthetic" || profile == nil || *profile != "default" {
 			t.Errorf("web storage destination or default profile missing after close: %+v", opts)
 		}
 	})
@@ -55,6 +55,9 @@ func TestWebStorageCreationRequiresConfirmationAndConnectsAfterPersistence(t *te
 	w := request(handler, "POST", "/api/storage/plan", host, "http://"+host, "secret", `{"create":true,"name":"synthetic","region":"us-east-1","table":"synthetic"}`)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"catalogVersion":2`) {
+		t.Fatal("missing default v2 in review")
 	}
 	if provisioner.created != 0 || saved {
 		t.Fatal("review caused side effects")

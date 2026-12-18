@@ -260,11 +260,32 @@ to an unintended destination.
 
 ## Prepare AWS
 
+Choose **Storage setup → Migration format** before connecting a workspace.
+
+| Choice | When to use it | Terminal flag |
+| --- | --- | --- |
+| **v2 — s3-photo-gallery** (default for new destinations) | New catalog designed for [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery) | `--catalog-version 2` |
+| **v1 — Photo Copy legacy** | Original catalog format and existing v1 tables | `--catalog-version 1` |
+
+The review dialog and connected destination show the format. It applies to all
+batches for that workspace. Older bindings remain v1. Changing the format
+requires a separate workspace and table. There is no in-place conversion.
+
+For a v2 trial select **Create a new on-demand table**. Photo Copy creates a
+deletion-protected table with a KEYS_ONLY Browse index and initializes CONTROL
+for the selected library. Existing v2 tables must already have the active
+index and a ready CONTROL record. Keep legacy writers out of the v2 table.
+V2 adds verified album memberships, available payload hashes, pending preview
+entries, independent cloud Trash, category and tag indexes, and a change log.
+The producer does not yet generate gallery previews. Keep bulk migration on
+hold until both writers and access restrictions pass an isolated rehearsal.
+See [the shared contract](docs/gallery-v2.md).
+
 Use a dedicated private, general-purpose S3 bucket (create one through the app
 or supply your own) and a DynamoDB table in the same region. Web Storage setup
 can create a new on-demand table or connect an existing one. The table must have
 **string `PK` partition key and string
-`SK` sort key**, without a TTL on these records. No GSI is required. The optional
+`SK` sort key**, without a TTL on these records. Only v1 works without a GSI. The optional v1
 [CloudFormation template](infra/catalog.yaml) creates only a retained, encrypted,
 on-demand DynamoDB table; it does not create or modify your bucket. Deploy it
 through your normal AWS infrastructure process, then pass its table-name output.
@@ -448,7 +469,15 @@ Runtime permissions, restricted to your table and dedicated object prefix:
 The setup preset uses SSE-S3; its checker does not accept a customer-managed
 KMS encryption configuration.
 
-See [the parameterized IAM example](infra/catalog-policy.example.json); replace
+V2 additionally requires `dynamodb:DescribeTable` for migration checks and
+`dynamodb:UpdateItem` and `dynamodb:DeleteItem` for transactions that advance
+CONTROL and remove obsolete facets. The producer queries the base table only.
+Use the [v2 producer IAM example](infra/catalog-v2-policy.example.json) together
+with setup permissions when creating a table. It grants write access within
+the library, including deletion of rows, so restrict it to trusted writers.
+No original-object delete is granted.
+
+For v1 see [the parameterized IAM example](infra/catalog-policy.example.json). Replace
 all placeholders before using it. Resource creation needs separate administrative
 permissions. The app never deletes buckets or completed media. The required seven-day
 multipart lifecycle removes abandoned upload parts after a crash.

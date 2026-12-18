@@ -2,14 +2,14 @@ package catalog
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"testing"
+
+	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// This offline model exercises the producer's actual album parsing without
+// Exercise the production album merge against the shared fixture without
 // sending paths or source information to the shared catalog.
 func TestGalleryAlbumUnion(t *testing.T) {
 	type album struct{ Key, Label, Copy string }
@@ -33,30 +33,18 @@ func TestGalleryAlbumUnion(t *testing.T) {
 	}
 	c := fixture.Cases.AlbumUnion
 	merge := func(existing []album, paths []string) []album {
-		byKey := map[string]album{}
+		list := &dt.AttributeValueMemberL{}
 		for _, a := range existing {
-			byKey[a.Key] = a
+			list.Value = append(list.Value, &dt.AttributeValueMemberM{Value: record{"key": strAttr(a.Key), "label": strAttr(a.Label), "copy": strAttr(a.Copy)}})
 		}
-		for _, p := range paths {
-			labels := map[string]string{}
-			pos := galleryAlbum(Item{Paths: []string{p}}, "", "", labels)
-			if pos.name == "" {
-				continue
-			}
-			label := labels[pos.name]
-			if old, ok := byKey[pos.name]; ok {
-				n, err := strconv.ParseUint(old.Copy, 10, 64)
-				if err != nil {
-					t.Fatal(err)
-				}
-				pos.number = min(pos.number, n)
-				label = min(label, old.Label)
-			}
-			byKey[pos.name] = album{pos.name, label, strconv.FormatUint(pos.number, 10)}
+		merged, err := galleryAlbums(list, paths)
+		if err != nil {
+			t.Fatal(err)
 		}
 		var result []album
-		for _, key := range slices.Sorted(maps.Keys(byKey)) {
-			result = append(result, byKey[key])
+		for _, v := range merged.(*dt.AttributeValueMemberL).Value {
+			m := v.(*dt.AttributeValueMemberM).Value
+			result = append(result, album{attrText(m, "key"), attrText(m, "label"), attrText(m, "copy")})
 		}
 		return result
 	}

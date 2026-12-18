@@ -16,6 +16,7 @@ import (
 
 // Asset is the portable metadata stored in DynamoDB. ID is the media SHA-256.
 type Asset struct {
+	dateOrigin  string
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Rotation    int       `json:"rotation,omitempty"` // Clockwise degrees relative to the original preview.
@@ -56,10 +57,10 @@ type Store struct {
 
 // OpenStore opens or creates a private catalog bound to one destination.
 func OpenStore(dir, destination string) (*Store, error) {
-	return openStore(dir, destination, false)
+	return openStore(dir, destination, false, "")
 }
 
-func openStore(dir, destination string, defaultProfile bool) (*Store, error) {
+func openStore(dir, destination string, defaultProfile bool, identity string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -76,7 +77,7 @@ func openStore(dir, destination string, defaultProfile bool) (*Store, error) {
 		if old != nil && string(old) != destination && !canBindCloud(tx, old, []byte(destination)) {
 			return fmt.Errorf("workspace belongs to a different cloud destination; use a separate workspace")
 		}
-		if e = saveDestination(meta, destination, defaultProfile); e != nil {
+		if e = saveDestination(meta, destination, defaultProfile, identity); e != nil {
 			return e
 		}
 		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary", payloadBucket} {
@@ -234,9 +235,13 @@ func (s *Store) SavedCategories() (categories []string, err error) {
 	return
 }
 
+func validDestinationFields(f []string) bool {
+	return len(f) == 5 || (len(f) == 6 && f[5] == "v2" && f[1] != "")
+}
+
 func canBindCloud(tx *bolt.Tx, old, next []byte) bool {
 	var a, b []string
-	if json.Unmarshal(old, &a) != nil || json.Unmarshal(next, &b) != nil || len(a) != 5 || len(b) != 5 {
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(next, &b) != nil || len(a) != 5 || !validDestinationFields(b) {
 		return false
 	}
 	if a[0] != "" || a[1] != "" || a[2] != "" || b[0] == "" || b[1] == "" || b[2] == "" || a[3] != b[3] || a[4] != b[4] {
@@ -275,15 +280,27 @@ func (s *Store) CanBindDestination(next string) error {
 
 // BindDestination atomically records the first cloud destination, or the existing one.
 func (s *Store) BindDestination(next string, defaultProfile bool) error {
+	return s.bindDestination(next, defaultProfile, "")
+}
+func (s *Store) bindDestination(next string, defaultProfile bool, identity string) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		if err := checkDestination(tx, next); err != nil {
 			return err
 		}
-		return saveDestination(tx.Bucket([]byte("meta")), next, defaultProfile)
+		return saveDestination(tx.Bucket([]byte("meta")), next, defaultProfile, identity)
 	})
 }
 
-func saveDestination(meta *bolt.Bucket, next string, defaultProfile bool) error {
+func saveDestination(meta *bolt.Bucket, next string, defaultProfile bool, identity string) error {
+	if identity != "" {
+		key := []byte("galleryIdentity")
+		if old := meta.Get(key); old != nil && string(old) != identity {
+			return fmt.Errorf("gallery catalog identity or generation changed")
+		}
+		if err := meta.Put(key, []byte(identity)); err != nil {
+			return err
+		}
+	}
 	if err := meta.Put([]byte("destination"), []byte(next)); err != nil {
 		return err
 	}
@@ -321,10 +338,14 @@ func WorkspaceDestination(dir string) (opts *Options, profile *string, err error
 			return fmt.Errorf("catalog.db is not a photo-copy workspace")
 		}
 		var fields []string
-		if json.Unmarshal(meta.Get([]byte("destination")), &fields) != nil || len(fields) != 5 {
+		if json.Unmarshal(meta.Get([]byte("destination")), &fields) != nil || !validDestinationFields(fields) {
 			return fmt.Errorf("invalid workspace destination")
 		}
-		opts = &Options{Workspace: dir, Region: fields[0], Bucket: fields[1], Table: fields[2], Library: fields[3], Prefix: fields[4]}
+		version := 1
+		if len(fields) == 6 {
+			version = 2
+		}
+		opts = &Options{galleryIdentity: string(meta.Get([]byte("galleryIdentity"))), CatalogVersion: version, Workspace: dir, Region: fields[0], Bucket: fields[1], Table: fields[2], Library: fields[3], Prefix: fields[4]}
 		if raw := meta.Get([]byte("profile")); raw != nil {
 			value := string(raw)
 			if value != "" && value != "default" {

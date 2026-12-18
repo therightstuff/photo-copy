@@ -66,3 +66,49 @@ func TestCreateCatalogRequestsOnDemandStringKeysAndWaits(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateGalleryCatalog(t *testing.T) {
+	var initialized bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		switch r.Header.Get("X-Amz-Target") {
+		case "DynamoDB_20120810.CreateTable":
+			var body dynamodb.CreateTableInput
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			if !aws.ToBool(body.DeletionProtectionEnabled) || len(body.AttributeDefinitions) != 4 || len(body.GlobalSecondaryIndexes) != 1 {
+				t.Errorf("invalid table: %+v", body)
+				return
+			}
+			idx := body.GlobalSecondaryIndexes[0]
+			if aws.ToString(idx.IndexName) != "Browse" || idx.Projection.ProjectionType != "KEYS_ONLY" || aws.ToString(idx.KeySchema[0].AttributeName) != "browsePK" || aws.ToString(idx.KeySchema[1].AttributeName) != "browseSK" {
+				t.Errorf("invalid index: %+v", idx)
+			}
+		case "DynamoDB_20120810.DescribeTable":
+			_, _ = w.Write([]byte(browseDescription))
+			return
+		case "DynamoDB_20120810.PutItem":
+			var body struct {
+				ConditionExpression string
+				Item                map[string]map[string]string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			m := body.Item
+			initialized = body.ConditionExpression == "attribute_not_exists(PK)" && m["PK"]["S"] == "LIBRARY#test" && m["SK"]["S"] == "CONTROL" && m["sequence"]["N"] == "0" && m["schemaVersion"]["N"] == "2" && m["catalogId"]["S"] != "" && m["state"]["S"] == "ready"
+		default:
+			t.Error("unexpected request")
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	c := &AWSCloud{version: 2, table: "gallery", library: "test", ddb: dynamodb.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(o *dynamodb.Options) { o.BaseEndpoint = aws.String(srv.URL) })}
+	err := c.CreateCatalog(t.Context())
+	srv.Close()
+	if err != nil || !initialized {
+		t.Fatalf("missing v2 control record: %v", err)
+	}
+}

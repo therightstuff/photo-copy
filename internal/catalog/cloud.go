@@ -44,8 +44,20 @@ type Cloud interface {
 	Read(context.Context, Asset, string) (RemoteMedia, error)
 }
 
+// NewDestinationCloud prepares the selected migration format.
+func NewDestinationCloud(ctx context.Context, o Options, profile string) (*AWSCloud, error) {
+	c, err := NewAWSCloud(ctx, o.Region, o.Bucket, o.Table, o.Library, profile)
+	if err != nil {
+		return nil, err
+	}
+	c.version = o.CatalogVersion
+	return c, nil
+}
+
 // AWSCloud uses the host's standard AWS credential chain, including SSO profiles.
 type AWSCloud struct {
+	version                int
+	identity               string
 	s3                     *s3.Client
 	ddb                    *dynamodb.Client
 	upload                 *transfermanager.Client
@@ -59,7 +71,7 @@ func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile st
 		return nil, err
 	}
 	sc := s3.NewFromConfig(cfg)
-	return &AWSCloud{sc, dynamodb.NewFromConfig(cfg), transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket, table, library}, nil
+	return &AWSCloud{s3: sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
 }
 
 func (c *AWSCloud) key(id string) map[string]dt.AttributeValue {
@@ -120,6 +132,9 @@ func (c *AWSCloud) Verify(ctx context.Context, a Asset) error {
 func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
 	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
+	if c.version == 2 {
+		return c.saveGallery(ctx, &Item{Asset: a, CloudRevision: expected}, nil, "")
+	}
 	data, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -129,7 +144,7 @@ func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
 	item["revision"] = &dt.AttributeValueMemberS{Value: a.Revision}
 	in := &dynamodb.PutItemInput{TableName: aws.String(c.table), Item: item, ConditionExpression: aws.String("attribute_not_exists(PK)")}
 	if expected != "" {
-		in.ConditionExpression = aws.String("#r = :expected")
+		in.ConditionExpression = aws.String("#r = :expected AND attribute_not_exists(cloudTrashed) AND attribute_not_exists(browsePK)")
 		in.ExpressionAttributeNames = map[string]string{"#r": "revision"}
 		in.ExpressionAttributeValues = map[string]dt.AttributeValue{":expected": &dt.AttributeValueMemberS{Value: expected}}
 	}
@@ -148,6 +163,11 @@ func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
 
 // List retrieves every page in this library's strongly consistent base-table query.
 func (c *AWSCloud) List(ctx context.Context, fn func(Asset) error) error {
+	if c.version != 0 {
+		if err := c.checkFormat(ctx); err != nil {
+			return err
+		}
+	}
 	in := &dynamodb.QueryInput{TableName: aws.String(c.table), KeyConditionExpression: aws.String("PK = :pk AND begins_with(SK, :prefix)"), ExpressionAttributeValues: map[string]dt.AttributeValue{":pk": &dt.AttributeValueMemberS{Value: "LIBRARY#" + c.library}, ":prefix": &dt.AttributeValueMemberS{Value: "MEDIA#"}}, ConsistentRead: aws.Bool(true)}
 	for {
 		pageCtx, cancel := context.WithTimeout(ctx, metadataTimeout)
@@ -174,6 +194,12 @@ func (c *AWSCloud) List(ctx context.Context, fn func(Asset) error) error {
 			}
 			if err = ctx.Err(); err != nil {
 				return err
+			}
+			if c.version == 2 {
+				a.dateOrigin = attrText(item, "dateOrigin")
+				if _, ok := item["cloudTrashed"].(*dt.AttributeValueMemberBOOL); !ok || (a.dateOrigin != "unknown" && a.dateOrigin != "manual" && a.dateOrigin != "recovered") {
+					return fmt.Errorf("invalid v2 media record")
+				}
 			}
 			if err = fn(a); err != nil {
 				return err
@@ -279,5 +305,5 @@ func (c *AWSCloud) ValidateCatalog(ctx context.Context) error {
 	if keys["PK"] != dt.KeyTypeHash || keys["SK"] != dt.KeyTypeRange || attributes["PK"] != dt.ScalarAttributeTypeS || attributes["SK"] != dt.ScalarAttributeTypeS {
 		return fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
 	}
-	return nil
+	return c.validateBrowse(ctx, out.Table, attributes)
 }

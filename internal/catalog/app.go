@@ -21,13 +21,15 @@ import (
 
 // Options binds a workspace to one library and cloud destination.
 type Options struct {
-	DefaultProfile bool `json:"-"`
-	Workspace      string
-	Region         string
-	Bucket         string
-	Table          string
-	Library        string
-	Prefix         string
+	galleryIdentity string
+	CatalogVersion  int
+	DefaultProfile  bool `json:"-"`
+	Workspace       string
+	Region          string
+	Bucket          string
+	Table           string
+	Library         string
+	Prefix          string
 }
 
 // App coordinates serialized mutations and a durable local catalog.
@@ -59,9 +61,41 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 	if opts.Library == "" || len(opts.Library) > 100 || strings.ContainsAny(opts.Library, "\r\n/") {
 		return nil, fmt.Errorf("library must be 1–100 bytes without slashes or newlines")
 	}
+	if opts.CatalogVersion == 0 {
+		opts.CatalogVersion = 1
+	}
+	if opts.CatalogVersion != 1 && opts.CatalogVersion != 2 {
+		return nil, fmt.Errorf("unsupported catalog version")
+	}
 	opts.Prefix = normalizedPrefix(opts.Prefix)
 	dest := destination(opts)
-	store, err := openStore(opts.Workspace, dest, opts.DefaultProfile)
+	if c, ok := cloud.(*AWSCloud); ok {
+		c.version = opts.CatalogVersion
+		saved, _, err := WorkspaceDestination(opts.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		if saved != nil && saved.Bucket != "" {
+			if dest != destination(*saved) {
+				return nil, fmt.Errorf("workspace belongs to a different cloud destination; use a separate workspace")
+			}
+			c.identity = saved.galleryIdentity
+			if c.version == 2 && c.identity == "" {
+				return nil, fmt.Errorf("missing saved v2 catalog identity")
+			}
+		} else {
+			if err = c.ValidateCatalog(ctx); err != nil {
+				return nil, err
+			}
+			if c.version == 2 {
+				if err = c.identify(ctx); err != nil {
+					return nil, err
+				}
+			}
+		}
+		opts.galleryIdentity = c.identity
+	}
+	store, err := openStore(opts.Workspace, dest, opts.DefaultProfile, opts.galleryIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +117,7 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 		return nil, errors.Join(err, root.Close(), store.Close())
 	}
 	ctx, cancel := context.WithCancel(ctx)
+
 	app := &App{scanGate: make(chan struct{}, 1), store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}
 	if len(jobs) > 0 {
 		app.job = jobs[0]
@@ -356,6 +391,15 @@ func (a *App) Migrate(ids []string) error {
 	}
 	a.changes.clear()
 	return a.startLocked("Migrate selection", func(ctx context.Context) error {
+		if c, ok := a.cloudClient().(*AWSCloud); ok {
+			if c.version == 2 {
+				if err := c.ValidateCatalog(ctx); err != nil {
+					return err
+				}
+			} else if err := c.checkFormat(ctx); err != nil {
+				return err
+			}
+		}
 		failed := 0
 		a.progress(0, len(ids))
 		for n, id := range ids {
@@ -390,6 +434,14 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 		return fmt.Errorf("empty media cannot be migrated")
 	}
 	var f *os.File
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
+	var verified []string
+	gallery, awsCloud := a.cloudClient().(*AWSCloud)
+	v2 := awsCloud && gallery.version == 2
 	// Rehash the selected local source. A stale hash must never label different bytes.
 	for _, path := range item.Paths {
 		if err := ctx.Err(); err != nil {
@@ -405,20 +457,42 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 				_ = candidate.Close()
 				return err
 			}
-			f = candidate
-			break
+			verified = append(verified, path)
+			if f == nil {
+				f = candidate
+				if !v2 {
+					break
+				}
+				continue
+			}
 		}
 		_ = candidate.Close()
 	}
-	if f != nil {
-		defer func() { _ = f.Close() }()
-	}
+
 	if err := a.cloudClient().Ensure(ctx, item.Asset, f); err != nil {
 		item.Migrated = false
 		return err
 	}
 	// This is intentionally after S3 verification. A failed catalog write is retryable.
-	if err := a.cloudClient().Save(ctx, item.Asset, item.CloudRevision); err != nil {
+	var err error
+	if v2 {
+		payload := ""
+		if f != nil {
+			payload, err = media.PayloadHash(ctx, f, item.Size)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				payload = ""
+			}
+		}
+		call, cancel := context.WithTimeout(ctx, metadataTimeout)
+		defer cancel()
+		err = gallery.saveGallery(call, item, verified, payload)
+	} else {
+		err = a.cloudClient().Save(ctx, item.Asset, item.CloudRevision)
+	}
+	if err != nil {
 		item.Migrated = false
 		return fmt.Errorf("S3 verified, DynamoDB save failed (refresh cloud to check for conflicts): %w", err)
 	}
@@ -488,6 +562,9 @@ func (a *App) Refresh() error {
 				item.Conflict = false
 				if !item.Dirty || !item.Edited || item.Revision == asset.Revision {
 					item.Asset = asset
+					if asset.dateOrigin != "" {
+						item.DateEdited = asset.dateOrigin == "manual"
+					}
 					item.Dirty = false
 					item.Edited = false
 				}
@@ -543,6 +620,9 @@ func (a *App) Resolve(id string, keepLocal bool) error {
 				item.Edited = true
 			} else {
 				item.Asset = asset
+				if asset.dateOrigin != "" {
+					item.DateEdited = asset.dateOrigin == "manual"
+				}
 				item.CloudRevision = asset.Revision
 				item.Dirty = false
 				item.Edited = false
@@ -562,7 +642,11 @@ func (a *App) Resolve(id string, keepLocal bool) error {
 }
 
 func destination(opts Options) string {
-	data, _ := json.Marshal([]string{opts.Region, opts.Bucket, opts.Table, opts.Library, opts.Prefix})
+	fields := []string{opts.Region, opts.Bucket, opts.Table, opts.Library, opts.Prefix}
+	if opts.Bucket != "" && opts.CatalogVersion == 2 {
+		fields = append(fields, "v2")
+	}
+	data, _ := json.Marshal(fields)
 	return string(data)
 }
 func (a *App) validAsset(asset Asset) bool {

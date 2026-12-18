@@ -110,7 +110,7 @@ func TestAWSDynamoPaginationAndConditionalSave(t *testing.T) {
 		case "DynamoDB_20120810.PutItem":
 			var condition string
 			_ = json.Unmarshal(body["ConditionExpression"], &condition)
-			if condition != "#r = :expected" {
+			if condition != "#r = :expected AND attribute_not_exists(cloudTrashed) AND attribute_not_exists(browsePK)" {
 				t.Errorf("missing revision condition: %s", condition)
 			}
 			if !strings.Contains(string(body["ExpressionAttributeValues"]), "previous") {

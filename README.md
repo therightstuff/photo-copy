@@ -69,6 +69,13 @@ profile, or explain/check the required properties of a bucket you provide.
 Web Storage setup can also create an on-demand DynamoDB table, and lists AWS
 regions by ID and name. Use **Restart app** in the browser to relaunch the app
 and reconnect on the same port.
+
+In **Storage setup → Migration format**, new destinations default to **v2**,
+designed specifically for [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery).
+Choose **v1** for legacy tables. Existing workspaces retain their format.
+Use a separate v2 table for testing. Gallery previews are pending and the
+two applications have not been verified together against AWS.
+
 See [the local library guide](LOCAL_LIBRARY.md) for builds, setup, cloud schema,
 verification costs, and recovery.
 

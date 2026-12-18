@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 
 class MockAWS:
-    def __init__(self, directory):
+    def __init__(self, directory, gallery=False):
         self.root = Path(directory)
         self.root.mkdir(parents=True, exist_ok=True)
         self.state = {"creates": [], "writes": [], "wrong_profile": False}
@@ -37,9 +37,25 @@ class MockAWS:
                     self.wfile.write(body.encode())
 
             def do_POST(self):
-                self.rfile.read(int(self.headers.get('Content-Length', 0)))
-                if self.headers.get('X-Amz-Target', '').endswith('DescribeTable'):
-                    self.respond(json.dumps({'Table': {'TableStatus': 'ACTIVE', 'KeySchema': [{'AttributeName': 'PK', 'KeyType': 'HASH'}, {'AttributeName': 'SK', 'KeyType': 'RANGE'}], 'AttributeDefinitions': [{'AttributeName': 'PK', 'AttributeType': 'S'}, {'AttributeName': 'SK', 'AttributeType': 'S'}]}}), headers={'Content-Type': 'application/x-amz-json-1.0'})
+                raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                target = self.headers.get('X-Amz-Target', '')
+                headers = {'Content-Type': 'application/x-amz-json-1.0'}
+                if target.endswith('DescribeTable'):
+                    keys = [{'AttributeName': 'PK', 'KeyType': 'HASH'}, {'AttributeName': 'SK', 'KeyType': 'RANGE'}]
+                    attrs = [{'AttributeName': k['AttributeName'], 'AttributeType': 'S'} for k in keys]
+                    table = {'TableStatus': 'ACTIVE', 'KeySchema': keys, 'AttributeDefinitions': attrs}
+                    if gallery:
+                        browse = [dict(k, AttributeName='browse' + k['AttributeName']) for k in keys]
+                        attrs.extend({'AttributeName': k['AttributeName'], 'AttributeType': 'S'} for k in browse)
+                        table['GlobalSecondaryIndexes'] = [{'IndexName': 'Browse', 'IndexStatus': 'ACTIVE',
+                            'KeySchema': browse, 'Projection': {'ProjectionType': 'KEYS_ONLY'}}]
+                    self.respond(json.dumps({'Table': table}), headers=headers)
+                    return
+                if target.endswith('GetItem'):
+                    key = json.loads(raw)['Key']
+                    item = dict(key, schemaVersion={'N': '2'}, catalogId={'S': 'synthetic'}, state={'S': 'ready'},
+                                sequence={'N': '0'}, generation={'N': '1'})
+                    self.respond(json.dumps({'Item': item} if gallery and key['SK']['S'] == 'CONTROL' else {}), headers=headers)
                     return
                 self.respond('<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/synthetic</Arn><Account>123456789012</Account><UserId>synthetic</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>')
 

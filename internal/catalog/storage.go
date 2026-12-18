@@ -12,11 +12,12 @@ import (
 
 // StorageRequest describes the destination reviewed in the UI.
 type StorageRequest struct {
-	CreateTable bool   `json:"createTable"`
-	Create      bool   `json:"create"`
-	Name        string `json:"name"`
-	Region      string `json:"region"`
-	Table       string `json:"table"`
+	CatalogVersion int    `json:"catalogVersion"`
+	CreateTable    bool   `json:"createTable"`
+	Create         bool   `json:"create"`
+	Name           string `json:"name"`
+	Region         string `json:"region"`
+	Table          string `json:"table"`
 }
 
 type reviewedStorage struct {
@@ -40,12 +41,18 @@ type StorageManager struct {
 // EnableStorageSetup enables the authenticated web setup flow before serving requests.
 func (a *App) EnableStorageSetup(save func(Options, string) error) {
 	a.storage = &StorageManager{app: a, factory: NewBucketSetup, save: save, cloud: func(ctx context.Context, o Options) (Cloud, error) {
-		return NewAWSCloud(ctx, o.Region, o.Bucket, o.Table, o.Library, "default")
+		return NewDestinationCloud(ctx, o, "default")
 	}}
 }
 
 // Review identifies the default profile and validates the local binding without creating resources.
 func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[string]any, error) {
+	if r.CatalogVersion == 0 {
+		r.CatalogVersion = 2
+	}
+	if r.CatalogVersion != 1 && r.CatalogVersion != 2 {
+		return nil, fmt.Errorf("choose migration format v1 or v2")
+	}
 	if r.Region == "" || r.Name == "" || r.Table == "" {
 		return nil, fmt.Errorf("bucket name/prefix, region and DynamoDB table are required")
 	}
@@ -64,6 +71,7 @@ func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[stri
 	opts.Region = r.Region
 	opts.Bucket = plan.Name
 	opts.Table = r.Table
+	opts.CatalogVersion = r.CatalogVersion
 	if err = s.app.store.CanBindDestination(destination(opts)); err != nil {
 		return nil, err
 	}
@@ -75,7 +83,7 @@ func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"accessNotice": StorageAccessNotice, "httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
+	return map[string]any{"catalogVersion": r.CatalogVersion, "accessNotice": StorageAccessNotice, "httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
 }
 
 // Apply consumes one reviewed proposal and schedules provisioning/validation, then connects the catalog.
@@ -91,6 +99,7 @@ func (s *StorageManager) Apply(id string) error {
 		opts.Region = p.bucket.Region
 		opts.Bucket = p.bucket.Name
 		opts.Table = p.request.Table
+		opts.CatalogVersion = p.request.CatalogVersion
 		if err := s.app.store.CanBindDestination(destination(opts)); err != nil {
 			return err
 		}
@@ -116,6 +125,13 @@ func (s *StorageManager) Apply(id string) error {
 			return err
 		}
 
+		if c, ok := cloud.(*AWSCloud); ok && opts.CatalogVersion == 2 {
+			c.identity = opts.galleryIdentity
+			if err = c.identify(ctx); err != nil {
+				return err
+			}
+			opts.galleryIdentity = c.identity
+		}
 		if p.request.Create {
 			if err := p.provisioner.Create(ctx, p.bucket); err != nil {
 				return err
@@ -128,7 +144,7 @@ func (s *StorageManager) Apply(id string) error {
 		if err = s.save(opts, "default"); err != nil {
 			return fmt.Errorf("bucket %s is ready but saving startup choices failed; retry with this existing bucket: %w", p.bucket.Name, err)
 		}
-		if err = s.app.store.BindDestination(destination(opts), true); err != nil {
+		if err = s.app.store.bindDestination(destination(opts), true, opts.galleryIdentity); err != nil {
 			return fmt.Errorf("settings were saved but the workspace could not be linked; retry Storage setup using the existing bucket and table: %w", err)
 		}
 		s.app.stateMu.Lock()
@@ -136,6 +152,8 @@ func (s *StorageManager) Apply(id string) error {
 		s.app.opts.Region = opts.Region
 		s.app.opts.Bucket = opts.Bucket
 		s.app.opts.Table = opts.Table
+		s.app.opts.CatalogVersion = opts.CatalogVersion
+		s.app.opts.galleryIdentity = opts.galleryIdentity
 		s.app.cloud = cloud
 		s.app.stateMu.Unlock()
 		return nil

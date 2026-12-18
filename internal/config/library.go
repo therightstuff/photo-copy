@@ -11,16 +11,17 @@ const libraryFile = "library.json"
 
 // LibraryConfig remembers the host application's startup choices, never credentials.
 type LibraryConfig struct {
-	Workspace string `json:"workspace"`
-	Library   string `json:"library"`
-	Prefix    string `json:"prefix"`
-	Region    string `json:"region"`
-	Bucket    string `json:"bucket"`
-	Table     string `json:"table"`
-	Port      int    `json:"port"`
-	Profile   string `json:"profile,omitempty"`
-	SetupMode string `json:"setupMode,omitempty"`
-	NewBucket bool   `json:"-"`
+	CatalogVersion int    `json:"catalogVersion,omitempty"`
+	Workspace      string `json:"workspace"`
+	Library        string `json:"library"`
+	Prefix         string `json:"prefix"`
+	Region         string `json:"region"`
+	Bucket         string `json:"bucket"`
+	Table          string `json:"table"`
+	Port           int    `json:"port"`
+	Profile        string `json:"profile,omitempty"`
+	SetupMode      string `json:"setupMode,omitempty"`
+	NewBucket      bool   `json:"-"`
 }
 
 // DefaultLibraryConfig provides defaults without silently choosing a workspace.

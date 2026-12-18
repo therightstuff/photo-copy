@@ -208,7 +208,7 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 		if err = ask("region", "AWS region", "Enter the region containing your S3 bucket and DynamoDB catalog, for example us-east-1.", &cfg.Region, true); err != nil {
 			return cfg, err
 		}
-		if err = ask("table", "DynamoDB table", "Enter the existing catalog table name. It must have string partition key PK and string sort key SK.", &cfg.Table, true); err != nil {
+		if err = ask("table", "DynamoDB table", "Enter the existing catalog table name. New destinations default to v2 for s3-photo-gallery. Use --catalog-version 1 for legacy tables.", &cfg.Table, true); err != nil {
 			return cfg, err
 		}
 	}
@@ -274,6 +274,20 @@ func loadLibraryChoices(cmd *cobra.Command, provided config.LibraryConfig, recon
 			*pair[0] = *pair[1]
 		}
 	}
+	switch {
+	case cmd.Flags().Changed("catalog-version"):
+		cfg.CatalogVersion = provided.CatalogVersion
+	case saved != nil && cfg.Table != saved.Table:
+		cfg.CatalogVersion = 2
+	case cfg.CatalogVersion == 0:
+		cfg.CatalogVersion = 2
+		if saved != nil && saved.Table != "" {
+			cfg.CatalogVersion = 1
+		}
+	}
+	if cfg.CatalogVersion != 1 && cfg.CatalogVersion != 2 {
+		return cfg, fmt.Errorf("--catalog-version must be 1 or 2")
+	}
 	if cmd.Flags().Changed("port") {
 		cfg.Port = provided.Port
 	}
@@ -319,6 +333,9 @@ func restoreDestination(cmd *cobra.Command, cfg *config.LibraryConfig, path stri
 	}
 	if !cmd.Flags().Changed("table") {
 		cfg.Table = saved.Table
+	}
+	if saved.Table != "" && !cmd.Flags().Changed("catalog-version") {
+		cfg.CatalogVersion = saved.CatalogVersion
 	}
 	return nil
 }

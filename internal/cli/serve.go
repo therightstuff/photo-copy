@@ -12,7 +12,7 @@ func newServeCmd() *cobra.Command {
 	var createBucket, yes, webSetup, resume bool
 	cmd := &cobra.Command{Use: "serve", Short: "Manage a local Takeout library, labels, and S3/DynamoDB migration", Long: "Manage Takeout imports, labels and selected migration batches.\nChoose web setup or terminal prompts on interactive startup.\nThe workspace stores catalog.db and extracted media/, not original Takeout ZIPs.\nChoices are remembered; --web opens setup in the browser and --configure uses prompts.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if resume {
-			for _, name := range []string{"configure", "web", "workspace", "bucket", "region", "table", "library", "prefix", "create-bucket", "yes"} {
+			for _, name := range []string{"catalog-version", "configure", "web", "workspace", "bucket", "region", "table", "library", "prefix", "create-bucket", "yes"} {
 				if cmd.Flags().Changed(name) {
 					return fmt.Errorf("--resume-after-restart only accepts --port")
 				}
@@ -61,6 +61,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&provided.Workspace, "workspace", "", "Empty/new folder or existing photo-copy workspace; app creates catalog.db and media/; keep ZIPs elsewhere")
 	cmd.Flags().StringVar(&provided.Library, "library", provided.Library, "Stable library ID, shared by devices using the same catalog")
 	cmd.Flags().StringVar(&provided.Bucket, "bucket", "", "Existing S3 bucket, or name prefix with --create-bucket; empty selects local-only mode")
+	cmd.Flags().IntVar(&provided.CatalogVersion, "catalog-version", 2, "Migration format for new destinations (2 for s3-photo-gallery, 1 for legacy tables)")
 	cmd.Flags().StringVar(&provided.Table, "table", "", "Existing DynamoDB table with string PK and SK keys")
 	cmd.Flags().StringVar(&provided.Region, "region", "", "AWS region for S3 and DynamoDB")
 	cmd.Flags().StringVar(&provided.Prefix, "prefix", provided.Prefix, "S3 object prefix dedicated to this application")

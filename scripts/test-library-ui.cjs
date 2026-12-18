@@ -212,7 +212,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         $("filters").elements.status.options,
         (option) => option.value,
       ),
-      ["", "unreviewed", "ready", "trash", "pending", "migrated", "dirty", "error", "warnings"],
+      ["", "duplicates", "unreviewed", "ready", "trash", "pending", "migrated", "dirty", "error", "warnings"],
     );
     $("poll").value = "0";
     $("poll").dispatchEvent(new window.Event("change"));
@@ -697,9 +697,12 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     $("storage-name").value = "photo-copy-ui";
     $("storage-region").value = "us-east-1";
     $("storage-table").value = "synthetic-catalog";
+    assert.equal($("catalog-version").value, "2");
+    assert.equal($("format-help").querySelector("a").href, "https://github.com/industrial-curiosity/s3-photo-gallery");
     submit("storage-form");
     await until(() => $("storage-confirm").open, "review storage proposal");
     assert($("storage-proposal").textContent.includes("123456789012"));
+    assert.match($("storage-proposal").textContent, /v2 for s3-photo-gallery/);
     assert.equal(
       JSON.parse(readFileSync(mock.state)).creates.length,
       0,
@@ -708,8 +711,10 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     backdrop($("storage-confirm"));
     assert(!$("storage-confirm").open);
     assert.match($("storage-feedback").textContent, /canceled/);
+    $("catalog-version").value = "1";
     submit("storage-form");
     await until(() => $("storage-confirm").open, "repeat review");
+    assert.match($("storage-proposal").textContent, /v1 legacy/);
     $("cancel-storage").click();
     assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
     submit("storage-form");
@@ -727,6 +732,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       readFileSync(path.join(root, "config/library.json")),
     );
     assert.equal(settings.profile, "default");
+    assert.equal(settings.catalogVersion, 1);
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
