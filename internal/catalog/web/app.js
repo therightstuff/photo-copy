@@ -20,7 +20,11 @@ async function api(path, body) {
           body: JSON.stringify(body),
         };
   const response = await fetch("/api/" + path, options);
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) {
+    const error = new Error(await response.text());
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 function message(text, error = false) {
@@ -1763,6 +1767,7 @@ function selectedRole() {
 }
 function resetRole() {
   roleRequest++;
+  $("setup-role").hidden = true;
   backupRole = null;
   $("lookup-role").disabled = false;
   $("review-monthly").disabled = false;
@@ -1785,15 +1790,18 @@ async function lookupBackupRole() {
   try {
     const result = await api("storage/backup-role?name=" + encodeURIComponent(name));
     if (request !== roleRequest) return;
-    backupRole = result;
-    status.replaceChildren("Found ", copyValue("role name", result.name), node("br"),
-      copyValue("role ARN", result.arn));
-    status.className = "note verified";
+    showBackupRole(result, "Found ");
   } catch (error) {
     if (request !== roleRequest) return;
     status.textContent = error.message;
     status.className = "note error";
-    $("role-options").open = true;
+    if (error.status === 404 && (!name || name === "AWSBackupDefaultServiceRole")) {
+      status.textContent = "This account has no default AWS Backup role.";
+      status.className = "note";
+      $("setup-role").hidden = false;
+    } else {
+      $("role-options").open = true;
+    }
   } finally {
     if (request === roleRequest) {
       $("lookup-role").disabled = false;
@@ -1801,10 +1809,55 @@ async function lookupBackupRole() {
     }
   }
 }
+function showBackupRole(result, prefix) {
+  backupRole = result;
+  const status = $("role-status");
+  status.replaceChildren(prefix, copyValue("role name", result.name), node("br"),
+    copyValue("role ARN", result.arn));
+  status.className = "note verified";
+}
+const roleDialog = $("role-confirm");
+bindDismissal(roleDialog);
+$("role-cancel").onclick = () => roleDialog.close();
+$("setup-role").onclick = async () => {
+  const request = roleRequest;
+  $("setup-role").disabled = true;
+  try {
+    const { account } = await api("storage/credentials");
+    if (request !== roleRequest || !$("monthly-settings").open) return;
+    $("role-account").textContent = account;
+    roleDialog.showModal();
+  } catch (error) {
+    if (request === roleRequest) $("role-status").textContent = error.message;
+  } finally {
+    $("setup-role").disabled = false;
+  }
+};
+$("role-create").onclick = async () => {
+  if (!roleDialog.open) return;
+  roleDialog.close();
+  resetRole();
+  const controls = ["snapshot-role", "lookup-role", "review-monthly"];
+  for (const id of controls) $(id).disabled = true;
+  $("role-status").textContent = "Creating the default role and attaching both policies…";
+  try {
+    const result = await api("storage/backup-role", {
+      account: $("role-account").textContent, confirmed: true,
+    });
+    $("role-setup-warning").hidden = true;
+    showBackupRole(result, "Created ");
+  } catch (error) {
+    $("role-status").className = "note error";
+    $("role-status").textContent = error.message;
+    $("role-setup-warning").hidden = false;
+  } finally {
+    for (const id of controls) $(id).disabled = false;
+  }
+};
 $("snapshot-role").oninput = resetRole;
 $("lookup-role").onclick = lookupBackupRole;
 $("monthly-settings").ontoggle = () => {
-  if ($("monthly-settings").open && !backupRole) lookupBackupRole();
+  if ($("monthly-settings").open && !backupRole && !$("lookup-role").disabled) lookupBackupRole();
 };
 $("monthly-snapshot").onsubmit = async (event) => {
   event.preventDefault();

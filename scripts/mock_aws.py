@@ -15,6 +15,7 @@ class MockAWS:
         self.root.mkdir(parents=True, exist_ok=True)
         self.state = {"creates": [], "writes": [], "wrong_profile": False}
         self.backup_days = 0
+        self.has_role = not gallery
         self.state_file = self.root / "aws-state.json"
         self.state_file.write_text(json.dumps(self.state))
         credentials = self.root / "credentials"
@@ -41,14 +42,26 @@ class MockAWS:
                 raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 target = self.headers.get('X-Amz-Target', '')
                 headers = {'Content-Type': 'application/x-amz-json-1.0'}
-                if b'Action=GetRole' in raw:
-                    role = parse_qs(raw.decode())['RoleName'][0]
-                    if role != 'AWSBackupDefaultServiceRole':
+                if any(action in raw for action in (b'Action=GetRole', b'Action=CreateRole', b'Action=AttachRolePolicy')):
+                    params = parse_qs(raw.decode())
+                    action, role = params['Action'][0], params['RoleName'][0]
+                    if role == 'restricted':
+                        self.respond('<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>', code=403)
+                        return
+                    if role != 'AWSBackupDefaultServiceRole' or (action == 'GetRole' and not fixture.has_role):
                         self.respond('<ErrorResponse><Error><Code>NoSuchEntity</Code></Error></ErrorResponse>', code=404)
                         return
-                    self.respond(f'<GetRoleResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><GetRoleResult>'
-                                 f'<Role><RoleName>{role}</RoleName><Arn>arn:aws:iam::123456789012:role/service-role/{role}</Arn>'
-                                 '</Role></GetRoleResult></GetRoleResponse>')
+                    if action == 'CreateRole':
+                        fixture.has_role = True
+                    if action != 'GetRole':
+                        fixture.state.setdefault('iam', []).append(params)
+                        fixture.state_file.write_text(json.dumps(fixture.state))
+                    if action == 'AttachRolePolicy':
+                        self.respond('<AttachRolePolicyResponse/>')
+                        return
+                    self.respond(f'<{action}Response xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><{action}Result>'
+                                 f'<Role><RoleId>role-id</RoleId><RoleName>{role}</RoleName><Arn>arn:aws:iam::123456789012:role/service-role/{role}</Arn>'
+                                 f'</Role></{action}Result></{action}Response>')
                     return
                 if target.endswith('CreateBackup'):
                     self.respond(json.dumps({'BackupDetails': {'BackupStatus': 'CREATING',

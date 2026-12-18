@@ -177,6 +177,7 @@ func (s *StorageManager) Apply(id string) error {
 func (a *App) storageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/storage/credentials", a.checkCredentials)
 	mux.HandleFunc("GET /api/storage/backup-role", a.backupRole)
+	mux.HandleFunc("POST /api/storage/backup-role", a.createBackupRole)
 	mux.HandleFunc("GET /api/storage/gallery", a.galleryConfig)
 	mux.HandleFunc("POST /api/storage/snapshot", a.snapshot)
 	mux.HandleFunc("GET /api/storage/backups", a.connectedBackups)

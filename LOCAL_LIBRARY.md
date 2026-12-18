@@ -363,10 +363,27 @@ backups, cold storage and restores.
 Before scheduling, check for overlapping plans in AWS Backup. Enable DynamoDB
 in the connected region's AWS Backup settings and choose an existing vault.
 Opening **Monthly snapshots** looks up `AWSBackupDefaultServiceRole` in the
-connected account. If missing, [set up the role in AWS Backup](https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html)
-and choose **Check role**, or select **Use a different role** and enter its
-name. Lookup requires `iam:GetRole`. You can also enter a full ARN if lookup
-is denied. The role must have permission to back up the table.
+connected account. If AWS reports it missing, choose **Set up default backup
+role**. Review the account and permissions, then choose **Create role** or
+**Cancel**. Photo Copy uses the new role for the proposal. Scheduling still
+requires separate confirmation.
+
+The [AWS default role](https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html)
+trusts AWS Backup and uses both `AWSBackupServiceRolePolicyForBackup` and
+`AWSBackupServiceRolePolicyForRestores`. These policies grant permissions
+across supported resources in the account. For narrower permissions, choose
+**Use a different role** and enter an existing role name. Lookup requires
+`iam:GetRole`. If lookup is denied, you can enter a full ARN. Photo Copy
+never creates a custom role or adds permissions to an existing role.
+
+Role creation requires `iam:CreateRole` and `iam:AttachRolePolicy`. See the
+[optional role setup policy](infra/catalog-backup-role-setup-policy.example.json).
+Replace `YOUR-ACCOUNT` and grant these permissions only to a trusted setup
+identity for the duration of setup. If creation only partially succeeds,
+check the role's trust and both policy attachments in IAM before scheduling.
+Choose **Check role** to reload its ARN. This lookup checks existence only.
+For the default role, use `service-role/AWSBackupDefaultServiceRole` for
+`YOUR-BACKUP-ROLE-PATH-AND-NAME` in the snapshot policy.
 
 The app checks regional settings without changing them. The
 [optional snapshot policy](infra/catalog-snapshots-policy.example.json)

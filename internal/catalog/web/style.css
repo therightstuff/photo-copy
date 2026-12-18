@@ -1118,3 +1118,4 @@ button.copy-button {
 #gallery-values dt {
   font-weight: 600;
 }
+#role-confirm { overflow-wrap: anywhere; }

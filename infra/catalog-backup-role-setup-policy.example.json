@@ -1,0 +1,25 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateDefaultBackupRole",
+      "Effect": "Allow",
+      "Action": ["iam:GetRole", "iam:CreateRole"],
+      "Resource": "arn:aws:iam::YOUR-ACCOUNT:role/service-role/AWSBackupDefaultServiceRole"
+    },
+    {
+      "Sid": "AttachDefaultBackupPolicies",
+      "Effect": "Allow",
+      "Action": "iam:AttachRolePolicy",
+      "Resource": "arn:aws:iam::YOUR-ACCOUNT:role/service-role/AWSBackupDefaultServiceRole",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": [
+            "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup",
+            "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -100,7 +100,7 @@ func (a *App) backupRole(w http.ResponseWriter, r *http.Request) {
 		var api smithy.APIError
 		switch {
 		case errors.As(err, &api) && api.ErrorCode() == "NoSuchEntity":
-			http.Error(w, "No role named "+name+" was found. Set up the default role in AWS Backup or choose a different role.", http.StatusNotFound)
+			http.Error(w, "No role named "+name+" was found. Check the name or choose a different role.", http.StatusNotFound)
 		case isDenied(err):
 			http.Error(w, "AWS denied the role lookup. Ask for iam:GetRole on the backup role or use an existing role ARN.", http.StatusForbidden)
 		default:

@@ -232,12 +232,15 @@
                       <div><strong>AWS Backup role</strong><p id="role-status" class="note" role="status"></p></div>
                       <button type="button" id="lookup-role" class="secondary">Check role</button>
                     </div>
+                    <p id="role-setup-warning" class="note error" hidden>Default role setup was not confirmed.
+                      Check both policies in IAM before using this role. Looking up a role only checks that it exists.</p>
+                    <button type="button" id="setup-role" hidden>Set up default backup role</button>
                     <details id="role-options">
                       <summary>Use a different role</summary>
                       <label>Role name or ARN (optional)
                         <input id="snapshot-role" placeholder="AWSBackupDefaultServiceRole" autocomplete="off" />
                       </label>
-                      <p class="note">Leave blank to use the default role. If it does not exist, follow
+                      <p class="note">Leave blank to use the default role. See
                         <a href="https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html" target="_blank" rel="noopener noreferrer">AWS Backup role setup</a>.</p>
                     </details>
                     <button id="review-monthly">Review schedule</button>
@@ -254,6 +257,25 @@
           <p id="storage-feedback" role="status"></p>
         </details>
       </section>
+      <dialog id="role-confirm" aria-labelledby="role-title">
+        <div class="section-head">
+          <h2 id="role-title">Create the default AWS Backup role?</h2>
+          <button type="button" class="secondary dialog-close" aria-label="Close">×</button>
+        </div>
+        <p>AWS account <span id="role-account" data-copy-label="AWS account ID"></span></p>
+        <p>Photo Copy will create <code data-copy-label="role name">AWSBackupDefaultServiceRole</code>
+          under <code>/service-role/</code> and allow AWS Backup to assume it.</p>
+        <p>These AWS managed policies allow backups and restores across supported resources in this account, including resources outside this table.</p>
+        <ul>
+          <li><code data-copy-label="backup policy name">AWSBackupServiceRolePolicyForBackup</code></li>
+          <li><code data-copy-label="restore policy name">AWSBackupServiceRolePolicyForRestores</code></li>
+        </ul>
+        <p>This creates the role only. You review the monthly schedule separately.</p>
+        <div class="dialog-actions">
+          <button type="button" id="role-cancel" class="secondary">Cancel</button>
+          <button type="button" id="role-create">Create role</button>
+        </div>
+      </dialog>
       <dialog id="snapshot-confirm" aria-labelledby="snapshot-title">
         <div class="section-head">
           <h2 id="snapshot-title">Review catalog backup</h2>

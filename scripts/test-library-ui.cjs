@@ -816,7 +816,37 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       assert.deepEqual(JSON.parse(copied).api.origins, ["https://example.org"]);
     }
     $("monthly-settings").open = true;
-    await until(() => $("role-status").textContent.includes("Found AWSBackupDefaultServiceRole"), "automatic IAM role lookup");
+    if (gallery) {
+      const changes = () => JSON.parse(readFileSync(mock.state)).iam || [];
+      await until(() => !$("setup-role").hidden, "missing default role");
+      $("setup-role").click();
+      await until(() => $("role-confirm").open, "role review");
+      assert.equal($("role-account").textContent, "123456789012");
+      $("role-cancel").click();
+      assert.deepEqual(changes(), []);
+      for (const name of ["restricted", "missing", ""]) {
+        $("snapshot-role").value = name;
+        $("snapshot-role").dispatchEvent(new window.Event("input"));
+        $("lookup-role").click();
+        await until(() => !$("lookup-role").disabled, "role lookup");
+        assert.equal($("setup-role").hidden, !!name);
+      }
+      $("setup-role").click();
+      await until(() => $("role-confirm").open, "role confirmation");
+      $("role-create").click();
+      await until(() => $("role-status").textContent.includes("Created AWSBackupDefaultServiceRole"), "default role created");
+      const [create, backup, restore] = changes();
+      assert.equal(create.Path[0], "/service-role/");
+      assert.equal(create.RoleName[0], "AWSBackupDefaultServiceRole");
+      assert.deepEqual(JSON.parse(create.AssumeRolePolicyDocument[0]).Statement,
+        [{Effect:"Allow", Principal:{Service:"backup.amazonaws.com"}, Action:"sts:AssumeRole"}]);
+      assert.equal(backup.PolicyArn[0], "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup");
+      assert.equal(restore.PolicyArn[0], "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores");
+      assert.equal(changes().length, 3);
+    } else {
+      await until(() => $("role-status").textContent.includes("Found AWSBackupDefaultServiceRole"), "automatic IAM role lookup");
+      assert($("setup-role").hidden);
+    }
     assert.equal($("snapshot-role").value, "");
     checkCopy("role-status", "role ARN", "arn:aws:iam::123456789012:role/service-role/AWSBackupDefaultServiceRole");
     $("snapshot-tier").value = "cold";
