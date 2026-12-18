@@ -290,6 +290,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	var firstYear, lastYear int
 	items := []Item{}
 	tags := map[string]bool{}
+	status := query.Get("status")
 	source := query.Get("source")
 	album := strings.ToLower(albumName(query.Get("album")))
 	albums := make(map[string]string)
@@ -316,14 +317,6 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if i.Dirty {
 			dirty++
 		}
-		position := galleryAlbum(i, source, album, albums)
-		if album != "" && position.name == "" {
-			return nil
-		}
-		if sortAlbum {
-			positions[i.ID] = position
-		}
-		status := query.Get("status")
 		if i.Trashed != (status == "trash") {
 			return nil
 		}
@@ -355,6 +348,17 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		case "error":
 			if i.Error == "" {
 				return nil
+			}
+		}
+		// Populate choices before applying the album itself. Duplicate
+		// membership can only be determined after grouping by content.
+		if status != "duplicates" || sortAlbum {
+			position := galleryAlbum(i, source, album, albums)
+			if status != "duplicates" && album != "" && position.name == "" {
+				return nil
+			}
+			if sortAlbum {
+				positions[i.ID] = position
 			}
 		}
 		if tag := query.Get("tag"); tag != "" && !slices.Contains(i.Tags, tag) {
@@ -437,7 +441,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var payloads map[string]string
-	if query.Get("status") == "duplicates" {
+	if status == "duplicates" {
 		payloads = make(map[string]string, len(items))
 		var report func(scanProgress) error
 		if query.Get("progress") == "1" {
@@ -453,6 +457,8 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		clear(albums)
+		items = duplicateAlbums(items, payloads, source, album, albums)
 		matched = len(items)
 	}
 	if offset > len(items) {
@@ -466,7 +472,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(ts)
 	var duplicateHashes map[string]string
-	if query.Get("status") == "duplicates" {
+	if status == "duplicates" {
 		duplicateHashes = make(map[string]string, len(items))
 		for _, item := range items {
 			duplicateHashes[item.ID] = payloads[item.ID]

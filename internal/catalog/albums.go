@@ -73,3 +73,35 @@ func galleryAlbum(item Item, source, filter string, choices map[string]string) a
 	}
 	return best
 }
+
+// duplicateAlbums receives contiguous hash groups. An album is selectable
+// only if at least two distinct cards in a group belong to it.
+func duplicateAlbums(items []Item, hashes map[string]string, source, filter string, choices map[string]string) []Item {
+	result := items[:0]
+	seen := make(map[string]bool)
+	names := make(map[string]string)
+	for len(items) > 0 {
+		key := hashes[items[0].ID]
+		start := len(result)
+		clear(seen)
+		for len(items) > 0 && hashes[items[0].ID] == key {
+			item := items[0]
+			items = items[1:]
+			clear(names)
+			position := galleryAlbum(item, source, filter, names)
+			for name, label := range names {
+				if seen[name] {
+					choices[name] = label
+				}
+				seen[name] = true
+			}
+			if filter == "" || position.name != "" {
+				result = append(result, item)
+			}
+		}
+		if len(result)-start == 1 {
+			result = result[:start]
+		}
+	}
+	return result
+}

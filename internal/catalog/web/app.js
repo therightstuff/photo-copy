@@ -237,6 +237,16 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     }
   }
   if (sequence !== loadSequence) return;
+  const album = $("album-filter");
+  const currentAlbum = album.value
+    ? result.albums.find((name) => name.toLowerCase() === album.value.toLowerCase())
+    : "";
+  if (currentAlbum === undefined) {
+    // The last matching card may have just been reviewed or trashed.
+    album.value = "";
+    selected.clear();
+    return load(0, zoom);
+  }
   if (result.cleanImport && !page.cleanImport) selected.clear();
   // Leave playing videos and focused controls alone between changes.
   if (live && JSON.stringify(page) === JSON.stringify(result)) {
@@ -285,11 +295,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     label.textContent = "(" + workspaceTotal.toLocaleString() + " total)";
     label.title = "Unique photos and videos across all sources, including Trash";
   }
-  const album = $("album-filter");
-  const currentAlbum = album.value;
-  const names = page.albums.slice();
-  if (currentAlbum && !names.includes(currentAlbum)) names.push(currentAlbum);
-  album.replaceChildren(new Option("All albums", ""), ...names.map((name) => new Option(name)));
+  album.replaceChildren(new Option("All albums", ""), ...page.albums.map((name) => new Option(name)));
   album.value = currentAlbum;
   choices("known-tags", page.tags);
   choices("known-categories", page.categories);
@@ -319,6 +325,9 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
         item.migrated ? "badge migrated" : "badge",
       ),
     );
+    if ([item.title, item.name, ...(item.paths || [])].some((value) => /(^|[^a-z0-9])unset($|[^a-z0-9])/i.test(value))) {
+      label.append(node("span", "UNSET", "badge unset"));
+    }
     top.append(label);
     if (item.dirty && item.migrated) top.append(node("span", "Changes pending", "muted"));
     const review = node("div", undefined, "card-top review");

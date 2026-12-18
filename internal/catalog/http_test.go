@@ -618,6 +618,10 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 		items = append(items, item)
 	}
 	items[2].Paths = append(items[2].Paths, "missing/photo.jpg")
+	items[0].Paths = append(items[0].Paths, "Album/a.jpg", "Solo/a.jpg", "Solo/b.jpg")
+	items[3].Paths = append(items[3].Paths, "Album(1)/b.jpg")
+	items[1].Paths = append(items[1].Paths, "Movies/a.mov")
+	items[4].Paths = append(items[4].Paths, "Movies/b.mov")
 	if err := a.store.PutMany(items); err != nil {
 		t.Fatal(err)
 	}
@@ -649,6 +653,18 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 	}
 	check("", want...)
 	check("&limit=1&offset=1", want[1])
+	check("&album=Album", 0, 3)
+	wAlbums := request(h, "GET", "/api/items?status=duplicates&album=Movies", host, "", "", "")
+	var choices struct {
+		Albums  []string
+		Matched int
+	}
+	if err := json.Unmarshal(wAlbums.Body.Bytes(), &choices); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(choices.Albums, []string{"Album", "Movies"}) || choices.Matched != 2 {
+		t.Fatalf("duplicate albums: %+v", choices)
+	}
 	check("&q=sunset")
 	check("&q=photo")
 	review("trash", 3)
@@ -745,4 +761,43 @@ func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
 	check("album=taglit&sort=album:asc&sort=title:asc&limit=2&offset=1", 4, 1)
 	check("album=taglit&source=second", 2)
 	check("album=taglit&status=trash", 8)
+}
+
+func TestHTTPAlbumChoicesByStatus(t *testing.T) {
+	a := openTest(t, nil)
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	var items []Item
+	for n, folder := range []string{"Done", "Mixed", "Mixed(1)", "TrashOnly", "Cloud", "Other"} {
+		items = append(items, Item{
+			Asset: Asset{ID: fmt.Sprintf("%064x", n), Name: "photo.jpg"},
+			Paths: []string{"sources/demo/" + folder + "/photo.jpg"},
+			Ready: n == 0 || n == 1 || n == 4, Trashed: n == 3, Migrated: n == 4,
+		})
+	}
+	if err := a.store.PutMany(items); err != nil {
+		t.Fatal(err)
+	}
+	check := func(query string, want ...string) {
+		t.Helper()
+		w := request(h, "GET", "/api/items?limit=1&"+query, host, "", "", "")
+		var result struct{ Albums []string }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(result.Albums, want) {
+			t.Fatalf("%s: albums %v, want %v", query, result.Albums, want)
+		}
+	}
+	check("", "Cloud", "Done", "Mixed", "Other")
+	check("status=ready", "Done", "Mixed")
+	check("status=migrated", "Cloud")
+	check("status=trash", "TrashOnly")
+	check("status=unreviewed&album=Mixed", "Mixed", "Other")
+	w := request(h, "POST", "/api/review", host, "http://"+host, "", fmt.Sprintf(`{"action":"ready","id":%q}`, items[2].ID))
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	check("status=unreviewed&album=Mixed", "Other")
+	check("status=ready", "Done", "Mixed")
 }

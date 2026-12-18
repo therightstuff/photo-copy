@@ -169,6 +169,10 @@ not a multiuser or LAN server. Local processes can access the app.
    covered by entries matching the other filters.
    Video cards and the editor show a frame near the start when your browser can decode
    the file. Loading these previews can incur cloud reads for remote media.
+   An orange **UNSET** badge beside the review status flags the UNSET marker
+   in a title, filename or local path. The **Album** list follows the selected
+   source and status. When the last matching card leaves the selected album,
+   the gallery returns to **All albums** with the same status filter.
    Choose **Album** to filter by folder and automatically sort by **Album + number**.
    For example, selecting `taglit` includes `taglit(1)`. The last parenthesized
    number before the extension puts `[UNSET](4).jpg` beside `taglit(4).jpg`

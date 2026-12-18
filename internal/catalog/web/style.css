@@ -221,6 +221,13 @@ button:disabled {
   padding: 5px 9px;
   white-space: nowrap;
 }
+.badge.unset {
+  background: #ffdbad;
+  color: #943900;
+}
+.card > .card-top:first-child > .check {
+  flex-wrap: wrap;
+}
 .badge.migrated {
   background: #e3f0e9;
   color: #1d6550;
