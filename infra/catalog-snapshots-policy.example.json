@@ -32,6 +32,12 @@
       "Resource": "arn:aws:backup:YOUR-REGION:YOUR-ACCOUNT:backup-plan:*"
     },
     {
+      "Sid": "LookUpBackupServiceRole",
+      "Effect": "Allow",
+      "Action": "iam:GetRole",
+      "Resource": "arn:aws:iam::YOUR-ACCOUNT:role/YOUR-BACKUP-ROLE-PATH-AND-NAME"
+    },
+    {
       "Sid": "PassOnlyTheBackupServiceRole",
       "Effect": "Allow",
       "Action": "iam:PassRole",

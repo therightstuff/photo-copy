@@ -23,7 +23,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 )
 
@@ -57,6 +59,8 @@ func NewDestinationCloud(ctx context.Context, o Options, profile string) (*AWSCl
 
 // AWSCloud uses the host's standard AWS credential chain, including SSO profiles.
 type AWSCloud struct {
+	identityClient         *sts.Client
+	roles                  *iam.Client
 	backups                *backup.Client
 	version                int
 	identity               string
@@ -73,7 +77,11 @@ func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile st
 		return nil, err
 	}
 	sc := s3.NewFromConfig(cfg)
-	return &AWSCloud{backups: backup.NewFromConfig(cfg), s3: sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
+	return &AWSCloud{
+		identityClient: sts.NewFromConfig(cfg),
+		roles:          iam.NewFromConfig(cfg),
+		backups:        backup.NewFromConfig(cfg),
+		s3:             sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
 }
 
 func (c *AWSCloud) key(id string) map[string]dt.AttributeValue {

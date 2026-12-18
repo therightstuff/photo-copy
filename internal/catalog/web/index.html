@@ -50,108 +50,25 @@
       <p id="message" role="status" hidden></p>
       <section class="panel" id="storage-panel" hidden>
         <details id="storage-disclosure">
-          <summary>Storage setup — bucket and catalog</summary>
-          <p>
-            Create or connect a private S3 bucket and DynamoDB catalog table. Setup uses
-            your host's <strong>default AWS profile</strong>; credentials stay
-            outside the browser.
-          </p>
-          <p class="note" id="storage-binding"></p>
-          <details open>
-            <summary>Required bucket properties</summary>
-            <ul id="bucket-requirements"></ul>
-          </details>
-          <p class="note">
-            Creating a bucket adds no app fee. AWS storage, requests and
-            verification downloads are billable; versioning retains older copies
-            and increases storage use. No completed media is automatically
-            deleted or archived.
-          </p>
-          <details id="gallery-setup" hidden>
-            <summary>Configure s3-photo-gallery</summary>
-            <p>Load the connected catalog settings and copy the <code>api</code> section into your gallery configuration.</p>
-            <label>Allowed gallery website origin
-              <input id="gallery-origin" type="url" value="https://photos.industrialcuriosity.com" required />
-            </label>
-            <p class="note">Use only an HTTPS origin you trust. Replace the example if you host your own gallery.
-              Configure verifier digests in s3-photo-gallery. Never paste a connector secret here.</p>
-            <button type="button" class="secondary" id="load-gallery-config">Load catalog settings</button>
-            <div id="gallery-output" hidden>
-              <label>Gallery configuration (JSON)
-                <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
-              </label>
-              <button type="button" id="copy-gallery-config">Copy JSON</button>
-            </div>
-            <p id="gallery-feedback" role="status"></p>
-          </details>
-          <p class="note">Catalog backups are billed separately from S3 media.
-            See <a href="https://aws.amazon.com/dynamodb/pricing/" target="_blank" rel="noopener noreferrer">DynamoDB pricing</a>
-            for point-in-time recovery and manual snapshots, and
-            <a href="https://aws.amazon.com/backup/pricing/" target="_blank" rel="noopener noreferrer">AWS Backup pricing</a>
-            for scheduled snapshots and cold storage. Snapshot options appear after you connect a table.</p>
-          <div id="connected-backups" hidden>
-            <h3>DynamoDB backups</h3>
-            <p id="snapshot-target"></p>
-            <p class="note">Point-in-time recovery and snapshots can be used together. Each covers the entire table.</p>
-            <button type="button" class="secondary" id="check-backups">Check point-in-time recovery status</button>
-            <p id="backup-status" role="status"></p>
-            <div id="enable-backups" hidden>
-              <p>Point-in-time recovery protects the catalog from now on. AWS charges apply. S3 media is separate.</p>
-              <form class="filters" id="backup-form">
-                <label>Recovery window (1–35 days)
-                  <input id="backup-days" type="number" min="1" max="35" value="35" required />
-                </label>
-                <button id="confirm-backups">Enable backups</button>
-              </form>
-            </div>
-            <details>
-              <summary>Manual snapshot</summary>
-              <p class="note">Create a DynamoDB backup now. Storage charges continue until you delete it in DynamoDB.</p>
-              <form id="manual-snapshot" class="filters">
-                <label>Snapshot name
-                  <input id="snapshot-name" placeholder="Automatic timestamp" pattern="[a-zA-Z0-9_.\-]{3,255}" />
-                </label>
-                <button>Review snapshot</button>
-              </form>
-            </details>
-            <details>
-              <summary>Monthly snapshots and cold storage</summary>
-              <p class="note">Use an existing AWS Backup vault and service role in the table's account.
-                Check for other schedules first. Manage existing plans in AWS Backup.</p>
-              <form id="monthly-snapshot" class="filters">
-                <label>Backup vault<input id="snapshot-vault" value="Default" required /></label>
-                <label class="snapshot-role">AWS Backup service role ARN
-                  <input id="snapshot-role" placeholder="arn:aws:iam::123456789012:role/service-role/AWSBackupDefaultServiceRole" required />
-                </label>
-                <label>Day of month (1–28, 05:00 UTC)<input type="number" min="1" max="28" value="1" id="snapshot-day" required /></label>
-                <label>Keep for (days)<input type="number" id="snapshot-retain" min="1" max="36500" value="365" required /></label>
-                <label>Storage tier<select id="snapshot-tier">
-                  <option value="warm">Warm storage</option>
-                  <option value="cold">Move to cold storage</option>
-                </select></label>
-                <label>Move after (days)<input type="number" id="snapshot-cold" min="1" value="30" disabled required /></label>
-                <button>Review schedule</button>
-              </form>
-              <p class="note">Cold storage requires advanced DynamoDB backup features and at least 90 days in cold storage. Retention includes the initial warm period.</p>
-            </details>
-            <p id="snapshot-feedback" role="status"></p>
+          <summary>Storage setup</summary>
+          <div class="credential-row">
+            <button type="button" id="check-credentials" class="secondary">Check AWS credentials</button>
+            <span id="credential-status" role="status">Setup uses the default AWS profile on this computer.</span>
           </div>
-          <form id="storage-form" class="filters">
-            <label
-              >Bucket source<select id="bucket-source">
-                <option value="existing">Use an existing bucket</option>
-                <option value="create">Create a new bucket</option>
-              </select></label
-            >
-            <label
-              ><span id="bucket-name-label">Existing bucket name</span
-              ><input
-                id="storage-name"
-                required
-                placeholder="my-private-media-bucket"
-            /></label>
-            <label
-              >AWS region<select id="storage-region" required>
+          <form id="storage-form"></form>
+          <section class="storage-section" id="bucket-settings" aria-labelledby="bucket-heading">
+            <h2 id="bucket-heading">S3 bucket</h2>
+            <div class="storage-setup-fields">
+              <p class="note">Store original photos and videos in a private bucket. The catalog will use the same AWS region.</p>
+              <div class="storage-grid">
+                <label>Bucket<select id="bucket-source" form="storage-form">
+                  <option value="existing">Use an existing bucket</option>
+                  <option value="create">Create a new bucket</option>
+                </select></label>
+                <label><span id="bucket-name-label">Existing bucket name</span>
+                  <input form="storage-form" id="storage-name" required placeholder="my-private-media-bucket" />
+                </label>
+                <label>AWS region<select form="storage-form" id="storage-region" required>
                 <option value="">Choose a region</option>
                 <option value="us-east-1">us-east-1 — US East (N. Virginia)</option>
                 <option value="us-east-2">us-east-2 — US East (Ohio)</option>
@@ -192,41 +109,143 @@
                 <option value="cn-north-1">cn-north-1 — China (Beijing)</option>
                 <option value="cn-northwest-1">cn-northwest-1 — China (Ningxia)</option>
               </select></label>
-            <label>Migration format<select id="catalog-version" aria-describedby="format-help">
-                <option value="2" selected>v2 — s3-photo-gallery</option>
-                <option value="1">v1 — Photo Copy legacy</option>
-              </select></label>
-            <label>Catalog table source<select id="table-source">
-                <option value="existing">Use an existing table</option>
-                <option value="create">Create a new on-demand table</option>
-              </select></label>
-            <label
-              >DynamoDB table name<input
-                id="storage-table"
-                required
-                placeholder="photo-catalog"
-            /></label>
-            <div class="backup-choice"><label>DynamoDB backups
-              <select id="storage-backups">
-                <option value="keep">Leave unchanged</option>
-                <option value="enable">Enable point-in-time recovery if off (paid)</option>
-              </select>
-            </label></div>
-            <div class="backup-choice"><label>Recovery window (1–35 days)
-              <input id="storage-backup-days" type="number" min="1" max="35" value="35" required disabled />
-            </label></div>
-            <button id="review-storage">Review storage setup</button>
-          </form>
-          <p class="note">
-            <span id="format-help">v2 is designed specifically for
-            <a href="https://github.com/industrial-curiosity/s3-photo-gallery" target="_blank" rel="noopener noreferrer">s3-photo-gallery</a>.
-            Use a separate v2 table. Gallery previews remain pending in this build. Choose v1 for legacy catalogs.
-            The format is fixed when you connect this workspace. This does not convert existing data.</span>
-            New tables use on-demand billing and string keys PK and SK.
-            Existing tables must have those keys in this region.
-            Existing buckets are inspected without changing
-            their policies or lifecycle rules.
-          </p>
+              </div>
+              <details>
+                <summary>Bucket requirements and costs</summary>
+                <p class="note">Existing buckets are checked without changing their settings. AWS charges for storage, requests and downloads. Older file versions use additional storage.</p>
+                <ul id="bucket-requirements"></ul>
+              </details>
+            </div>
+            <dl class="storage-grid storage-current" hidden>
+              <div><dt>Bucket name</dt><dd id="current-bucket"></dd></div>
+              <div><dt>Object prefix</dt><dd id="current-prefix"></dd></div>
+              <div><dt>AWS region</dt><dd id="current-region"></dd></div>
+            </dl>
+          </section>
+          <section class="storage-section" id="table-settings" aria-labelledby="table-heading">
+            <h2 id="table-heading">DynamoDB table</h2>
+            <div class="storage-setup-fields">
+              <p class="note">Store the catalog of media, dates, albums and labels.</p>
+              <div class="storage-grid">
+                <label>Table<select id="table-source" form="storage-form">
+                  <option value="existing">Use an existing table</option>
+                  <option value="create">Create a new on-demand table</option>
+                </select></label>
+                <label>Table name<input id="storage-table" form="storage-form" required placeholder="photo-catalog" /></label>
+                <label>Migration format<select id="catalog-version" form="storage-form" aria-describedby="format-help">
+                  <option value="2" selected>v2 — s3-photo-gallery</option>
+                  <option value="1">v1 — Photo Copy legacy</option>
+                </select></label>
+              </div>
+              <p class="note" id="format-help">Use a separate v2 table for
+                <a href="https://github.com/industrial-curiosity/s3-photo-gallery" target="_blank" rel="noopener noreferrer">s3-photo-gallery</a>.
+                Previews remain pending. Choose v1 for legacy tables. Connecting a workspace fixes its destination and format.</p>
+            </div>
+            <dl class="storage-grid storage-current" hidden>
+              <div><dt>Table name</dt><dd id="current-table"></dd></div>
+              <div><dt>Library</dt><dd id="current-library"></dd></div>
+              <div><dt>Migration format</dt><dd id="current-format"></dd></div>
+            </dl>
+          <details id="gallery-setup" hidden>
+            <summary>Configure s3-photo-gallery</summary>
+            <p>Load the connected catalog settings and copy the <code>api</code> section into your gallery configuration.</p>
+            <label>Allowed gallery website origin
+              <input id="gallery-origin" type="url" value="https://photos.industrialcuriosity.com" required />
+            </label>
+            <p class="note">Use only an HTTPS origin you trust. Replace the example if you host your own gallery.
+              Configure verifier digests in s3-photo-gallery. Never paste a connector secret here.</p>
+            <button type="button" class="secondary" id="load-gallery-config">Load catalog settings</button>
+            <div id="gallery-output" hidden>
+              <label>Gallery configuration (JSON)
+                <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
+              </label>
+              <button type="button" id="copy-gallery-config">Copy JSON</button>
+            </div>
+            <p id="gallery-feedback" role="status"></p>
+          </details>
+            <section class="backup-section" aria-labelledby="backups-heading">
+              <h3 id="backups-heading">Backups</h3>
+              <p class="note">Backups cover the entire table. S3 files are separate.
+                <a href="https://aws.amazon.com/dynamodb/pricing/" target="_blank" rel="noopener noreferrer">DynamoDB pricing</a> ·
+                <a href="https://aws.amazon.com/backup/pricing/" target="_blank" rel="noopener noreferrer">AWS Backup pricing</a>
+              </p>
+              <div class="storage-setup-fields">
+                <div class="storage-grid">
+                  <label>Point-in-time recovery<select form="storage-form" id="storage-backups">
+                    <option value="keep">Leave unchanged</option>
+                    <option value="enable">Enable if off (paid)</option>
+                  </select></label>
+                  <label>Recovery window (1–35 days)
+                    <input form="storage-form" id="storage-backup-days" type="number" min="1" max="35" value="35" required disabled />
+                  </label>
+                </div>
+                <p class="note">You can also take snapshots or set up a monthly schedule after connecting the table.</p>
+              </div>
+              <div id="connected-backups" hidden>
+                <div class="backup-line">
+                  <div><strong>Point-in-time recovery</strong>
+                    <p id="backup-status" role="status" class="note">Restore the catalog to a specific time in the last 1–35 days.</p>
+                  </div>
+                  <button type="button" class="secondary" id="check-backups">Check status</button>
+                </div>
+                <div id="enable-backups" hidden>
+                  <form class="storage-grid" id="backup-form">
+                    <label>Recovery window (1–35 days)
+                      <input id="backup-days" type="number" min="1" max="35" value="35" required />
+                    </label>
+                    <button id="confirm-backups">Enable recovery (paid)</button>
+                  </form>
+                </div>
+                <details>
+                  <summary>Manual snapshot</summary>
+                  <p class="note">Save a copy now. Storage charges continue until you delete it in DynamoDB.</p>
+                  <form id="manual-snapshot" class="storage-grid">
+                    <label>Snapshot name (optional)
+                      <input id="snapshot-name" placeholder="Use current date and time" pattern="[a-zA-Z0-9_.\-]{3,255}" />
+                    </label>
+                    <button>Review snapshot</button>
+                  </form>
+                </details>
+                <details id="monthly-settings">
+                  <summary>Monthly snapshots</summary>
+                  <p class="note">AWS Backup runs this schedule even when photo-copy is closed. Check AWS Backup for existing plans first.</p>
+                  <form id="monthly-snapshot">
+                    <div class="storage-grid">
+                      <label>Day of month (1–28, 05:00 UTC)<input type="number" min="1" max="28" value="1" id="snapshot-day" required /></label>
+                      <label>Keep for (days)<input type="number" id="snapshot-retain" min="1" max="36500" value="365" required /></label>
+                      <label>Backup vault<input id="snapshot-vault" value="Default" required /></label>
+                      <label>Storage tier<select id="snapshot-tier">
+                        <option value="warm">Warm storage</option>
+                        <option value="cold">Move to cold storage</option>
+                      </select></label>
+                      <div id="cold-options" hidden>
+                        <label>Move after (days)<input type="number" id="snapshot-cold" min="1" value="30" disabled required /></label>
+                      </div>
+                    </div>
+                    <p class="note" id="cold-help" hidden>Cold storage requires advanced DynamoDB backup features and at least 90 days after the move.</p>
+                    <div class="backup-line">
+                      <div><strong>AWS Backup role</strong><p id="role-status" class="note" role="status"></p></div>
+                      <button type="button" id="lookup-role" class="secondary">Check role</button>
+                    </div>
+                    <details id="role-options">
+                      <summary>Use a different role</summary>
+                      <label>Role name or ARN (optional)
+                        <input id="snapshot-role" placeholder="AWSBackupDefaultServiceRole" autocomplete="off" />
+                      </label>
+                      <p class="note">Leave blank to use the default role. If it does not exist, follow
+                        <a href="https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html" target="_blank" rel="noopener noreferrer">AWS Backup role setup</a>.</p>
+                    </details>
+                    <button id="review-monthly">Review schedule</button>
+                  </form>
+                </details>
+                <p id="snapshot-feedback" role="status"></p>
+              </div>
+            </section>
+          </section>
+          <div class="storage-setup-fields">
+            <button id="review-storage" form="storage-form">Review storage setup</button>
+          </div>
+          <p class="note" id="storage-binding"></p>
           <p id="storage-feedback" role="status"></p>
         </details>
       </section>

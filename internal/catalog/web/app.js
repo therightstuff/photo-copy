@@ -962,17 +962,23 @@ async function status() {
   $("review-storage").disabled = busy;
   $("connected-backups").hidden = !s.cloud;
   $("gallery-setup").hidden = !s.cloud || s.catalogVersion !== 2;
-  if (s.cloud) {
-    snapshotTarget = { table: s.table, region: s.region };
-    $("snapshot-target").textContent = `${s.table} · ${s.region}`;
-  }
-  for (const choice of document.querySelectorAll(".backup-choice")) choice.hidden = !!s.cloud;
-  if (s.cloud) $("storage-backup-days").disabled = true;
+  for (const el of document.querySelectorAll(".storage-setup-fields")) el.hidden = !!s.cloud;
+  for (const el of document.querySelectorAll(".storage-current")) el.hidden = !s.cloud;
   $("catalog-version").disabled = !!s.cloud || busy;
-  if (s.cloud) $("catalog-version").value = String(s.catalogVersion || 1);
+  if (s.cloud) {
+    if (!snapshotTarget) resetCredentialStatus(true);
+    snapshotTarget = { table: s.table, region: s.region };
+    $("current-bucket").textContent = s.bucket;
+    $("current-prefix").textContent = s.prefix;
+    $("current-region").textContent = s.region;
+    $("current-table").textContent = s.table;
+    $("current-library").textContent = s.library;
+    $("current-format").textContent = s.catalogVersion === 2 ? "v2 · s3-photo-gallery" : "v1 · legacy";
+    $("catalog-version").value = String(s.catalogVersion || 1);
+  }
   $("storage-binding").textContent = s.cloud
-    ? "This workspace is bound to its current bucket and catalog. Start with a separate workspace to select a different destination."
-    : "This local workspace can be connected to S3 and DynamoDB here without restarting.";
+    ? "Use a separate workspace to connect a different bucket or table."
+    : "";
   $("destination").textContent = s.cloud
     ? `${s.library} · ${s.bucket} / ${s.table} · ${s.catalogVersion === 2 ? "v2 · s3-photo-gallery" : "v1 · legacy"}`
     : s.library + " · Offline organization";
@@ -1646,6 +1652,38 @@ action(async () => {
   }
 });
 
+let credentialRequest = 0;
+function resetCredentialStatus(connected) {
+  credentialRequest++;
+  $("check-credentials").disabled = false;
+  $("credential-status").className = "";
+  $("credential-status").textContent = connected
+    ? "Check the AWS sign-in used by this workspace."
+    : "Setup uses the default AWS profile on this computer.";
+}
+$("storage-region").onchange = () => resetCredentialStatus(false);
+$("check-credentials").onclick = async () => {
+  const request = ++credentialRequest;
+  const button = $("check-credentials");
+  const status = $("credential-status");
+  button.disabled = true;
+  status.className = "";
+  status.textContent = "Checking your AWS sign-in…";
+  try {
+    const region = snapshotTarget?.region || $("storage-region").value;
+    const result = await api("storage/credentials?region=" + encodeURIComponent(region));
+    if (request !== credentialRequest) return;
+    status.textContent = `Valid ${result.profile} · AWS account ${result.account}. Resource permissions are checked separately.`;
+    status.className = "verified";
+  } catch (error) {
+    if (request !== credentialRequest) return;
+    status.textContent = error.message;
+    status.className = "error";
+  } finally {
+    if (request === credentialRequest) button.disabled = false;
+  }
+};
+
 let storageProposal;
 let snapshotTarget;
 let snapshotProposal;
@@ -1698,7 +1736,10 @@ const snapshotDialog = $("snapshot-confirm");
 bindDismissal(snapshotDialog);
 $("snapshot-cancel").onclick = () => snapshotDialog.close();
 $("snapshot-tier").onchange = () => {
-  $("snapshot-cold").disabled = $("snapshot-tier").value !== "cold";
+  const warm = $("snapshot-tier").value !== "cold";
+  $("snapshot-cold").disabled = warm;
+  $("cold-options").hidden = warm;
+  $("cold-help").hidden = warm;
 };
 function reviewSnapshot(settings, description, action, pricing) {
   snapshotProposal = { ...snapshotTarget, ...settings };
@@ -1716,8 +1757,61 @@ $("manual-snapshot").onsubmit = (event) => {
     `Create snapshot ${name} now and retain it until manually deleted.`,
     "Create snapshot", "https://aws.amazon.com/dynamodb/pricing/");
 };
-$("monthly-snapshot").onsubmit = (event) => {
+let backupRole;
+let roleRequest = 0;
+function selectedRole() {
+  return $("snapshot-role").value.trim();
+}
+function resetRole() {
+  roleRequest++;
+  backupRole = null;
+  $("lookup-role").disabled = false;
+  $("review-monthly").disabled = false;
+  $("role-status").className = "note";
+  $("role-status").textContent = "The role will be checked before review.";
+}
+async function lookupBackupRole() {
+  resetRole();
+  const request = roleRequest;
+  const name = selectedRole();
+  const status = $("role-status");
+  if (name.startsWith("arn:")) {
+    backupRole = { name, arn: name };
+    status.textContent = "Using the role ARN you entered.";
+    return;
+  }
+  $("lookup-role").disabled = true;
+  $("review-monthly").disabled = true;
+  status.textContent = "Looking up the backup role…";
+  try {
+    const result = await api("storage/backup-role?name=" + encodeURIComponent(name));
+    if (request !== roleRequest) return;
+    backupRole = result;
+    status.textContent = `Found ${result.name}`;
+    status.className = "note verified";
+  } catch (error) {
+    if (request !== roleRequest) return;
+    status.textContent = error.message;
+    status.className = "note error";
+    $("role-options").open = true;
+  } finally {
+    if (request === roleRequest) {
+      $("lookup-role").disabled = false;
+      $("review-monthly").disabled = false;
+    }
+  }
+}
+$("snapshot-role").oninput = resetRole;
+$("lookup-role").onclick = lookupBackupRole;
+$("monthly-settings").ontoggle = () => {
+  if ($("monthly-settings").open && !backupRole) lookupBackupRole();
+};
+$("monthly-snapshot").onsubmit = async (event) => {
   event.preventDefault();
+  if (!backupRole) {
+    await lookupBackupRole();
+    if (!backupRole || !$("monthly-settings").open) return;
+  }
   const day = $("snapshot-day").valueAsNumber;
   const retain = $("snapshot-retain").valueAsNumber;
   const coldAfter = $("snapshot-cold").disabled ? 0 : $("snapshot-cold").valueAsNumber;
@@ -1726,9 +1820,9 @@ $("monthly-snapshot").onsubmit = (event) => {
     return;
   }
   const vault = $("snapshot-vault").value.trim();
-  const role = $("snapshot-role").value.trim();
+  const role = backupRole.arn;
   reviewSnapshot({ kind: "monthly", day, retain, coldAfter, vault, role },
-    `Schedule monthly backups on day ${day} at 05:00 UTC in vault ${vault} using ${role}. ` +
+    `Schedule monthly backups on day ${day} at 05:00 UTC in vault ${vault} using ${backupRole.name}. ` +
     (coldAfter ? `Move to cold storage after ${coldAfter} days. ` : "") +
     `Expire each snapshot after ${retain} days. This schedule runs even when photo-copy is closed.`,
     "Create monthly plan", "https://aws.amazon.com/backup/pricing/");
@@ -1737,7 +1831,7 @@ $("snapshot-apply").onclick = async () => {
   const request = snapshotProposal;
   snapshotProposal = null;
   snapshotDialog.close();
-  const buttons = document.querySelectorAll("#manual-snapshot button, #monthly-snapshot button");
+  const buttons = document.querySelectorAll("#manual-snapshot button, #review-monthly");
   for (const button of buttons) button.disabled = true;
   $("snapshot-feedback").textContent = "Submitting backup request…";
   try {
@@ -1777,10 +1871,10 @@ $("storage-backups").onchange = () => {
 };
 let backupTarget;
 function showBackups(result) {
-  const { table, region, backups } = result;
+  const { backups } = result;
   backupTarget = result;
   const windowText = backups.days ? ` (recovery window of ${backups.days} days)` : "";
-  $("backup-status").textContent = `${table} in ${region} · Point-in-time recovery ` +
+  $("backup-status").textContent = `${result.table} · Point-in-time recovery ` +
     (backups.enabled ? `enabled${windowText}.` : "disabled.");
   $("enable-backups").hidden = backups.enabled;
 }

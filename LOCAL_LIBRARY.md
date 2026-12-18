@@ -292,9 +292,15 @@ through your normal AWS infrastructure process, then pass its table-name output.
 The web app can provision both an S3 bucket and a DynamoDB table after
 confirmation. Terminal setup requires an existing table.
 
+Open **Storage setup** and choose **Check AWS credentials** to verify the
+AWS account before making changes. This uses the default profile during setup
+and the active credentials once connected. The check verifies sign-in only.
+Configure the **S3 bucket** first, then the **DynamoDB table**. Connected
+workspaces display their saved destination in these sections.
+
 ### Configure s3-photo-gallery
 
-In a connected v2 workspace, open **Storage setup → Configure s3-photo-gallery**.
+In a connected v2 workspace, open **Storage setup → DynamoDB table → Configure s3-photo-gallery**.
 Choose **Load catalog settings**. Photo Copy checks the catalog identity and
 generation against DynamoDB. The JSON contains the active bucket, table, object
 prefix, library, catalog ID and generation. The generation stays a decimal string.
@@ -308,15 +314,15 @@ Photo Copy does not generate connector keys, change CORS or deploy the gallery.
 
 ### Optional DynamoDB backups
 
-For a new or existing table, open **Storage setup → DynamoDB backups** and
-choose **Enable point-in-time recovery if off (paid)**. Choose 1–35 days
+For a new or existing table, open **Storage setup → DynamoDB table → Backups** and
+set **Point-in-time recovery** to **Enable if off (paid)**. Choose 1–35 days
 (default 35), review the proposal and confirm. **Leave unchanged** skips
 backup checks and changes. Both v1 and v2 support this option.
 
-For an already connected table, choose **Check point-in-time recovery status** under
-**Storage setup**. This uses the connected AWS credentials. If recovery is
+For an already connected table, choose **Check status** next to
+**Point-in-time recovery**. This uses the connected AWS credentials. If recovery is
 disabled, check the displayed table and region, choose a window and click
-**Enable backups**. Photo Copy checks again before enabling and verifies the
+**Enable recovery (paid)**. Photo Copy checks again before enabling and verifies the
 result. It preserves existing recovery windows and never disables backups.
 You do not have to reconnect the bucket or migrate the media again.
 
@@ -331,7 +337,7 @@ during an incomplete setup is retained. Retry with **Use an existing table**.
 
 #### Manual and monthly snapshots
 
-After connecting a v1 or v2 table, open **Storage setup → DynamoDB backups**.
+After connecting a v1 or v2 table, open **Storage setup → DynamoDB table → Backups**.
 You can use snapshots alongside point-in-time recovery. Each snapshot covers the
 entire table, including any other libraries in it. Neither option backs up S3
 media. Review [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/)
@@ -343,7 +349,7 @@ backups, cold storage and restores.
   accept the timestamped name at review. Check availability in DynamoDB before
   relying on it. It incurs storage charges until deleted there. If a request
   times out, check for an existing backup before submitting another.
-- **Monthly snapshots and cold storage** creates an AWS Backup plan for the
+- **Monthly snapshots** creates an AWS Backup plan for the
   connected table. Select a day from 1 to 28 so it occurs every month. The
   scheduled start is 05:00 UTC. Expiration is measured in days from creation,
   defaulting to 365. Optional cold storage requires
@@ -352,10 +358,14 @@ backups, cold storage and restores.
   moving after 30 days requires a total retention of at least 120 days.
 
 Before scheduling, check for overlapping plans in AWS Backup. Enable DynamoDB
-in the connected region's AWS Backup settings, choose an existing vault and
-provide an existing [AWS Backup service role](https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html)
-in the table account with permission to back up the table. The app checks
-regional settings without changing them. The
+in the connected region's AWS Backup settings and choose an existing vault.
+Opening **Monthly snapshots** looks up `AWSBackupDefaultServiceRole` in the
+connected account. If missing, [set up the role in AWS Backup](https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html)
+and choose **Check role**, or select **Use a different role** and enter its
+name. Lookup requires `iam:GetRole`. You can also enter a full ARN if lookup
+is denied. The role must have permission to back up the table.
+
+The app checks regional settings without changing them. The
 [optional snapshot policy](infra/catalog-snapshots-policy.example.json)
 supplements normal catalog validation access. Replace the placeholders and
 restrict role passing to the designated service role. The plan permissions

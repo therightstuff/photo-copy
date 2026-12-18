@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import signal
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 class MockAWS:
@@ -41,6 +41,15 @@ class MockAWS:
                 raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 target = self.headers.get('X-Amz-Target', '')
                 headers = {'Content-Type': 'application/x-amz-json-1.0'}
+                if b'Action=GetRole' in raw:
+                    role = parse_qs(raw.decode())['RoleName'][0]
+                    if role != 'AWSBackupDefaultServiceRole':
+                        self.respond('<ErrorResponse><Error><Code>NoSuchEntity</Code></Error></ErrorResponse>', code=404)
+                        return
+                    self.respond(f'<GetRoleResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><GetRoleResult>'
+                                 f'<Role><RoleName>{role}</RoleName><Arn>arn:aws:iam::123456789012:role/service-role/{role}</Arn>'
+                                 '</Role></GetRoleResult></GetRoleResponse>')
+                    return
                 if target.endswith('CreateBackup'):
                     self.respond(json.dumps({'BackupDetails': {'BackupStatus': 'CREATING',
                         'BackupArn': 'synthetic-arn-' + json.loads(raw)['BackupName']}}), headers=headers)
@@ -117,7 +126,7 @@ class MockAWS:
                     'AWS_PROFILE': 'wrong', 'AWS_DEFAULT_PROFILE': 'wrong',
                     'AWS_ACCESS_KEY_ID': 'ENVTEST', 'AWS_SECRET_ACCESS_KEY': 'synthetic-env-secret',
                     'AWS_SESSION_TOKEN': '', 'AWS_EC2_METADATA_DISABLED': 'true',
-                    'AWS_ENDPOINT_URL': url, 'AWS_ENDPOINT_URL_S3': url, 'AWS_ENDPOINT_URL_STS': url, 'AWS_ENDPOINT_URL_DYNAMODB': url}
+                    'AWS_ENDPOINT_URL': url, 'AWS_ENDPOINT_URL_S3': url, 'AWS_ENDPOINT_URL_STS': url, 'AWS_ENDPOINT_URL_IAM': url, 'AWS_ENDPOINT_URL_DYNAMODB': url}
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def __enter__(self):

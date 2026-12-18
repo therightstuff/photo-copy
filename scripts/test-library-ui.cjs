@@ -695,6 +695,13 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     $("storage-disclosure").querySelector("summary").click();
     assert.equal($("storage-disclosure").open, true);
     assert($("bucket-requirements").textContent.includes("ACLs disabled"));
+    assert.deepEqual(Array.from($("storage-disclosure").querySelectorAll("h2, h3"), el => el.textContent),
+      ["S3 bucket", "DynamoDB table", "Backups"]);
+    assert($("table-settings").contains($("connected-backups")));
+    assert.equal($("storage-disclosure").querySelector("button").id, "check-credentials");
+    $("check-credentials").click();
+    await until(() => $("credential-status").textContent.includes("123456789012"), "default profile verified");
+    assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
     $("bucket-source").value = "create";
     $("bucket-source").dispatchEvent(new window.Event("change"));
     $("storage-name").value = "photo-copy-ui";
@@ -753,6 +760,12 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(settings.catalogVersion, gallery ? 2 : 1);
     $("reload").click();
     await until(() => !$("connected-backups").hidden, "connected table controls");
+    assert.equal($("current-bucket").textContent, settings.bucket);
+    assert.equal($("current-table").textContent, settings.table);
+    assert.equal($("current-region").textContent, settings.region);
+    assert.equal($("storage-table").closest(".storage-setup-fields").hidden, true);
+    $("check-credentials").click();
+    await until(() => $("credential-status").textContent.includes("123456789012"), "connected profile verified");
     $("check-backups").click();
     await until(() => !$("enable-backups").hidden, "PITR disabled");
     assert.match($("backup-status").textContent, /synthetic-catalog.*disabled/);
@@ -781,6 +794,9 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       $("copy-gallery-config").click();
       assert.deepEqual(JSON.parse(copied).api.origins, ["https://example.org"]);
     }
+    $("monthly-settings").open = true;
+    await until(() => $("role-status").textContent.includes("Found AWSBackupDefaultServiceRole"), "automatic IAM role lookup");
+    assert.equal($("snapshot-role").value, "");
     $("snapshot-tier").value = "cold";
     $("snapshot-tier").dispatchEvent(new window.Event("change"));
     $("snapshot-retain").value = "119";
@@ -788,10 +804,11 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("snapshot-confirm").open, false);
     assert.match($("snapshot-feedback").textContent, /90 days/);
     $("snapshot-retain").value = "120";
-    $("snapshot-role").value = "arn:aws:iam::123456789012:role/backup";
+
     submit("monthly-snapshot");
     assert.equal($("snapshot-confirm").open, true);
     assert.match($("snapshot-review").textContent, /cold storage after 30 days/);
+    assert.match($("snapshot-review").textContent, /AWSBackupDefaultServiceRole/);
     assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/backup/pricing/");
     $("snapshot-cancel").click();
     $("snapshot-name").value = "test-snapshot";

@@ -93,15 +93,9 @@ func (b *bucketSetup) Plan(ctx context.Context, name string, create bool) (Bucke
 	} else if name == "" || strings.ContainsAny(name, "/:\\\r\n") {
 		return BucketPlan{}, fmt.Errorf("enter a bucket name, without an S3 URL or prefix")
 	}
-	callCtx, cancel := context.WithTimeout(ctx, metadataTimeout)
-	defer cancel()
-	identity, err := b.identity.GetCallerIdentity(callCtx, &sts.GetCallerIdentityInput{})
+	parsed, err := callerAccount(ctx, b.identity)
 	if err != nil {
 		return BucketPlan{}, fmt.Errorf("identify the AWS default profile (check its login): %w", err)
-	}
-	parsed, err := arn.Parse(aws.ToString(identity.Arn))
-	if err != nil || parsed.AccountID == "" || parsed.AccountID != aws.ToString(identity.Account) {
-		return BucketPlan{}, fmt.Errorf("AWS returned an invalid account identity")
 	}
 	plan := BucketPlan{Name: name, Region: b.region, Account: parsed.AccountID, Partition: parsed.Partition}
 	b.plan = &plan
