@@ -109,14 +109,11 @@ not a multiuser or LAN server. Local processes can access the app.
 
    New Takeout titles include the album path, for example
    `third snow (2011)/[UNSET].jpg`. The filename stays `[UNSET].jpg`.
-   Review **Import warnings** for dates the import could not verify.
+   Import automatically checks capture dates and applies corrections to the
+   catalog and extracted file times. Review **Import warnings** for dates
+   the import could not verify.
    If the workspace has media or catalog data, choose an import mode.
 
-   - **Update photo dates** checks existing JPEGs from the selected source,
-     including photos without warnings. It updates the catalog and local file
-     modification times without extracting again or rewriting image bytes.
-     Manual dates and conflicted items are skipped. Completed repairs persist
-     if you cancel. Run it separately for each source.
    - **Clean import** clears all local media across every source, including
      edits, labels, import logs and migration checkpoints. It keeps saved
      settings, activity history, original ZIPs and cloud data.
@@ -189,7 +186,7 @@ editing shortcuts. A new change clears redo.
 
 History is shared by tabs connected to the running app. It keeps up to 50
 changes covering up to 1,280 item snapshots per direction. Restarting the app
-or starting an import, date recovery, migration, or cloud refresh clears history.
+or starting an import, migration, or cloud refresh clears history.
 Undo never reverses cloud writes or removes saved category suggestions.
 
 Each source gets a stable ID, its own extraction directory under

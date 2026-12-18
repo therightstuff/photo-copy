@@ -63,7 +63,7 @@ Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
 titles, descriptions, tags and categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
-When the workspace contains data, choose **Update photo dates** to check existing JPEGs without extracting again, **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
+Import checks and corrects capture dates automatically. When the workspace contains data, choose **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
 
 Bare app launches offer web setup or terminal prompts and remember your choices.
 Use `serve --web` to choose the workspace in the browser, or `serve --configure`
