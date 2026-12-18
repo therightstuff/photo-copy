@@ -590,3 +590,47 @@ func TestHTTPGallerySizesAndBatchReview(t *testing.T) {
 	undo()
 	check("?status=trash", 2)
 }
+
+func TestHTTPDuplicatesOnly(t *testing.T) {
+	a := openTest(t, nil)
+	var items []Item
+	for n, name := range []string{"photo.jpg", "clip.mov", "solo.png", "Photo (1).JPG", "clip_1.mov", "clip.mov"} {
+		items = append(items, Item{Asset: Asset{ID: fmt.Sprintf("%064x", n), Name: name, Date: time.Unix(int64(10-n), 0)}})
+	}
+	items[2].Paths = []string{"a/solo.png", "b/solo.png"}
+	if err := a.store.PutMany(items); err != nil {
+		t.Fatal(err)
+	}
+	check := func(extra string, want ...int) {
+		t.Helper()
+		got := listSortedItems(t, a, "?status=duplicates"+extra)
+		if len(got) != len(want) {
+			t.Fatalf("got %d duplicates, want %v", len(got), want)
+		}
+		for i, n := range want {
+			if got[i].ID != items[n].ID {
+				t.Fatalf("position %d: got %s, want item %d", i, got[i].ID, n)
+			}
+		}
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	review := func(action string, n int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":%q,"id":%q}`, action, items[n].ID)
+		w := request(h, "POST", "/api/review", host, "http://"+host, "", body)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	check("", 0, 3, 1, 4, 5)
+	check("&limit=1&offset=1", 3)
+	review("trash", 3)
+	check("", 1, 4, 5)
+	review("trash", 1)
+	check("", 4, 5)
+	review("trash", 4)
+	check("")
+	review("restore", 3)
+	check("", 0, 3)
+}

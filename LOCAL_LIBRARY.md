@@ -140,6 +140,13 @@ not a multiuser or LAN server. Local processes can access the app.
    returns to all sources and hides Trash. The import summary counts extracted
    files separately from unique items. Files with identical bytes share a
    catalog entry even if they have different names or album paths.
+   Choose **Status → Duplicates only (filename)** to group possible duplicate
+   photos and videos together. Names match regardless of case, including
+   numbered copies such as `photo (1).jpg` and `photo_1.jpg`. Check each
+   preview before trashing anything because different files can share a name.
+   Only groups with at least two cards outside Trash matching your current
+   filters appear. Trashing the second-to-last copy hides the remaining card
+   from this view.
    Use **−** and **+** in either pagination
    bar to halve or double thumbnail width. Full, half, and quarter widths
    show up to 40, 160, and 640 items per page respectively.

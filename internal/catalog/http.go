@@ -413,6 +413,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	if query.Get("status") == "duplicates" {
+		items = duplicateGroups(items)
+		matched = len(items)
+	}
 	if offset > len(items) {
 		offset = len(items)
 	}
