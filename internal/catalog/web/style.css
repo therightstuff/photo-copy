@@ -954,3 +954,22 @@ main:has(#gallery) {
   left: auto;
   right: 16px;
 }
+
+#duplicate-scan {
+  background: #eef6f3;
+  padding: 14px;
+  border-radius: 10px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+#stop-scan {
+  float: right;
+  margin-left: 12px;
+}
+#scan-progress {
+  display: block;
+  width: 100%;
+  clear: both;
+  margin-block: 8px;
+  accent-color: var(--accent);
+}

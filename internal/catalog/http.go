@@ -413,19 +413,6 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	if query.Get("status") == "duplicates" {
-		items, err = a.duplicateGroups(r.Context(), items)
-		if err != nil {
-			http.Error(w, "Media scan interrupted", http.StatusRequestTimeout)
-			return
-		}
-		matched = len(items)
-	}
-	if offset > len(items) {
-		offset = len(items)
-	}
-	end := min(offset+limit, len(items))
-	items = items[offset:end]
 	cs := []string{}
 	if !clean {
 		var vocabErr error
@@ -435,6 +422,25 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if query.Get("status") == "duplicates" {
+		var report func(scanProgress) error
+		if query.Get("progress") == "1" {
+			report = streamScan(w)
+		}
+		items, err = a.duplicateGroups(r.Context(), items, report)
+		if err != nil {
+			if report == nil {
+				http.Error(w, "Media scan interrupted", http.StatusRequestTimeout)
+			}
+			return
+		}
+		matched = len(items)
+	}
+	if offset > len(items) {
+		offset = len(items)
+	}
+	end := min(offset+limit, len(items))
+	items = items[offset:end]
 	ts := make([]string, 0, len(tags))
 	for t := range tags {
 		ts = append(ts, t)

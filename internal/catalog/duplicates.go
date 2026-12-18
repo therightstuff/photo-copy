@@ -2,27 +2,71 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/briandeitte/photo-copy/internal/media"
 )
 
+// The browser opts into newline-delimited progress records followed by
+// the usual gallery response. Other callers still receive a single object.
+type scanProgress struct {
+	Checked int    `json:"checked"`
+	Total   int    `json:"total"`
+	Skipped int    `json:"skipped"`
+	Groups  int    `json:"groups"`
+	File    string `json:"file"`
+}
+
+func streamScan(w http.ResponseWriter) func(scanProgress) error {
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	encoder := json.NewEncoder(w)
+	controller := http.NewResponseController(w)
+	var last time.Time
+	return func(progress scanProgress) error {
+		if progress.Checked != progress.Total && time.Since(last) < 250*time.Millisecond {
+			return nil
+		}
+		if err := encoder.Encode(map[string]scanProgress{"progress": progress}); err != nil {
+			return err
+		}
+		last = time.Now()
+		return controller.Flush()
+	}
+}
+
 // Group before pagination. The selected gallery sort breaks ties within a hash.
-func (a *App) duplicateGroups(ctx context.Context, items []Item) ([]Item, error) {
+func (a *App) duplicateGroups(ctx context.Context, items []Item, report func(scanProgress) error) ([]Item, error) {
 	groups := make(map[string][]int)
 	var hashes []string
+	progress := scanProgress{Total: len(items)}
 	for i, item := range items {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if report != nil {
+			progress.Checked, progress.Groups, progress.File = i, len(hashes), item.Name
+			if err := report(progress); err != nil {
+				return nil, err
+			}
+		}
 		key := a.contentHash(ctx, item)
 		if key == "" {
+			progress.Skipped++
 			continue
 		}
 		groups[key] = append(groups[key], i)
 		if len(groups[key]) == 2 {
 			hashes = append(hashes, key)
+		}
+	}
+	if report != nil {
+		progress.Checked, progress.Groups, progress.File = len(items), len(hashes), ""
+		if err := report(progress); err != nil {
+			return nil, err
 		}
 	}
 	slices.Sort(hashes)

@@ -655,6 +655,35 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 	check("&q=photo")
 	review("trash", 3)
 	check("", 1, 4, 5)
+	// The browser requests progress before the results, including on a
+	// restored filter. Count all active candidates before pagination.
+	w := request(h, "GET", "/api/items?status=duplicates&progress=1&limit=1", host, "", "", "")
+	if !w.Flushed || w.Result().Header.Get("Content-Type") != "application/x-ndjson" {
+		t.Fatalf("expected a flushed progress stream, got %v", w.Header())
+	}
+	decoder := json.NewDecoder(w.Body)
+	var updates []scanProgress
+	for {
+		var record struct {
+			Progress *scanProgress
+			Matched  int
+			Items    []Item
+		}
+		if err := decoder.Decode(&record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Progress == nil {
+			if record.Matched != 3 || len(record.Items) != 1 || record.Items[0].ID != items[1].ID {
+				t.Fatalf("unexpected streamed result: %+v", record)
+			}
+			break
+		}
+		updates = append(updates, *record.Progress)
+	}
+	if len(updates) < 2 || updates[0].Checked != 0 || updates[0].File != "photo.jpg" ||
+		updates[len(updates)-1] != (scanProgress{Checked: 5, Total: 5, Groups: 1}) {
+		t.Fatalf("unexpected progress: %+v", updates)
+	}
 	review("trash", 1)
 	check("", 4, 5)
 	review("trash", 4)

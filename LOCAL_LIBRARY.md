@@ -143,6 +143,10 @@ not a multiuser or LAN server. Local processes can access the app.
    Choose **Status → Duplicates only (content)** to review local photos and
    videos with matching encoded media, even when names or metadata differ.
    The first scan reads local files and caches hashes until the app closes.
+   The progress bar shows how many items have been checked, duplicate groups
+   found, skipped items, the current filename and elapsed time. Large videos
+   can keep the count steady until the file finishes. **Stop scan** returns
+   to **All except trash** and keeps completed hashes for your next scan.
    Groups appear in SHA-256 order, with your selected sort inside each group.
    Only groups with at least two cards outside Trash matching your current
    filters appear. Trashing the second-to-last copy hides the remaining card.

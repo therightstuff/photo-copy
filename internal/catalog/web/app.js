@@ -10,7 +10,7 @@ let sourceSignature = "";
 let loadSequence = 0;
 let sorts = [{ field: "timestamp", direction: "desc" }];
 let savedSources = { sources: [], active: "" };
-async function api(path, body, signal) {
+async function api(path, body) {
   const options =
     body === undefined
       ? {}
@@ -19,7 +19,7 @@ async function api(path, body, signal) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         };
-  const response = await fetch("/api/" + path, { ...options, signal });
+  const response = await fetch("/api/" + path, options);
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
@@ -150,6 +150,61 @@ function itemsQuery(offset, limit) {
   for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
   return query;
 }
+function galleryStatus(text) {
+  for (const suffix of ["", "-top"]) $("page" + suffix).textContent = text;
+}
+
+$("stop-scan").onclick = () => {
+  $("filters").elements.namedItem("status").value = "";
+  refreshFilters();
+};
+
+async function scanDuplicates(query, signal) {
+  const started = Date.now();
+  const bar = $("scan-progress");
+  bar.removeAttribute("value");
+  let detail = "Reading the catalog before checking local photos and videos";
+  let label = "Finding duplicates…";
+  function render() {
+    if (signal.aborted) return;
+    $("duplicate-scan").hidden = false;
+    $("scan-label").textContent = label;
+    $("scan-detail").textContent = detail + " · " + Math.floor((Date.now() - started) / 1000) + " s elapsed";
+    galleryStatus(bar.hasAttribute("value") ? "Checking " + bar.value + " / " + bar.max : label);
+  }
+  // Avoid flashing the banner on cached page changes.
+  const reveal = setTimeout(render, 200);
+  const clock = setInterval(render, 1000);
+  try {
+    query.set("progress", "1");
+    const response = await fetch("/api/items?" + query, { signal });
+    if (!response.ok) throw new Error(await response.text());
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const record = JSON.parse(line);
+        if (!record.progress) return record;
+        const { checked, total, groups, skipped, file } = record.progress;
+        bar.max = Math.max(1, total);
+        bar.value = checked;
+        label = `Checked ${checked} of ${total} · ${groups} duplicate groups · ${skipped} skipped`;
+        detail = file ? "Checking content of " + file : "Sorting matching media";
+        if (!$("duplicate-scan").hidden) render();
+      }
+      if (done) throw new Error("Duplicate scan ended before results arrived. Please retry.");
+    }
+  } finally {
+    clearTimeout(reveal);
+    clearInterval(clock);
+  }
+}
+
 let loadingPage = false;
 let duplicateScan;
 async function load(offset = page.offset, zoom = scale, anchor = null, live = false,
@@ -161,12 +216,16 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   loadingPage = true;
   duplicateScan?.abort();
   duplicateScan = query.get("status") === "duplicates" ? new AbortController() : null;
-  $("duplicate-scan").hidden = !duplicateScan || live;
+  $("duplicate-scan").hidden = true;
+  if (!live || !page.items.length) galleryStatus(duplicateScan ? "Finding duplicates…" : "Reading catalog…");
   let result;
   try {
-    result = await api("items?" + query, undefined, duplicateScan?.signal);
+    result = duplicateScan
+      ? await scanDuplicates(query, duplicateScan.signal)
+      : await api("items?" + query);
   } catch (error) {
-    if (sequence !== loadSequence && error.name === "AbortError") return;
+    if (sequence !== loadSequence) return;
+    galleryStatus("Could not load media");
     throw error;
   } finally {
     if (sequence === loadSequence) {
@@ -179,6 +238,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   if (result.cleanImport && !page.cleanImport) selected.clear();
   // Leave playing videos and focused controls alone between changes.
   if (live && JSON.stringify(page) === JSON.stringify(result)) {
+    for (const suffix of ["", "-top"]) showRange(suffix, offset + 1);
     for (const control of $("cards").querySelectorAll(".review input")) control.disabled = busy;
     return;
   }
@@ -1032,6 +1092,8 @@ async function startImport(plan, mode) {
     await api("import", { sourceId: plan.sourceId, mode });
     if (mode === "clean") {
       ++loadSequence;
+      duplicateScan?.abort();
+      $("duplicate-scan").hidden = true;
       loadingPage = false;
       selected.clear();
       $("filters").reset();
@@ -1533,10 +1595,16 @@ for (const [button, keepLocal] of [
     action(() => updateEditor("resolve", { id: editing[0], keepLocal }));
 $("poll").onchange = schedule;
 action(async () => {
-  await status();
-  await loadStorage();
-  await load();
-  schedule();
+  try {
+    await status();
+    await action(loadStorage);
+    await load();
+  } catch (error) {
+    galleryStatus("Could not open library");
+    throw error;
+  } finally {
+    schedule();
+  }
 });
 
 let storageProposal;

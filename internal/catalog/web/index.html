@@ -326,7 +326,12 @@
         <button id="clear-filters" type="button" class="secondary">Clear filters</button>
         <div id="sorts"></div>
         </form>
-        <div id="duplicate-scan" role="status" hidden>Checking local media content… The first scan may take a while.</div>
+        <div id="duplicate-scan" hidden>
+          <button type="button" class="secondary" id="stop-scan">Stop scan</button>
+          <strong id="scan-label" role="status">Checking local media</strong>
+          <progress id="scan-progress" aria-labelledby="scan-label"></progress>
+          <div id="scan-detail" class="muted"></div>
+        </div>
         <div class="batch">
           <label class="check"
             ><input id="select-page" type="checkbox" /> Select page</label
@@ -342,7 +347,7 @@
             <button id="previous-top" class="secondary">Previous</button>
             <button id="smaller-top" class="secondary zoom" aria-label="Smaller thumbnails" title="Smaller thumbnails">−</button>
             <div class="position">
-              <div><input id="start-top" aria-label="First item" inputmode="numeric" hidden /><span id="page-top">Loading…</span> <span class="workspace-total"></span></div>
+              <div><input id="start-top" aria-label="First item" inputmode="numeric" hidden /><span id="page-top">Opening library…</span> <span class="workspace-total"></span></div>
               <input id="slider-top" type="range" aria-label="Gallery position" min="1" disabled />
             </div>
             <button id="larger-top" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>
@@ -355,7 +360,7 @@
             <button id="previous" class="secondary">Previous</button>
             <button id="smaller" class="secondary zoom" aria-label="Smaller thumbnails" title="Smaller thumbnails">−</button>
             <div class="position">
-              <div><input id="start" aria-label="First item" inputmode="numeric" hidden /><span id="page">Loading…</span> <span class="workspace-total"></span></div>
+              <div><input id="start" aria-label="First item" inputmode="numeric" hidden /><span id="page">Opening library…</span> <span class="workspace-total"></span></div>
               <input id="slider" type="range" aria-label="Gallery position" min="1" disabled />
             </div>
             <button id="larger" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>
