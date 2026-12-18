@@ -21,12 +21,13 @@ import (
 
 // Options binds a workspace to one library and cloud destination.
 type Options struct {
-	Workspace string
-	Region    string
-	Bucket    string
-	Table     string
-	Library   string
-	Prefix    string
+	DefaultProfile bool `json:"-"`
+	Workspace      string
+	Region         string
+	Bucket         string
+	Table          string
+	Library        string
+	Prefix         string
 }
 
 // App coordinates serialized mutations and a durable local catalog.
@@ -59,7 +60,7 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 	}
 	opts.Prefix = normalizedPrefix(opts.Prefix)
 	dest := destination(opts)
-	store, err := OpenStore(opts.Workspace, dest)
+	store, err := openStore(opts.Workspace, dest, opts.DefaultProfile)
 	if err != nil {
 		return nil, err
 	}

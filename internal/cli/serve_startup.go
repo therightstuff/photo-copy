@@ -128,9 +128,14 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 			}
 			next.Region, next.Bucket, next.Table, next.Profile = "", "", "", ""
 		}
+		if webSetup || cmd.Flags().Changed("resume-after-restart") {
+			if e = restoreDestination(cmd, &next, path); e != nil {
+				return e
+			}
+		}
 		next.Workspace = path
 		workspace = path
-		opts := catalog.Options{Workspace: workspace, Region: next.Region, Bucket: next.Bucket, Table: next.Table, Library: next.Library, Prefix: next.Prefix}
+		opts := catalog.Options{Workspace: workspace, DefaultProfile: next.Profile == "default", Region: next.Region, Bucket: next.Bucket, Table: next.Table, Library: next.Library, Prefix: next.Prefix}
 		var cloud catalog.Cloud
 		if next.Region != "" || next.Bucket != "" || next.Table != "" {
 			if next.Region == "" || next.Bucket == "" || next.Table == "" {

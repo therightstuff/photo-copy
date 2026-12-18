@@ -60,8 +60,9 @@ opens another library without moving or deleting your files.
   is created or opened. Choose **Create / open workspace** to enter the library,
   then configure Takeout sources and S3/DynamoDB using the UI. If a cloud destination
   is remembered, the form shows it and offers to reuse it. For a new workspace,
-  uncheck that choice to configure another destination afterward. An existing
-  workspace must still match its bound destination.
+  uncheck that choice to configure another destination afterward. Existing workspaces restore their own bucket, table, region, library and
+  prefix from `catalog.db`, even after you switch workspaces. The checkbox
+  applies only to new workspaces. Explicit conflicting flags are rejected.
 - **Terminal prompts:** choose the workspace, then enter an existing private S3
   bucket, type `new` to create one with the host's `default` AWS profile, or leave
   it blank for local organization. Missing region/table settings are explained
@@ -285,8 +286,9 @@ The selected profile's own credential-source and role settings are honored. Stat
 SSO and role-based default profiles use the SDK's supported profile mechanisms;
 log in to the default profile on the host first. Creation never imports or stores
 credentials in the app. Account identity is checked and displayed before writes.
-The resulting `profile: default` preference is saved so later transfers use the
-same profile. Plain existing-bucket CLI startup retains its existing credential
+The workspace saves the default-profile preference for later transfers.
+Older workspaces inherit it on first reopen if the last saved bucket and table
+match. Otherwise they use the host's normal AWS credential chain. Plain existing-bucket CLI startup retains its existing credential
 chain when no profile preference was saved.
 
 The prefix must be 3–38 lowercase letters/digits/hyphens, starting and ending with

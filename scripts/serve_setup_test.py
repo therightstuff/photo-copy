@@ -340,6 +340,44 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(call("/api/items")["total"], 0)
         self.assertEqual(self.settings()["workspace"], str(workspace))
 
+    def test_workspace_restores_its_own_destination_in_web_and_terminal(self):
+        a, b = str(self.root / "a"), str(self.root / "b")
+        for path, name, region in [(a, "alpha", "us-east-1"), (b, "beta", "us-west-2")]:
+            process = self.terminal([BINARY, "serve", "--port", "0", "--workspace", path,
+                                     "--bucket", name + "-bucket", "--table", name + "-table",
+                                     "--region", region, "--library", name, "--prefix", name + "-prefix"])
+            process.until("Open the local app")
+            process.process.terminate()
+            process.process.wait(timeout=5)
+
+        process = self.terminal([BINARY, "serve", "--web"])
+        process.until("/setup.html")
+        origin = re.search(rb"http://127\.0\.0\.1:[0-9]+", process.output).group().decode()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        with opener.open(origin + "/api/setup", timeout=10) as response:
+            self.assertIn("beta-bucket", json.load(response)["destination"])
+        request = urllib.request.Request(origin + "/api/setup",
+            data=json.dumps({"workspace": a, "useSavedDestination": True}).encode(),
+            headers={"Origin": origin, "Content-Type": "application/json"})
+        with opener.open(request, timeout=10) as response:
+            self.assertEqual(response.status, 200)
+        with opener.open(origin + "/api/storage", timeout=10) as response:
+            options = json.load(response)["options"]
+        self.assertEqual([options[k] for k in ("Bucket", "Table", "Region", "Library", "Prefix")],
+                         ["alpha-bucket", "alpha-table", "us-east-1", "alpha", "alpha-prefix"])
+        self.assertEqual(self.settings()["bucket"], "alpha-bucket")
+
+        terminal = self.terminal([BINARY, "serve", "--workspace", b])
+        terminal.until("Open the local app")
+        self.assertEqual(self.settings()["bucket"], "beta-bucket")
+        self.assertEqual(self.settings()["table"], "beta-table")
+        terminal.process.terminate()
+        terminal.process.wait(timeout=5)
+        result = subprocess.run([BINARY, "serve", "--workspace", b, "--bucket", "other-bucket"],
+                                env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("different cloud destination", result.stderr)
+
     def test_web_new_workspace_can_clear_remembered_destination(self):
         self.config.mkdir()
         original = {"workspace": str(self.root / "previous"), "library": "personal",

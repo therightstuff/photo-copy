@@ -23,7 +23,23 @@ func (f *fakeBucketSetup) Create(context.Context, BucketPlan) error { f.created+
 func (f *fakeBucketSetup) Check(context.Context, BucketPlan) error  { f.checked++; return f.err }
 
 func TestWebStorageCreationRequiresConfirmationAndConnectsAfterPersistence(t *testing.T) {
-	a := openTest(t, nil)
+	dir := t.TempDir()
+	a, err := Open(t.Context(), Options{Workspace: dir, Library: "test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Fatal(err)
+		}
+		opts, profile, err := WorkspaceDestination(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opts == nil || opts.Bucket != "synthetic-generated" || opts.Table != "synthetic" || profile == nil || *profile != "default" {
+			t.Errorf("web storage destination or default profile missing after close: %+v", opts)
+		}
+	})
 	backend := newFake()
 	provisioner := &fakeBucketSetup{}
 	saved := false

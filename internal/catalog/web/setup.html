@@ -26,15 +26,15 @@
             required
             placeholder="/path/to/PhotoCopyLibrary"
           />
+          <p>Existing workspaces automatically use their own saved storage settings.</p>
           <div id="saved-destination" hidden>
             <label class="check"
-              ><input id="reuse-destination" type="checkbox" /> Use remembered
+              ><input id="reuse-destination" type="checkbox" /> For a new workspace, reuse the last
               S3/DynamoDB destination</label
             >
             <p id="destination-summary"></p>
             <p>
-              Existing workspaces must match their bound destination. For a new
-              workspace, uncheck this to configure another destination in
+              Uncheck this to configure another destination in
               Storage setup after opening.
             </p>
           </div>

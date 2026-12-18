@@ -128,10 +128,11 @@ func (s *StorageManager) Apply(id string) error {
 		if err = s.save(opts, "default"); err != nil {
 			return fmt.Errorf("bucket %s is ready but saving startup choices failed; retry with this existing bucket: %w", p.bucket.Name, err)
 		}
-		if err = s.app.store.BindDestination(destination(opts)); err != nil {
-			return fmt.Errorf("settings were saved; restart the app to finish binding the workspace: %w", err)
+		if err = s.app.store.BindDestination(destination(opts), true); err != nil {
+			return fmt.Errorf("settings were saved but the workspace could not be linked; retry Storage setup using the existing bucket and table: %w", err)
 		}
 		s.app.stateMu.Lock()
+		s.app.opts.DefaultProfile = true
 		s.app.opts.Region = opts.Region
 		s.app.opts.Bucket = opts.Bucket
 		s.app.opts.Table = opts.Table

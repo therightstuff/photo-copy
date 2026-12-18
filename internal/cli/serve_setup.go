@@ -146,6 +146,16 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 	} else if e := ask("workspace", "Workspace directory", catalog.WorkspaceExplanation, &cfg.Workspace, true); e != nil {
 		return cfg, e
 	}
+	if cfg.Workspace == "" {
+		return cfg, fmt.Errorf("workspace is required; run 'photo-copy serve --configure' or pass --workspace PATH")
+	}
+	cfg.Workspace, err = catalog.ValidateWorkspacePath(cfg.Workspace)
+	if err != nil {
+		return cfg, err
+	}
+	if err = restoreDestination(cmd, &cfg, cfg.Workspace); err != nil {
+		return cfg, err
+	}
 	if !cfg.NewBucket && (reconfigure || (firstRun && cfg.Bucket == "" && cfg.Table == "" && cfg.Region == "")) {
 		// A blank bucket explicitly selects offline organization; no AWS access follows.
 		if !cmd.Flags().Changed("bucket") {
@@ -231,13 +241,6 @@ func resolveLibraryConfig(cmd *cobra.Command, provided config.LibraryConfig, rec
 		}
 	}
 
-	if cfg.Workspace == "" {
-		return cfg, fmt.Errorf("workspace is required; run 'photo-copy serve --configure' or pass --workspace PATH")
-	}
-	cfg.Workspace, err = catalog.ValidateWorkspacePath(cfg.Workspace)
-	if err != nil {
-		return cfg, err
-	}
 	if cfg.Port < 0 || cfg.Port > 65535 {
 		return cfg, fmt.Errorf("port must be between 0 and 65535")
 	}
@@ -282,4 +285,40 @@ func loadLibraryChoices(cmd *cobra.Command, provided config.LibraryConfig, recon
 	}
 
 	return cfg, nil
+}
+
+// Restore before terminal prompts or opening the web workspace. Explicit
+// flags still go through the store's destination mismatch checks.
+func restoreDestination(cmd *cobra.Command, cfg *config.LibraryConfig, path string) error {
+	saved, profile, err := catalog.WorkspaceDestination(path)
+	if err != nil || saved == nil {
+		return err
+	}
+	if !cmd.Flags().Changed("library") {
+		cfg.Library = saved.Library
+	}
+	if !cmd.Flags().Changed("prefix") {
+		cfg.Prefix = saved.Prefix
+	}
+	if cfg.NewBucket || (cmd.Flags().Changed("bucket") && (cfg.Bucket == "-" || cfg.Bucket == "")) {
+		return nil
+	}
+	if saved.Bucket == "" && (cmd.Flags().Changed("bucket") || cmd.Flags().Changed("region") || cmd.Flags().Changed("table")) {
+		return nil
+	}
+	if profile != nil {
+		cfg.Profile = *profile
+	} else if cfg.Bucket != saved.Bucket || cfg.Table != saved.Table {
+		cfg.Profile = ""
+	}
+	if !cmd.Flags().Changed("region") {
+		cfg.Region = saved.Region
+	}
+	if !cmd.Flags().Changed("bucket") {
+		cfg.Bucket = saved.Bucket
+	}
+	if !cmd.Flags().Changed("table") {
+		cfg.Table = saved.Table
+	}
+	return nil
 }
