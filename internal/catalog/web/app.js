@@ -151,7 +151,8 @@ function itemsQuery(offset, limit) {
   return query;
 }
 let loadingPage = false;
-async function load(offset = page.offset, zoom = scale, anchor = null, live = false) {
+async function load(offset = page.offset, zoom = scale, anchor = null, live = false,
+  preserveScroll = offset === page.offset) {
   if (live && (loadingPage || document.fullscreenElement)) return;
   const limit = pageSize(zoom);
   const query = itemsQuery(offset, limit);
@@ -171,8 +172,9 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return;
   }
   const lastOffset = Math.max(0, result.matched - result.limit);
-  if (offset > lastOffset) return load(lastOffset, zoom, anchor);
-  const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
+  // Removing an item can shift the last page backward during a refresh.
+  if (offset > lastOffset) return load(lastOffset, zoom, anchor, false, preserveScroll);
+  const scrollTop = preserveScroll ? $("cards").scrollTop : 0;
   if (!replaying) $("change-feedback").textContent = "";
   // A rotation changes only catalog metadata. Keep decoded photos on the
   // page even when their local drive or cloud connection is unavailable.
