@@ -373,6 +373,23 @@ statement into an existing policy after reviewing other grants. A general exampl
 }
 ```
 
+**What this policy means for your photos**
+
+- S3 denies every plain HTTP operation by IAM users and roles on this bucket
+  and all its objects. Even an administrator’s Allow cannot override this Deny.
+  Check scripts and backup tools for HTTP endpoints before applying the rule.
+- The wildcards in `Principal` and `Action` extend the denial to all callers and
+  S3 actions that match both conditions. They grant nobody access. HTTPS
+  requests still need permission to list, read, write or delete photos.
+- [Direct AWS service principals](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-principalisawsservice)
+  are exempt from this denial. A service using an IAM role gets no such
+  exception. The exception itself grants no permissions.
+- Anonymous requests omit `aws:PrincipalIsAWSService`, so the two conditions
+  cannot both match. Keep S3 Block Public Access enabled.
+- HTTPS protects data in transit. Separate settings control public access
+  and encryption at rest. This rule alone cannot prevent an authorized
+  user from deleting photos over HTTPS.
+
 The web checker accepts an unconditional transport deny (optionally exempting
 AWS services), rather than attempting to prove arbitrary policies with additional
 conditions. Startup with an existing `--bucket` prints the checklist when the

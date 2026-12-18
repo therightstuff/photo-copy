@@ -23,7 +23,9 @@ var BucketRequirements = []string{
 	"Object Ownership: Bucket owner enforced (ACLs disabled).",
 	"Default encryption: SSE-S3 (AES-256).",
 	"Versioning enabled; retained versions incur storage charges.",
-	"Bucket policy denies non-HTTPS requests to the bucket and objects; AWS service principals may be exempted.",
+	"Use HTTPS for every S3 action on this bucket and its objects. Signed requests over plain HTTP fail even with valid permissions. Update any scripts using HTTP.",
+	"The proposed policy grants no access. It exempts direct AWS service calls from this denial, but calls using your IAM role still require HTTPS.",
+	"Anonymous requests lack the service identity key and fall outside this denial. Keep Block Public Access enabled.",
 	"Bucket-wide lifecycle aborts incomplete multipart uploads after 7 days; no enabled expiration or storage-class transition rules anywhere in this dedicated bucket.",
 	"Media remains readable in STANDARD storage; no Glacier/Deep Archive transitions for the app prefix.",
 }

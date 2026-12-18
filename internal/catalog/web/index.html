@@ -151,8 +151,28 @@
         </div>
         <p id="storage-proposal"></p>
         <p id="storage-cost" class="note"></p>
+        <p>
+          <strong>Use HTTPS for every S3 request.</strong> Under the policy below,
+          S3 rejects signed HTTP requests to the bucket and every object, even
+          when your credentials allow the action. Switch any tools or scripts
+          that use HTTP to HTTPS before applying this policy.
+        </p>
         <details>
           <summary>HTTPS-only policy example for this bucket</summary>
+          <p>
+            The wildcards cover all S3 actions, including listing,
+            uploading, downloading and deleting. This rule only denies access.
+            It grants no permissions and does not make photos public.
+          </p>
+          <p>
+            Direct calls by AWS service principals are exempt from this denial.
+            Calls using your IAM role do not get that exception. All callers
+            still need permission. Encryption of stored photos is configured separately.
+          </p>
+          <p>
+            Anonymous requests lack the service identity key this rule checks,
+            so the denial does not apply to them. Keep S3 Block Public Access enabled.
+          </p>
           <p>
             When configuring a bucket yourself, merge this Deny statement into
             its policy. Review existing grants; do not overwrite a policy
