@@ -126,6 +126,8 @@ Details on the features can be read in README.md
 
 ## Reminders
 
+- Use the standard icon for buttons with familiar actions such as copy and refresh.
+  Give each icon button an accessible name and a tooltip identifying its action and target.
 - Always place a copy-to-clipboard button beside values intended for reuse in the web UI.
   Copy only the value, provide confirmation and select the value for manual copying if
   clipboard access fails. Use the shared helpers in `internal/catalog/web/clipboard.js`.

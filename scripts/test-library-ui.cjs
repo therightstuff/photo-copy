@@ -701,6 +701,8 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       const button = $(container).querySelector(`button[aria-label="Copy ${label}"]`);
       assert(button, label);
       assert.equal(button.type, "button");
+      assert(button.querySelector('svg[aria-hidden="true"]'), label);
+      assert.equal(button.textContent, "");
       button.click();
       assert.equal(copied, expected, label);
     }
@@ -709,7 +711,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("storage-disclosure").open, true);
     assert($("bucket-requirements").textContent.includes("ACLs disabled"));
     assert.deepEqual(Array.from($("storage-disclosure").querySelectorAll("h2, h3"), el => el.textContent),
-      ["S3 bucket", "DynamoDB table", "Backups"]);
+      ["S3 bucket", "DynamoDB table", "s3-photo-gallery API settings", "Backups"]);
     assert($("table-settings").contains($("connected-backups")));
     assert.equal($("storage-disclosure").querySelector("button").id, "check-credentials");
     $("check-credentials").click();
@@ -796,8 +798,11 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.equal($("gallery-setup").hidden, !gallery);
     if (gallery) {
-      $("load-gallery-config").click();
-      await until(() => !$("gallery-output").hidden, "v2 configuration");
+      await until(() => !$("gallery-output").hidden, "automatic v2 configuration");
+      assert.equal($("gallery-values").closest("details"), $("storage-disclosure"));
+      assert.deepEqual(Array.from($("gallery-values").querySelectorAll("dt"), el => el.textContent),
+        ["bucket", "table", "prefix", "library", "catalogId", "generation", "origins", "verifiers"]);
+      assert($("load-gallery-config").querySelector("svg"));
       const config = JSON.parse($("gallery-json").value);
       assert.deepEqual(config.api, {
         bucket: settings.bucket, table: settings.table, library: settings.library,
@@ -807,6 +812,8 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       $("gallery-origin").value = "https://example.org/path";
       $("gallery-origin").dispatchEvent(new window.Event("input"));
       assert.equal($("gallery-json").value, "");
+      assert($("gallery-export").hidden);
+      checkCopy("gallery-values", "catalogId", "synthetic");
       $("gallery-origin").value = "https://example.org";
       $("gallery-origin").dispatchEvent(new window.Event("input"));
       for (const [key, value] of Object.entries(JSON.parse($("gallery-json").value).api)) {
@@ -814,6 +821,21 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       }
       $("copy-gallery-config").click();
       assert.deepEqual(JSON.parse(copied).api.origins, ["https://example.org"]);
+      await until(() => $("copy-gallery-config").classList.contains("copied"), "clipboard success icon");
+      const fetchGallery = window.fetch;
+      window.fetch = (path, ...options) => path === "/api/storage/gallery"
+        ? Promise.resolve(new Response("Catalog verification failed", { status: 502 }))
+        : fetchGallery(path, ...options);
+      $("load-gallery-config").click();
+      await until(() => $("gallery-feedback").textContent.includes("Catalog verification failed"), "refresh failure");
+      assert($("gallery-output").hidden);
+      assert.equal($("gallery-json").value, "");
+      assert.equal($("gallery-values").childElementCount, 0);
+      window.fetch = fetchGallery;
+      $("storage-disclosure").open = false;
+      $("storage-disclosure").open = true;
+      await until(() => !$("gallery-output").hidden, "recheck on storage reopen");
+      assert.deepEqual(JSON.parse($("gallery-json").value).api.origins, ["https://example.org"]);
     }
     $("monthly-settings").open = true;
     if (gallery) {

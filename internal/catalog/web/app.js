@@ -964,7 +964,9 @@ async function status() {
   if (!viewKey) restoreView(s.library);
   $("review-storage").disabled = busy;
   $("connected-backups").hidden = !s.cloud;
-  $("gallery-setup").hidden = !s.cloud || s.catalogVersion !== 2;
+  const showGallery = s.cloud && s.catalogVersion === 2;
+  if (showGallery && $("gallery-setup").hidden && $("storage-disclosure").open) loadGalleryConfig();
+  $("gallery-setup").hidden = !showGallery;
   for (const el of document.querySelectorAll(".storage-setup-fields")) el.hidden = !!s.cloud;
   for (const el of document.querySelectorAll(".storage-current")) el.hidden = !s.cloud;
   $("catalog-version").disabled = !!s.cloud || busy;
@@ -1694,43 +1696,55 @@ let snapshotTarget;
 let snapshotProposal;
 let gallerySettings;
 function renderGalleryConfig() {
+  if (!gallerySettings) return;
+  const input = $("gallery-origin").value.trim();
+  let origin;
+  try {
+    const url = new URL(input);
+    if (url.protocol === "https:" && input.replace(/\/$/, "") === url.origin) origin = url.origin;
+  } catch {
+    // Keep the catalog fields visible while the user edits an incomplete URL.
+  }
+  const { bucket, table, prefix, library, catalogId, generation } = gallerySettings;
+  const api = { bucket, table, prefix, library, catalogId, generation, origins: origin ? [origin] : [], verifiers: {} };
+  $("gallery-values").replaceChildren();
+  for (const [key, value] of Object.entries(api)) {
+    const field = node("dd");
+    if (key === "origins" && !origin) field.textContent = "Check the website origin below";
+    else field.append(copyValue(key, typeof value === "string" ? value : JSON.stringify(value)));
+    const row = node("div");
+    row.append(node("dt", key), field);
+    $("gallery-values").append(row);
+  }
+  $("gallery-validation").textContent = origin ? "" : "Enter an HTTPS origin without a path, credentials, query or fragment.";
+  $("gallery-export").hidden = !origin;
+  $("gallery-json").value = origin ? JSON.stringify({ api }, null, 2) : "";
+  $("gallery-output").hidden = false;
+}
+async function loadGalleryConfig() {
+  const refresh = $("load-gallery-config");
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  gallerySettings = null;
   $("gallery-output").hidden = true;
   $("gallery-json").value = "";
   $("gallery-values").replaceChildren();
-  $("gallery-feedback").textContent = "";
-  if (!gallerySettings) return;
-  try {
-    const input = $("gallery-origin").value.trim();
-    const url = new URL(input);
-    if (url.protocol !== "https:" || input.replace(/\/$/, "") !== url.origin) {
-      throw new Error();
-    }
-    const api = { ...gallerySettings, origins: [url.origin], verifiers: {} };
-    $("gallery-json").value = JSON.stringify({ api }, null, 2);
-    for (const [key, value] of Object.entries(api)) {
-      const field = node("dd");
-      field.append(copyValue(key, typeof value === "string" ? value : JSON.stringify(value)));
-      $("gallery-values").append(node("dt", key), field);
-    }
-    $("gallery-output").hidden = false;
-  } catch {
-    $("gallery-feedback").textContent = "Enter an HTTPS origin without a path, credentials, query or fragment.";
-  }
-}
-$("gallery-origin").oninput = renderGalleryConfig;
-$("load-gallery-config").onclick = async () => {
-  $("load-gallery-config").disabled = true;
-  gallerySettings = null;
-  renderGalleryConfig();
   $("gallery-feedback").textContent = "Checking the connected catalog…";
   try {
     gallerySettings = await api("storage/gallery");
     renderGalleryConfig();
+    $("gallery-feedback").textContent = "";
   } catch (error) {
     $("gallery-feedback").textContent = error.message;
   } finally {
-    $("load-gallery-config").disabled = false;
+    refresh.disabled = false;
   }
+}
+$("gallery-origin").oninput = renderGalleryConfig;
+$("load-gallery-config").append(actionIcon("M21 4v6h-6 M3 20v-6h6 M20 10a8.5 8.5 0 0 0-15-4 M4 14a8.5 8.5 0 0 0 15 4"));
+$("load-gallery-config").onclick = loadGalleryConfig;
+$("storage-disclosure").ontoggle = () => {
+  if ($("storage-disclosure").open && !$("gallery-setup").hidden) loadGalleryConfig();
 };
 attachCopy($("gallery-json"), "gallery JSON", $("copy-gallery-config"));
 

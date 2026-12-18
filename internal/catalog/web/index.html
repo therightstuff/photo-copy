@@ -147,27 +147,30 @@
               <div><dt>Library</dt><dd><span id="current-library" data-copy-label="library"></span></dd></div>
               <div><dt>Migration format</dt><dd><span id="current-format" data-copy-label="migration format"></span></dd></div>
             </dl>
-          <details id="gallery-setup" hidden>
-            <summary>Configure s3-photo-gallery</summary>
-            <p>Load the connected catalog settings and copy the <code>api</code> section into your gallery configuration.</p>
-            <label>Allowed gallery website origin
-              <input id="gallery-origin" type="url" value="https://photos.industrialcuriosity.com" required />
-            </label>
-            <p class="note">Use only an HTTPS origin you trust. Replace the example if you host your own gallery.
-              Configure verifier digests in s3-photo-gallery. Never paste a connector secret here.</p>
-            <button type="button" class="secondary" id="load-gallery-config">Load catalog settings</button>
-            <div id="gallery-output" hidden>
-              <label>Gallery configuration (JSON)
-                <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
-              </label>
-              <button type="button" id="copy-gallery-config">Copy JSON</button>
-              <details>
-                <summary>Copy individual settings</summary>
+            <section id="gallery-setup" aria-labelledby="gallery-heading" hidden>
+              <div class="gallery-heading">
+                <h3 id="gallery-heading">s3-photo-gallery API settings</h3>
+                <button type="button" class="secondary icon-button" id="load-gallery-config"
+                  aria-label="Refresh gallery settings" title="Refresh gallery settings from DynamoDB"></button>
+              </div>
+              <p id="gallery-feedback" role="status"></p>
+              <div id="gallery-output" hidden>
                 <dl id="gallery-values"></dl>
-              </details>
-            </div>
-            <p id="gallery-feedback" role="status"></p>
-          </details>
+                <label for="gallery-origin">Allowed gallery website origin</label>
+                <input id="gallery-origin" type="url" value="https://photos.industrialcuriosity.com"
+                  aria-describedby="gallery-help gallery-validation" required />
+                <p id="gallery-validation" class="error" role="status"></p>
+                <p id="gallery-help" class="note">Check the example origin before copying. Use your trusted HTTPS site.
+                  <code>verifiers</code> starts empty. Keep existing verifier digests or configure them in s3-photo-gallery.</p>
+                <div id="gallery-export">
+                  <div class="gallery-heading">
+                    <label for="gallery-json">Full API configuration (JSON)</label>
+                    <button type="button" id="copy-gallery-config"></button>
+                  </div>
+                  <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
+                </div>
+              </div>
+            </section>
             <section class="backup-section" aria-labelledby="backups-heading">
               <h3 id="backups-heading">Backups</h3>
               <p class="note">Backups cover the entire table. S3 files are separate.

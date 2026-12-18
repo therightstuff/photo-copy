@@ -1,11 +1,30 @@
 "use strict";
 
+// SVG paths inherit the button color and stay outside the accessible name.
+function actionIcon(path) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const shape = document.createElementNS(ns, "path");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  return svg;
+}
+
 // Keep the copy target separate from its label, units and confirmation text.
 function attachCopy(target, label, button = document.createElement("button")) {
   button.type = "button";
   button.classList.add("secondary", "copy-button");
-  const caption = button.textContent || "Copy";
-  button.textContent = caption;
+  const pages = actionIcon("M15 6V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2 M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z");
+  button.replaceChildren(pages);
   button.setAttribute("aria-label", "Copy " + label);
   button.title = "Copy " + label + " to clipboard";
   if (!button.parentNode) target.after(button);
@@ -16,7 +35,8 @@ function attachCopy(target, label, button = document.createElement("button")) {
   let timer;
   let pending = false;
   function reset() {
-    button.textContent = caption;
+    button.replaceChildren(pages);
+    button.classList.remove("copied");
     feedback.textContent = "";
     feedback.classList.remove("manual-copy");
   }
@@ -30,7 +50,8 @@ function attachCopy(target, label, button = document.createElement("button")) {
     try {
       await navigator.clipboard.writeText(value);
       if (read() !== value) return;
-      button.textContent = "Copied";
+      button.replaceChildren(actionIcon("M4 12l5 5L20 6"));
+      button.classList.add("copied");
       feedback.textContent = label + " copied.";
       timer = setTimeout(reset, 2000);
     } catch {

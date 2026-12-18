@@ -1064,7 +1064,7 @@ main:has(#gallery) {
 .backup-line p {
   margin: 4px 0 0;
 }
-#gallery-setup label, #role-options label {
+#role-options label {
   margin: 12px 0;
 }
 #gallery-json {
@@ -1094,12 +1094,22 @@ main:has(#gallery) {
 .copy-value {
   overflow-wrap: anywhere;
 }
-button.copy-button {
-  margin-inline-start: 6px;
-  padding: 4px 9px;
-  font-size: .8rem;
-  font-weight: 500;
+button.copy-button, button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 5px;
+  padding: 0;
+  width: 32px;
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
   vertical-align: middle;
+}
+button.copy-button:hover, button.icon-button:hover, button.copy-button.copied {
+  border-color: var(--border);
+  background: #e5f2ec;
 }
 .copy-feedback:not(.manual-copy) {
   position: absolute;
@@ -1112,10 +1122,51 @@ button.copy-button {
   display: block;
   font-size: .85rem;
 }
+#gallery-setup {
+  margin-block: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.gallery-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gallery-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+#gallery-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  margin: 8px 0 18px;
+  font-size: .9rem;
+}
+#gallery-values > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--border);
+}
 #gallery-values dd {
-  margin: 0 0 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 #gallery-values dt {
-  font-weight: 600;
+  flex: 0 0 10ch;
+  font: .86rem monospace;
+  color: #526760;
+}
+#gallery-origin, #gallery-json {
+  width: 100%;
+  margin-top: 4px;
+}
+#gallery-origin {
+  max-width: 32rem;
+}
+@media (max-width: 900px) {
+  #gallery-values { grid-template-columns: 1fr; }
 }
 #role-confirm { overflow-wrap: anywhere; }

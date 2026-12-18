@@ -300,16 +300,17 @@ workspaces display their saved destination in these sections.
 
 ### Configure s3-photo-gallery
 
-In a connected v2 workspace, open **Storage setup → DynamoDB table → Configure s3-photo-gallery**.
-Choose **Load catalog settings**. Photo Copy checks the catalog identity and
-generation against DynamoDB. The JSON contains the active bucket, table, object
+In a connected v2 workspace, open **Storage setup**. Under **DynamoDB table**,
+**s3-photo-gallery API settings** loads automatically. Photo Copy checks the
+catalog identity and generation against DynamoDB each time you open the panel.
+Use the refresh icon to check again. The JSON contains the active bucket, table, object
 prefix, library, catalog ID and generation. The generation stays a decimal string.
 
-Choose **Copy individual settings** to copy one field, such as the catalog ID.
+Use the copy icon beside a value to copy just that field, such as the catalog ID.
 If your browser blocks clipboard access, use Ctrl+C or ⌘C on the selected value.
 
 Review the allowed website origin before copying. Replace the example with
-your trusted HTTPS origin if different. Use **Copy JSON** and merge the
+your trusted HTTPS origin if different. Use the copy icon beside **Full API configuration (JSON)** and merge the
 `api` section into your [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery)
 configuration. The empty `verifiers` object is a placeholder. Preserve existing
 verifier digests or install them using the gallery's authentication setup.
