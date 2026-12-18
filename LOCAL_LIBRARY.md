@@ -136,7 +136,13 @@ not a multiuser or LAN server. Local processes can access the app.
    show that source's unique media. Use **−** and **+** in either pagination
    bar to halve or double thumbnail width. Full, half, and quarter widths
    show up to 40, 160, and 640 items per page respectively.
-   Scroll inside the gallery to keep **Previous** and **Next** in view.
+   Page sizes round down to whole rows. The last page overlaps the previous
+   one when needed to stay full. Use **First**, **Last**, **Previous**, **Next**,
+   drag the slider, or type a starting position and press Enter. Typed positions
+   run from 1 through the result count minus the page size. Use **Last** to
+   reach the final item. This tab remembers filters, sorting, thumbnail size
+   and position separately for each workspace. Date pickers use the years
+   covered by entries matching the other filters.
    Video cards and the editor show a frame near the start when your browser can decode
    the file. Loading these previews can incur cloud reads for remote media.
    **Sort by** sets the primary order and defaults to newest timestamp first.

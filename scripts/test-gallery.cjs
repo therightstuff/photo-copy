@@ -1,0 +1,110 @@
+// Run with the same jsdom setup as test-library-ui.cjs.
+"use strict";
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { JSDOM } = require("jsdom");
+const asset = (name) => readFileSync(join(__dirname, "../internal/catalog/web", name), "utf8");
+const { window } = new JSDOM(asset("index.html"), {
+  url: "http://localhost/", runScripts: "outside-only",
+});
+const $ = (id) => window.document.getElementById(id);
+window.IntersectionObserver = class { disconnect() {} };
+const catalogPage = {
+  total: 81, tags: [], categories: [], firstYear: 1998, lastYear: 2024,
+  items: [{ id: "1", title: "Photo", date: "2020-01-01", size: 500 }],
+};
+
+async function afterRender(predicate, message) {
+  await new Promise(setImmediate);
+  assert(predicate(), message);
+}
+
+async function test() {
+  window.fetch = async (input, options) => {
+    const url = new URL(input, window.location.href);
+    if (url.pathname !== "/api/items") return new Promise(() => {});
+    const offset = Number(url.searchParams.get("offset") || 0);
+    return {
+      ok: true,
+      json: async () => ({
+        ...catalogPage,
+        offset,
+        limit: 40,
+        matched: 81,
+        items: Array.from({ length: 40 }, (_, index) => ({
+          ...catalogPage.items[0],
+          name: `synthetic-${offset + index}.png`,
+        })),
+      }),
+    };
+  };
+  window.eval(asset("app.js") + "\nObject.assign(window, { restoreView, load, pageSize });");
+  window.restoreView("test");
+  await window.load(0);
+  assert.equal($("filters").elements.after.min, "1998-01-01");
+  assert.equal($("filters").elements.before.max, "2024-12-31");
+  function assertPagination(label, previousDisabled, nextDisabled) {
+    for (const suffix of ["", "-top"]) {
+      assert.equal($("start" + suffix).value + $("page" + suffix).textContent, label);
+      assert.equal($("previous" + suffix).disabled, previousDisabled);
+      assert.equal($("next" + suffix).disabled, nextDisabled);
+    }
+  }
+  assertPagination("1–40 of 81", true, false);
+  assert(
+    $("page-top").compareDocumentPosition($("cards")) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert(
+    $("cards").compareDocumentPosition($("page")) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  for (const suffix of ["-top", ""]) {
+    $("next" + suffix).click();
+    await afterRender(() => $("start-top").value + $("page-top").textContent === "41–80 of 81", "next page");
+    assertPagination("41–80 of 81", false, false);
+    $("next" + suffix).click();
+    await afterRender(() => $("start-top").value + $("page-top").textContent === "42–81 of 81", "last page");
+    assertPagination("42–81 of 81", false, true);
+    $("previous" + suffix).click();
+    await afterRender(() => $("start-top").value + $("page-top").textContent === "41–80 of 81", "middle page");
+    assertPagination("41–80 of 81", false, false);
+    $("previous" + suffix).click();
+    await afterRender(() => $("start-top").value + $("page-top").textContent === "1–40 of 81", "previous page");
+    assertPagination("1–40 of 81", true, false);
+  }
+  $("last").click();
+  await afterRender(() => $("start-top").value === "42", "last full page");
+  $("first-top").click();
+  await afterRender(() => $("start").value === "1", "first page");
+  $("slider").value = "17";
+  $("slider").dispatchEvent(new window.Event("input"));
+  assert.equal($("start").value, "17");
+  $("slider").dispatchEvent(new window.Event("change"));
+  await afterRender(() => $("start-top").value === "17", "slider jump");
+  $("start").value = "42";
+  $("start").dispatchEvent(new window.Event("change"));
+  assert.equal($("start").value, "17");
+  $("start").value = "41";
+  $("start").dispatchEvent(new window.Event("change"));
+  await afterRender(() => $("start-top").value === "41", "typed jump");
+  const library = "test";
+  const key = "gallery:" + library;
+  const saved = JSON.parse(window.sessionStorage.getItem(key));
+  assert.equal(saved.offset, 40);
+  saved.filters.q = "holiday";
+  saved.sorts = [{ field: "title", direction: "asc" }];
+  await window.load(0);
+  window.sessionStorage.setItem(key, JSON.stringify(saved));
+  window.restoreView(library);
+  await window.load();
+  assert.equal($("start").value, "41");
+  assert.equal($("filters").elements.q.value, "holiday");
+  assert.equal($("sorts").querySelector("select").value, "title");
+  $("filters").elements.q.value = "";
+  $("cards").style.setProperty("--columns", "3");
+  assert.equal(window.pageSize(1), 39);
+  assert.equal(window.pageSize(2), 156);
+  assert.equal(window.pageSize(4), 636);
+  $("cards").style.removeProperty("--columns");
+}
+test().finally(() => window.close());

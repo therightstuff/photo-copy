@@ -114,7 +114,37 @@ function selectionState() {
   $("select-page").checked =
     page.items.length > 0 && page.items.every((i) => selected.has(i.id));
 }
-async function load(offset = page.offset, limit = page.limit, anchor = null) {
+let viewKey;
+let scale = 1;
+function restoreView(library) {
+  viewKey = "gallery:" + library;
+  try {
+    const view = JSON.parse(sessionStorage.getItem(viewKey));
+    if (!view) return;
+    for (const field of $("filters").elements) {
+      if (field.name) field.value = view.filters[field.name] ?? "";
+    }
+    if (Array.isArray(view.sorts) && view.sorts.length && view.sorts.every(
+      (sort) => sortFields.some(([value]) => value === sort.field) &&
+        ["asc", "desc"].includes(sort.direction),
+    )) sorts = view.sorts;
+    if ([1, 2, 4].includes(view.scale)) scale = view.scale;
+    if (Number.isSafeInteger(view.offset) && view.offset >= 0) page.offset = view.offset;
+    renderSorts();
+  } catch { /* Storage may be unavailable or contain an older format. */ }
+}
+function pageSize(zoom) {
+  const columns = (Number(getComputedStyle($("cards")).getPropertyValue("--columns")) || 1) * zoom;
+  return Math.floor(40 * zoom * zoom / columns) * columns;
+}
+function showRange(suffix, start) {
+  $("start" + suffix).value = start;
+  $("page" + suffix).textContent = page.matched
+    ? `–${Math.min(start + page.limit - 1, page.matched)} of ${page.matched}`
+    : "0 results";
+}
+async function load(offset = page.offset, zoom = scale, anchor = null) {
+  const limit = pageSize(zoom);
   const query = new URLSearchParams(new FormData($("filters")));
   query.set("offset", offset);
   query.set("limit", limit);
@@ -122,13 +152,23 @@ async function load(offset = page.offset, limit = page.limit, anchor = null) {
   const sequence = ++loadSequence;
   const result = await api("items?" + query);
   if (sequence !== loadSequence) return;
-  if (!result.items.length && result.matched && offset >= result.matched)
-    return load(Math.floor((result.matched - 1) / result.limit) * result.limit, result.limit);
+  const lastOffset = Math.max(0, result.matched - result.limit);
+  if (offset > lastOffset) return load(lastOffset, zoom, anchor);
   const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
   if (!replaying) $("change-feedback").textContent = "";
   page = result;
   videoObserver.disconnect();
-  $("cards").dataset.scale = Math.sqrt(page.limit / 40);
+  scale = zoom;
+  $("cards").dataset.scale = scale;
+  try {
+    const filters = Object.fromEntries(new FormData($("filters")));
+    sessionStorage.setItem(viewKey, JSON.stringify({ filters, sorts, scale, offset }));
+  } catch { /* Browsing still works when session storage is blocked. */ }
+  for (const name of ["after", "before"]) {
+    const field = $("filters").elements.namedItem(name);
+    field.min = page.firstYear ? String(page.firstYear).padStart(4, "0") + "-01-01" : "";
+    field.max = page.lastYear ? String(page.lastYear).padStart(4, "0") + "-12-31" : "";
+  }
   for (const item of page.items)
     if (selected.has(item.id)) selected.set(item.id, item);
   for (const id of ["total", "migrated", "dirty"]) $(id).textContent = page[id];
@@ -172,7 +212,7 @@ async function load(offset = page.offset, limit = page.limit, anchor = null) {
       ready.onchange = () => changeReview(ready, ready.checked ? "ready" : "unreviewed");
       ready.setAttribute("aria-label", "Ready for migration");
       readyLabel.title = "Ready for migration";
-      readyLabel.append(ready, page.limit === 40 ? "Ready for migration" : "Ready");
+      readyLabel.append(ready, scale === 1 ? "Ready for migration" : "Ready");
       review.append(readyLabel);
     }
     review.append(mediaActions(item, changeReview));
@@ -191,7 +231,7 @@ async function load(offset = page.offset, limit = page.limit, anchor = null) {
     }
     const name = node("button", item.title, "media-name");
     name.addEventListener("click", () => edit([item.id]));
-    if (page.limit > 40) {
+    if (scale > 1) {
       name.title = item.title;
       card.append(top, thumbnail(item), name, review);
       return card;
@@ -248,11 +288,20 @@ async function load(offset = page.offset, limit = page.limit, anchor = null) {
       ),
     );
   for (const suffix of ["", "-top"]) {
-    $("page" + suffix).textContent = page.matched
-      ? `${page.offset + 1}–${Math.min(page.offset + page.limit, page.matched)} of ${page.matched}`
-      : "0 results";
-    $("smaller" + suffix).disabled = page.limit === 640;
-    $("larger" + suffix).disabled = page.limit === 40;
+    const start = $("start" + suffix);
+    start.setCustomValidity("");
+    start.hidden = !page.matched;
+    start.disabled = !lastOffset;
+    start.style.setProperty("--digits", Math.max(2, String(page.matched).length));
+    const slider = $("slider" + suffix);
+    slider.max = lastOffset + 1;
+    slider.value = offset + 1;
+    slider.disabled = !lastOffset;
+    showRange(suffix, offset + 1);
+    $("first" + suffix).disabled = !offset;
+    $("last" + suffix).disabled = offset === lastOffset;
+    $("smaller" + suffix).disabled = scale === 4;
+    $("larger" + suffix).disabled = scale === 1;
     $("previous" + suffix).disabled = !page.offset;
     $("next" + suffix).disabled = page.offset + page.limit >= page.matched;
   }
@@ -638,6 +687,7 @@ async function status() {
   showDuplicate(s.job.duplicate);
   await loadSources(s.takeoutDirectory);
   if (request !== statusRequest) return;
+  if (!viewKey) restoreView(s.library);
   $("review-storage").disabled = busy;
   $("storage-binding").textContent = s.cloud
     ? "This workspace is bound to its current bucket and catalog. Start with a separate workspace to select a different destination."
@@ -882,21 +932,61 @@ $("refresh").onclick = () =>
     message("");
     await status();
   });
-function resizeThumbnails(limit) {
+function resizeThumbnails(zoom) {
+  const limit = pageSize(zoom);
   const gallery = $("cards");
   const index = Math.max(0, [...gallery.children].findIndex(
     (card) => card.offsetTop + card.offsetHeight > gallery.scrollTop,
   ));
   const offset = Math.floor((page.offset + index) / limit) * limit;
-  action(() => load(offset, limit, page.items[index]?.id));
+  action(() => load(offset, zoom, page.items[index]?.id));
 }
 for (const suffix of ["", "-top"]) {
-  $("smaller" + suffix).onclick = () => resizeThumbnails(page.limit * 4);
-  $("larger" + suffix).onclick = () => resizeThumbnails(page.limit / 4);
-  $("previous" + suffix).onclick = () =>
-    action(() => load(Math.max(0, page.offset - page.limit)));
-  $("next" + suffix).onclick = () => action(() => load(page.offset + page.limit));
+  $("smaller" + suffix).onclick = () => resizeThumbnails(scale * 2);
+  $("larger" + suffix).onclick = () => resizeThumbnails(scale / 2);
+
+  const lastOffset = () => Math.max(0, page.matched - page.limit);
+  const jump = (offset) => action(() => load(offset));
+  $("previous" + suffix).onclick = () => {
+    // The full final page can overlap the preceding aligned page.
+    const previous = page.offset === lastOffset()
+      ? Math.floor((page.offset - 1) / page.limit) * page.limit
+      : page.offset - page.limit;
+    jump(Math.max(0, previous));
+  };
+  $("next" + suffix).onclick = () => jump(Math.min(lastOffset(), page.offset + page.limit));
+  $("first" + suffix).onclick = () => jump(0);
+  $("last" + suffix).onclick = () => jump(lastOffset());
+  const slider = $("slider" + suffix);
+  slider.oninput = () => showRange(suffix, Number(slider.value));
+  slider.onchange = () => jump(Number(slider.value) - 1);
+  const start = $("start" + suffix);
+  start.onfocus = () => start.select();
+  start.oninput = () => {
+    const value = Number(start.value);
+    start.setCustomValidity(/^\d+$/.test(start.value) && value >= 1 && value <= lastOffset()
+      ? "" : "Enter a whole number from 1 to " + lastOffset() + ".");
+  };
+  start.onkeydown = (event) => {
+    if (event.key === "Escape") {
+      start.value = page.offset + 1;
+      start.setCustomValidity("");
+      start.blur();
+    }
+    if (event.key === "Enter" && start.reportValidity()) start.blur();
+  };
+  start.onchange = () => {
+    start.oninput();
+    if (start.checkValidity()) jump(Number(start.value) - 1);
+    else {
+      start.value = page.offset + 1;
+      start.setCustomValidity("");
+    }
+  };
 }
+window.addEventListener("resize", () => {
+  if (viewKey && page.limit !== pageSize(scale)) action(() => load());
+});
 $("select-page").onchange = (e) => {
   if (e.target.checked && selected.size + page.items.filter((i) => !selected.has(i.id)).length > 640) {
     e.target.checked = false;
@@ -1225,7 +1315,7 @@ $("poll").onchange = schedule;
 action(async () => {
   await status();
   await loadStorage();
-  await load(0);
+  await load();
   schedule();
 });
 

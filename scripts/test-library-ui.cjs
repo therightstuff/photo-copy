@@ -128,6 +128,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       pretendToBeVisual: true,
       virtualConsole,
       beforeParse(window) {
+        window.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} };
         window.HTMLDialogElement.prototype.showModal = function () {
           this.open = true;
         };
@@ -211,7 +212,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         $("filters").elements.status.options,
         (option) => option.value,
       ),
-      ["", "pending", "migrated", "dirty", "error", "warnings"],
+      ["", "unreviewed", "ready", "trash", "pending", "migrated", "dirty", "error", "warnings"],
     );
     $("poll").value = "0";
     $("poll").dispatchEvent(new window.Event("change"));
@@ -395,56 +396,6 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     thumbnailImage.dispatchEvent(new window.Event("error"));
     assert.equal(thumbnail.textContent, "Preview unavailable");
     const realFetch = window.fetch;
-    const catalogPage = await (await realFetch("/api/items")).json();
-    window.fetch = async (input, options) => {
-      const url = new URL(input, window.location.href);
-      if (url.pathname !== "/api/items") return realFetch(input, options);
-      const offset = Number(url.searchParams.get("offset") || 0);
-      return {
-        ok: true,
-        json: async () => ({
-          ...catalogPage,
-          offset,
-          limit: 40,
-          matched: 81,
-          items: Array.from({ length: offset === 80 ? 1 : 40 }, (_, index) => ({
-            ...catalogPage.items[0],
-            name: `synthetic-${offset + index}.png`,
-          })),
-        }),
-      };
-    };
-    await window.load(0);
-    function assertPagination(label, previousDisabled, nextDisabled) {
-      for (const suffix of ["", "-top"]) {
-        assert.equal($("page" + suffix).textContent, label);
-        assert.equal($("previous" + suffix).disabled, previousDisabled);
-        assert.equal($("next" + suffix).disabled, nextDisabled);
-      }
-    }
-    assertPagination("1–40 of 81", true, false);
-    assert(
-      $("page-top").compareDocumentPosition($("cards")) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    assert(
-      $("cards").compareDocumentPosition($("page")) & window.Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    for (const suffix of ["-top", ""]) {
-      $("next" + suffix).click();
-      await until(() => $("page-top").textContent === "41–80 of 81", "next page");
-      assertPagination("41–80 of 81", false, false);
-      $("next" + suffix).click();
-      await until(() => $("page-top").textContent === "81–81 of 81", "last page");
-      assertPagination("81–81 of 81", false, true);
-      $("previous" + suffix).click();
-      await until(() => $("page-top").textContent === "41–80 of 81", "middle page");
-      assertPagination("41–80 of 81", false, false);
-      $("previous" + suffix).click();
-      await until(() => $("page-top").textContent === "1–40 of 81", "previous page");
-      assertPagination("1–40 of 81", true, false);
-    }
-    window.fetch = realFetch;
-    await window.load(0);
     const sourceStatus = await (await window.fetch("/api/status")).json();
     assert.equal(sourceStatus.takeoutDirectory, path.join(root, "takeout"));
     $("takeout").value = "unsaved directory edit";

@@ -857,3 +857,29 @@ main:has(#gallery) {
 .media-frame[data-rotation="270"] > :is(img, video) {
   transform: rotate(-90deg);
 }
+
+.pagination .position {
+  flex: 0 1 24rem;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.position input[inputmode] {
+  width: calc(var(--digits) * 1ch + 1rem);
+  padding: 2px 5px;
+  text-align: right;
+  font: inherit;
+}
+.position input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+@media (max-width: 680px) {
+  .pagination { flex-wrap: wrap; }
+  .pagination .position { order: -1; flex-basis: 100%; }
+  .pagination button { padding: 4px; }
+  #gallery { min-height: 340px; }
+}

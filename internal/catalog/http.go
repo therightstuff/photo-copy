@@ -284,12 +284,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 	limit := 40
-	switch query.Get("limit") {
-	case "160":
-		limit = 160
-	case "640":
-		limit = maxSelection
+	if requested, err := strconv.Atoi(query.Get("limit")); err == nil && requested > 0 && requested <= maxSelection {
+		limit = requested
 	}
+	var firstYear, lastYear int
 	items := []Item{}
 	tags := map[string]bool{}
 	total, matched, migrated, dirty := 0, 0, 0, 0
@@ -357,6 +355,13 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
+		// Keep the picker range stable while either date endpoint changes.
+		if year := i.Date.Year(); year > 1 && year <= 9999 {
+			if firstYear == 0 || year < firstYear {
+				firstYear = year
+			}
+			lastYear = max(lastYear, year)
+		}
 		date := i.Date.Format("2006-01-02")
 		if after := query.Get("after"); after != "" && date < after {
 			return nil
@@ -421,7 +426,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		ts = append(ts, t)
 	}
 	slices.Sort(ts)
-	writeJSON(w, map[string]any{"changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	writeJSON(w, map[string]any{"changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {

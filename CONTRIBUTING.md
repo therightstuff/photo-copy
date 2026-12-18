@@ -199,6 +199,7 @@ inside the devcontainer, install its test-only dependency outside the checkout:
 
 ```bash
 npm install --prefix /tmp/photo-copy-ui-tools --ignore-scripts jsdom@27.4.0
+NODE_PATH=/tmp/photo-copy-ui-tools/node_modules node scripts/test-gallery.cjs
 go build -o /tmp/photo-copy ./cmd/photo-copy
 NODE_PATH=/tmp/photo-copy-ui-tools/node_modules \
   node scripts/test-library-ui.cjs /tmp/photo-copy

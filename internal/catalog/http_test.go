@@ -523,6 +523,8 @@ func TestHTTPGallerySizesAndBatchReview(t *testing.T) {
 		ids[n] = fmt.Sprintf("%064x", n)
 		items[n] = Item{Asset: Asset{ID: ids[n], Name: "photo.jpg", Title: "Photo"}}
 	}
+	items[0].Date = time.Date(1998, 3, 1, 0, 0, 0, 0, time.UTC)
+	items[1].Date = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := a.store.PutMany(items); err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +534,18 @@ func TestHTTPGallerySizesAndBatchReview(t *testing.T) {
 			t.Fatalf("%s: got %d items, want %d", query, got, want)
 		}
 	}
+	w := request(h, "GET", "/api/items?after=2020-01-01&limit=1", host, "", "secret", "")
+	var bounds struct{ FirstYear, LastYear int }
+	if err := json.Unmarshal(w.Body.Bytes(), &bounds); err != nil {
+		t.Fatal(err)
+	}
+	if bounds.FirstYear != 1998 || bounds.LastYear != 2024 {
+		t.Fatalf("unexpected date bounds: %+v", bounds)
+	}
 	check("", 40)
+	for _, size := range []int{39, 156, 636} {
+		check(fmt.Sprintf("?limit=%d", size), size)
+	}
 	check("?limit=160", 160)
 	check("?limit=640", 640)
 	check("?limit=640&offset=640", 1)
