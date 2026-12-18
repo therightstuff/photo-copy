@@ -10,7 +10,7 @@ let sourceSignature = "";
 let loadSequence = 0;
 let sorts = [{ field: "timestamp", direction: "desc" }];
 let savedSources = { sources: [], active: "" };
-async function api(path, body) {
+async function api(path, body, signal) {
   const options =
     body === undefined
       ? {}
@@ -19,7 +19,7 @@ async function api(path, body) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         };
-  const response = await fetch("/api/" + path, options);
+  const response = await fetch("/api/" + path, { ...options, signal });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
@@ -151,6 +151,7 @@ function itemsQuery(offset, limit) {
   return query;
 }
 let loadingPage = false;
+let duplicateScan;
 async function load(offset = page.offset, zoom = scale, anchor = null, live = false,
   preserveScroll = offset === page.offset) {
   if (live && (loadingPage || document.fullscreenElement)) return;
@@ -158,11 +159,21 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   const query = itemsQuery(offset, limit);
   const sequence = ++loadSequence;
   loadingPage = true;
+  duplicateScan?.abort();
+  duplicateScan = query.get("status") === "duplicates" ? new AbortController() : null;
+  $("duplicate-scan").hidden = !duplicateScan || live;
   let result;
   try {
-    result = await api("items?" + query);
+    result = await api("items?" + query, undefined, duplicateScan?.signal);
+  } catch (error) {
+    if (sequence !== loadSequence && error.name === "AbortError") return;
+    throw error;
   } finally {
-    if (sequence === loadSequence) loadingPage = false;
+    if (sequence === loadSequence) {
+      loadingPage = false;
+      duplicateScan = null;
+      $("duplicate-scan").hidden = true;
+    }
   }
   if (sequence !== loadSequence) return;
   if (result.cleanImport && !page.cleanImport) selected.clear();
@@ -304,6 +315,12 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
       ),
     );
     const chips = node("div", undefined, "chips");
+    const hash = page.duplicateHashes?.[item.id];
+    if (hash) {
+      const group = node("span", "Group " + hash.slice(0, 10), "badge");
+      group.title = "Media SHA-256 " + hash;
+      chips.append(group);
+    }
     for (const source of savedSources.sources) {
       if (
         item.paths?.some((path) =>

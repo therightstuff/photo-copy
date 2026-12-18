@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -594,10 +595,31 @@ func TestHTTPGallerySizesAndBatchReview(t *testing.T) {
 func TestHTTPDuplicatesOnly(t *testing.T) {
 	a := openTest(t, nil)
 	var items []Item
-	for n, name := range []string{"photo.jpg", "clip.mov", "solo.png", "Photo (1).JPG", "clip_1.mov", "clip.mov"} {
-		items = append(items, Item{Asset: Asset{ID: fmt.Sprintf("%064x", n), Name: name, Date: time.Unix(int64(10-n), 0)}})
+	const photo = "\xff\xda\x00\x02pixels\xff\xd9"
+	const video = "frames"
+	for n, name := range []string{"photo.jpg", "clip.mov", "other/photo.jpg", "sunset.jpeg", "movie.mp4", "holiday.mov"} {
+		data := fmt.Sprintf("\x00\x00\x00\x09free%d\x00\x00\x00\x0emdat%s", n, video)
+		if n == 0 || n == 2 || n == 3 {
+			data = fmt.Sprintf("\xff\xd8\xff\xe1\x00\x03%d%s", n, photo)
+			if n == 2 {
+				data = strings.Replace(data, "pixels", "unique", 1)
+			}
+		}
+		if err := a.root.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.root.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		item, err := a.catalogFile(t.Context(), a.root, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.Paths = []string{name}
+		item.Date = time.Unix(int64(10-n), 0)
+		items = append(items, item)
 	}
-	items[2].Paths = []string{"a/solo.png", "b/solo.png"}
+	items[2].Paths = append(items[2].Paths, "missing/photo.jpg")
 	if err := a.store.PutMany(items); err != nil {
 		t.Fatal(err)
 	}
@@ -623,8 +645,14 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 			t.Fatal(w.Body.String())
 		}
 	}
-	check("", 0, 3, 1, 4, 5)
-	check("&limit=1&offset=1", 3)
+	want := []int{0, 3, 1, 4, 5}
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(video))) < fmt.Sprintf("%x", sha256.Sum256([]byte(photo))) {
+		want = []int{1, 4, 5, 0, 3}
+	}
+	check("", want...)
+	check("&limit=1&offset=1", want[1])
+	check("&q=sunset")
+	check("&q=photo")
 	review("trash", 3)
 	check("", 1, 4, 5)
 	review("trash", 1)

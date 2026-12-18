@@ -300,7 +300,7 @@
           ><label
             >Status<select name="status">
               <option value="">All except trash</option>
-              <option value="duplicates">Duplicates only (filename)</option>
+              <option value="duplicates">Duplicates only (content)</option>
               <option value="unreviewed">Unreviewed</option>
               <option value="ready">Ready for migration</option>
               <option value="trash">Trash</option>
@@ -326,6 +326,7 @@
         <button id="clear-filters" type="button" class="secondary">Clear filters</button>
         <div id="sorts"></div>
         </form>
+        <div id="duplicate-scan" role="status" hidden>Checking local media content… The first scan may take a while.</div>
         <div class="batch">
           <label class="check"
             ><input id="select-page" type="checkbox" /> Select page</label

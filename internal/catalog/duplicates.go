@@ -1,41 +1,73 @@
 package catalog
 
 import (
+	"context"
 	"path/filepath"
-	"regexp"
-	"strings"
+	"slices"
+
+	"github.com/briandeitte/photo-copy/internal/media"
 )
 
-// Takeout uses parenthesized numbers and Combine imports adds _1, _2, etc.
-// Preserve zero-padded camera sequence numbers such as IMG_0001.
-var copySuffix = regexp.MustCompile(`( *\([0-9]+\)|_[1-9][0-9]{0,2})+$`)
-
-// duplicateGroups receives sorted, filtered cards. Keep the first occurrence
-// of each group in sort order and its other members immediately after it.
-func duplicateGroups(items []Item) []Item {
+// Group before pagination. The selected gallery sort breaks ties within a hash.
+func (a *App) duplicateGroups(ctx context.Context, items []Item) ([]Item, error) {
 	groups := make(map[string][]int)
-	var order []string
+	var hashes []string
 	for i, item := range items {
-		name := strings.ToLower(item.Name)
-		ext := filepath.Ext(name)
-		stem := strings.TrimSuffix(name, ext)
-		if stem == "" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		key := a.contentHash(ctx, item)
+		if key == "" {
 			continue
 		}
-		key := copySuffix.ReplaceAllString(stem, "") + ext
-		if _, ok := groups[key]; !ok {
-			order = append(order, key)
-		}
 		groups[key] = append(groups[key], i)
-	}
-	result := []Item{}
-	for _, key := range order {
-		group := groups[key]
-		if len(group) > 1 {
-			for _, i := range group {
-				result = append(result, items[i])
-			}
+		if len(groups[key]) == 2 {
+			hashes = append(hashes, key)
 		}
 	}
-	return result
+	slices.Sort(hashes)
+	result := []Item{}
+	for _, key := range hashes {
+		for _, i := range groups[key] {
+			result = append(result, items[i])
+		}
+	}
+	return result, ctx.Err()
+}
+
+func (a *App) contentHash(ctx context.Context, item Item) string {
+	if key, ok := a.payloads.Load(item.ID); ok {
+		return key.(string)
+	}
+	if len(item.Paths) == 0 {
+		return ""
+	}
+	// During import the gallery can include files in the staging directory.
+	a.previewMu.RLock()
+	var stage string
+	if p := a.importing; p != nil && p.items[item.ID] != nil {
+		stage = p.stage
+	}
+	a.previewMu.RUnlock()
+	for _, path := range item.Paths {
+		if ctx.Err() != nil {
+			return ""
+		}
+		f, err := a.root.Open(filepath.Join(stage, path))
+		if err != nil {
+			continue
+		}
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() != item.Size {
+			_ = f.Close()
+			continue
+		}
+		key, readErr := media.PayloadHash(ctx, f, info.Size())
+		if err := f.Close(); err != nil || readErr != nil {
+			continue
+		}
+		a.payloads.Store(item.ID, key)
+		return key
+	}
+	return ""
 }

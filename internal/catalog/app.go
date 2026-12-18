@@ -33,6 +33,7 @@ type Options struct {
 // App coordinates serialized mutations and a durable local catalog.
 type App struct {
 	stateMu     sync.RWMutex
+	payloads    sync.Map // Full-file SHA-256 to media payload SHA-256.
 	storage     *StorageManager
 	store       *Store
 	root        *os.Root

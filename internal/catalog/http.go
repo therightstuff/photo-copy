@@ -414,7 +414,11 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	if query.Get("status") == "duplicates" {
-		items = duplicateGroups(items)
+		items, err = a.duplicateGroups(r.Context(), items)
+		if err != nil {
+			http.Error(w, "Media scan interrupted", http.StatusRequestTimeout)
+			return
+		}
 		matched = len(items)
 	}
 	if offset > len(items) {
@@ -436,7 +440,14 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		ts = append(ts, t)
 	}
 	slices.Sort(ts)
-	writeJSON(w, map[string]any{"cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	var duplicateHashes map[string]string
+	if query.Get("status") == "duplicates" {
+		duplicateHashes = make(map[string]string, len(items))
+		for _, item := range items {
+			duplicateHashes[item.ID] = a.contentHash(r.Context(), item)
+		}
+	}
+	writeJSON(w, map[string]any{"duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {
