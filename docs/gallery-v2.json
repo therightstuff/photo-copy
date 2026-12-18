@@ -640,6 +640,108 @@
       ],
       "sequenceBeforeValidation": "4",
       "expectedStateAfterValidation": "ready"
+    },
+    "captureDays": [
+      {
+        "asset": 1,
+        "start": "2026-01-01",
+        "end": "2026-01-01",
+        "match": true
+      },
+      {
+        "asset": 1,
+        "start": "2025-12-31",
+        "end": "2025-12-31",
+        "match": false
+      },
+      {
+        "asset": 2,
+        "start": "0001-01-01",
+        "end": "2026-01-01",
+        "match": false
+      },
+      {
+        "asset": 3,
+        "date": "2025-12-31T23:59:59.120000000-08:00",
+        "utc": "2026-01-01T07:59:59.120000000Z",
+        "start": "2025-12-30",
+        "end": "2025-12-31",
+        "match": true
+      }
+    ],
+    "albumUnion": {
+      "asset": 1,
+      "verifiedPaths": [
+        "Sea (3)/a(10).heic",
+        "Lake/b.heic"
+      ],
+      "unverifiedPaths": [
+        "Other/c.heic"
+      ],
+      "expected": [
+        {
+          "key": "lake",
+          "label": "Lake",
+          "copy": "0"
+        },
+        {
+          "key": "sea",
+          "label": "Sea",
+          "copy": "2"
+        },
+        {
+          "key": "été",
+          "label": "Été",
+          "copy": "9007199254740993"
+        }
+      ]
+    },
+    "absentDecoders": [
+      {
+        "asset": 1,
+        "expected": {
+          "320": {
+            "recipe": 1,
+            "status": "error",
+            "retryable": true,
+            "code": "heic_decoder_missing"
+          },
+          "1280": {
+            "recipe": 1,
+            "status": "error",
+            "retryable": true,
+            "code": "heic_decoder_missing"
+          }
+        }
+      },
+      {
+        "asset": 2,
+        "expected": {
+          "320": {
+            "recipe": 1,
+            "status": "error",
+            "retryable": true,
+            "code": "poster_tool_missing"
+          },
+          "1280": {
+            "recipe": 1,
+            "status": "error",
+            "retryable": true,
+            "code": "poster_tool_missing"
+          }
+        }
+      }
+    ],
+    "staleRestore": {
+      "asset": 4,
+      "expectedRevision": "r4",
+      "producerTitleSave": [
+        "r5",
+        "5"
+      ],
+      "result": "conflict",
+      "cloudTrashed": true,
+      "facetWrites": 0
     }
   }
 }

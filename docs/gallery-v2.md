@@ -1,6 +1,6 @@
 # Gallery v2 compatibility review
 
-Reviewed photo-copy 8dbb29ca45c0dd1dcd577071ae8df1f453f26cfd. **Hold the shared migration.** A v1 writer can pass a revision check and erase the gallery indexes and Trash flag. Use a new table with distinct credentials before enabling either v2 writer. This review covers the supplied proposal and producer checkout only. The companion repository, live IAM, media and performance were unavailable.
+Reviewed producer code at 8dbb29c and applied the final manager design to the 5d858cc fixtures. This document specifies the integration contract. The shipping producer still writes v1. **Hold the shared migration.** A v1 writer can pass a revision check and erase the gallery indexes and Trash flag. Use a new table with distinct credentials before enabling either v2 writer. This review covers the supplied proposal and producer checkout only. The companion repository, live IAM, media and performance were unavailable.
 
 ## Where the contract needs work
 
@@ -10,12 +10,17 @@ Reviewed photo-copy 8dbb29ca45c0dd1dcd577071ae8df1f453f26cfd. **Hold the shared 
 * app.go edit rejects zero manual dates and sets DateEdited. Refresh and Resolve can replace Date without replacing that flag. reimport.go recoverDates skips manual, conflicted and empty items, treats ZIP timestamps differently in legacy repair and flags ambiguous matches. import_combine.go keepKnownDates and import_replace.go also protect manual dates. Add dateOrigin (manual, recovered, unknown), synchronize the lock with the chosen date and protect unknown v1 dates from automatic replacement pending review. Use matched evidence for conversion. Map warnings to allowlisted codes, never error text. Keep local review markers private. Preserve original names and titles. Handle missing capture dates independently.
 * albums.go galleryAlbum selects one matching folder and can fall back to Title. Enumerate source-relative paths instead, trim folder suffixes of one to three digits in parentheses, lowercase keys and retain a deterministic label (smallest UTF-8 spelling among normalized candidates). Minimize the trailing filename copy number per album, default zero including uint64 overflow. Never recover provenance from editable titles. Distinguish missing evidence from confirmed empty membership. duplicates.go caches media.PayloadHash under media-payload-v1. Freeze that algorithm for v2, omit unknown hashes and group only equal known hashes across distinct IDs. Never deduplicate originals by payload.
 
-## Owner decisions before implementation
+## Settled manager contract
 
-1. Recommend keeping source aliases and migration approval private. Album labels and existing names, titles and descriptions can themselves disclose provenance. Confirm publication scope. If source filtering is needed, use random library-scoped aliases with local mappings.
-2. Recommend one shared asset per whole-file ID. Each workspace approves independently. Union verified album contributions, preserve absent contributions and require explicit removal. If removals must be attributable, agree on stable contributor IDs before enabling them.
-3. Choose UTC calendar days (sample) or original calendar days. Original days need a retained offset or civil date and separate query strategy. Keep the original timestamp string through unrelated edits.
-4. Approve host dependencies and distribution terms for HEIC decoding and an optional FFmpeg poster extractor. Suggest first decodable frame at one second, falling back to the first frame for shorter clips.
+* Keep source identifiers, aliases, paths and migration approval local. Preserve original names and titles. Only verified paths for the same whole-file ID contribute albums. Merge by normalized key, taking the smallest numeric copy and deterministic label. Keep existing contributions when a workspace omits them. Reimport never implicitly removes membership.
+* Filter inclusively by the original calendar day in data.date. Use the validated date's YYYY-MM-DD component before UTC conversion. Exclude zero instants from day filters and picker bounds. Keep undated rows in unfiltered browsing. Compute picker bounds from original days in the synchronized index. UTC Browse ordering can cross a day boundary in either direction, so applying literal UTC midnight limits can drop matches. Filter the synchronized set by original day before pagination.
+* Preserve the timestamp string, including its offset and trailing fractional zeros, through unrelated edits. When selecting a date during conflict resolution, take dateOrigin from the same side. Reject automatic replacements of manual dates. The sample with +02:00 belongs to January 1 even though its UTC key starts on December 31.
+
+### Producer host setup for v2
+
+Use a trusted host HEIC decoder with support for the actual source codec. Test it under the account running photo-copy with an oriented HEIC and a mislabeled file. For video, optionally install FFmpeg from a trusted host package source and verify that the app account can run `ffmpeg -version`. Neither decoder ships with photo-copy. No decoder is required on the gallery server. These are prerequisites for future producer integration. Installing them alone does not enable v2.
+
+Try the frame at one second and fall back to the first decodable frame. On missing tools report heic_decoder_missing or poster_tool_missing for each outstanding width. Distinguish unsupported media from missing tools. Preserve verified renditions and original bytes. After fixing the host, resume only incomplete widths and verify existing objects before publishing ready status.
 
 ## Transaction and replay rules
 
@@ -32,7 +37,14 @@ These are logical rows and independent test vectors, not an import dump. Counter
 * replaceTags expects 50 puts and no deletes. A subsequent reduction to one tag deletes T01–T49. stale changes nothing. In restoreRace reject the old producer write then preserve Restore on rebase, moving category and tag to ACTIVE with the media. In batchReplay return the recorded revision even though MEDIA has advanced. No new change, sequence, facet or batch count. Pairs denote revision and sequence.
 * interruptedBackfill simulates a crash after commit before cursor persistence. Verify asset 2 against the source and log, skip it and resume. Keep each source revision. Only the converter may write while building.
 
-Local spot checks decoded all four data strings with catalog.Asset, compared known fields in Node, checked UTC keys, revision mirrors, Trash pairs, large copy precision and all 50 replacement keys. The Go struct dropped future as predicted. Race and recovery cases specify expected outcomes for future integration tests.
+Local spot checks decoded all four data strings with catalog.Asset, compared known fields in Node, checked UTC keys, revision mirrors, Trash pairs, large copy precision and all 50 replacement keys. The Go struct dropped future as predicted. The following checks run without credentials from the repository root.
+
+```sh
+go test ./internal/catalog -run '^TestGalleryAlbumUnion$' -count=1
+node scripts/test-gallery-contract.cjs
+```
+
+The Go model uses the producer album parser. Both workspace orders and replay yield Lake, Sea (copy 2) and Été (copy 9007199254740993). The Node reference model checks day boundaries across both offset directions, missing dates, title-only edits, all 50 replacement slots and pending preview failures at both widths. A stale Restore leaves the producer edit in Trash. If Restore wins, the stale producer conflicts and the rebased edit stays active. Receipt replay returns r5 while the edited row remains r6 with no additional facet writes. These simulations do not exercise real codecs, AWS transactions or a running manager.
 
 ## Provisioning and rehearsal
 
@@ -42,9 +54,11 @@ The runtime example infra/catalog-policy.example.json lacks UpdateItem, DeleteIt
 
 Test conditional creation, readback and denial of overwrite and delete for originals. cloud.go Ensure already conditionally uploads and Verify hashes remote bytes. Grant producer separate derivative Get/Put and gallery Get only under photo-copy/personal/thumbnails/v1/<id>/{320,1280}.webp. Decode verified content by signature, fit without enlargement, write private image/webp conditionally, verify dimensions and SHA-256 before ready. On mismatch use a new recipe path. Checkpoint by ID, recipe and width, report missing tools and unsupported codecs per item, honor cancellation and resume locally first. Require cost confirmation before remote repair reads.
 
-Freeze v1, back up, copy into isolated building mode, record missing evidence and validate counts, IDs, revisions, original keys and hashes, facets, both browse directions and representative views after index convergence. Promote conditionally. Add an explicit verified old-to-new binding transition with backup and identity checks, retaining store.go's guard otherwise. Keep v1 frozen for rollback and reconcile all later writes before reversal.
+Freeze v1 and back up the table and workspace. Record source identity, destination catalogId, generation and last completed source key in a durable conversion checkpoint. Copy in isolated building mode with a single converter. Advance the cursor only after the row and its change are confirmed. On restart check identities, generation and frozen source first. For a committed row beyond the saved cursor, verify the revision, original key and matching CHANGE before skipping it. Stop on divergence. Track missing provenance and derivative work separately. Reconcile counts, IDs, revisions, original hashes, facets, both browse directions and representative views after index convergence. Promote conditionally. Add an explicit verified old-to-new binding transition with backup and identity checks, retaining store.go's guard otherwise. Keep v1 frozen for rollback and reconcile all later writes before reversal.
 
 ## 50,000-item planning model
+
+The offline Node v24.24.0 model on Linux arm64 took **167.5 ms median** across five runs (158.5–177.3 ms). Each run parsed 50,000 JSON records from four repeating templates with synthetic IDs, matched 37,500 January 1 dates and constructed 100,000 tag and category facets. It excludes disk, hashing, codecs, network and service calls. End-to-end throughput remains unmeasured pending an authorized isolated rehearsal with both writers and IAM checks.
 
 Illustrative US East rates before allowances, not measurements. At 50–100 ms per serialized commit expect 42–83 minutes without retries. Benchmark a representative sample with bounded parallel preparation and one committer, recording p95 latency, contention, consumed table/index capacity, decode failures and transferred bytes.
 

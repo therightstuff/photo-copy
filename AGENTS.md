@@ -50,7 +50,7 @@ go test ./internal/cli/ -tags integration    # run integration tests
 
 Always run `golangci-lint run ./...` and `go test ./...` after making code changes, before committing. Fix any lint errors or test failures before proceeding.
 
-Automatic Claude execution hooks are disabled. Run `scripts/verify-container.sh` from the host or `scripts/verify.sh` inside the devcontainer before committing. Never enable repository hooks automatically when inspecting an untrusted clone.
+Automatic AI agent execution hooks are disabled. Run `scripts/verify-container.sh` from the host or `scripts/verify.sh` inside the devcontainer before committing. Never enable repository hooks automatically when inspecting an untrusted clone.
 
 ## Go Coding Standards
 
@@ -146,7 +146,7 @@ transfers, and clearly label limit-truncated runs in logs, summaries, and report
 - Preserve CLI compatibility and precise user messaging. Renamed commands should keep deprecated
 aliases when practical, nested-command warnings should use the full command path, and argument
 validators must distinguish missing from extra positional arguments.
-- Keep docs and architecture notes implementation-accurate. README, CLAUDE/AGENTS notes, and command
+- Keep docs and architecture notes implementation-accurate. README, AI agent instructions, and command
 examples must reflect actual command names, argument counts, service-specific exceptions, and
 runtime behavior.
 - Harden tool update scripts for real failure modes. Use curl -sfL (or equivalent), guard platform-

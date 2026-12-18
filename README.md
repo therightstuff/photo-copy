@@ -26,15 +26,11 @@ Requires Go 1.25+. Build the binary first:
 Open this repository in VS Code and run **Dev Containers: Reopen in Container**.
 The container includes Go 1.25, golangci-lint, and a system-installed rclone.
 It runs as a non-root user, mounts this checkout, and uses dedicated Go caches.
-Codex is included in the VS Code extension list. Separate named volumes persist
-`~/.vscode-server` and `~/.vscode-server-insiders` across container rebuilds,
-including installed extensions. Your host `~/.codex` is mounted read/write at
-`/home/developer/.codex`, sharing Codex configuration, history, and file-based
-login credentials across rebuilds. Host `~/.agents` is mounted read/write at
-`/home/developer/.agents`. Ensure both host directories exist before opening the
-container. Apply changes with **Dev Containers: Rebuild Container**.
-A host login stored in macOS Keychain is not shared by this directory mount;
-see [Codex authentication](CONTRIBUTING.md#shared-codex-state).
+Named volumes preserve installed VS Code extensions and server state across
+rebuilds. The container also shares selected AI agent directories with your
+host, including any file-based credentials they contain. Review the
+[shared AI agent state](CONTRIBUTING.md#shared-ai-agent-state) before opening
+the container. Apply changes with **Dev Containers: Rebuild Container**.
 No host photo-library or Docker-socket mounts are configured.
 VS Code can forward your host SSH agent for Git authentication and copy your
 host Git configuration. Private SSH key files stay on the host. See
