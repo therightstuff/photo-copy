@@ -986,3 +986,23 @@ main:has(#gallery) {
   margin-block: 8px;
   accent-color: var(--accent);
 }
+
+#gallery-setup,
+#connected-backups details {
+  margin: 16px 0;
+}
+#gallery-setup label {
+  margin: 12px 0;
+}
+#gallery-json {
+  font: 0.88rem/1.5 monospace;
+}
+#snapshot-feedback,
+#snapshot-review {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 761px) {
+  .snapshot-role {
+    grid-column: span 3;
+  }
+}

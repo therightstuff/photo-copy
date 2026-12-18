@@ -20,6 +20,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	st "github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types"
+	"github.com/aws/aws-sdk-go-v2/service/backup"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -56,6 +57,7 @@ func NewDestinationCloud(ctx context.Context, o Options, profile string) (*AWSCl
 
 // AWSCloud uses the host's standard AWS credential chain, including SSO profiles.
 type AWSCloud struct {
+	backups                *backup.Client
 	version                int
 	identity               string
 	s3                     *s3.Client
@@ -71,7 +73,7 @@ func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile st
 		return nil, err
 	}
 	sc := s3.NewFromConfig(cfg)
-	return &AWSCloud{s3: sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
+	return &AWSCloud{backups: backup.NewFromConfig(cfg), s3: sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
 }
 
 func (c *AWSCloud) key(id string) map[string]dt.AttributeValue {
@@ -282,17 +284,22 @@ func loadAWSConfig(ctx context.Context, region, profile string) (aws.Config, err
 
 // ValidateCatalog verifies the existing table before storage setup can create a bucket or bind a workspace.
 func (c *AWSCloud) ValidateCatalog(ctx context.Context) error {
+	_, err := c.validatedTable(ctx)
+	return err
+}
+
+func (c *AWSCloud) validatedTable(ctx context.Context) (*dt.TableDescription, error) {
 	callCtx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 	out, err := c.ddb.DescribeTable(callCtx, &dynamodb.DescribeTableInput{TableName: aws.String(c.table)})
 	if err != nil {
-		return fmt.Errorf("inspect existing DynamoDB table (setup needs dynamodb:DescribeTable): %w", err)
+		return nil, fmt.Errorf("inspect existing DynamoDB table (setup needs dynamodb:DescribeTable): %w", err)
 	}
 	if out.Table == nil || out.Table.TableStatus != dt.TableStatusActive {
-		return fmt.Errorf("wait for the DynamoDB table to become ACTIVE")
+		return nil, fmt.Errorf("wait for the DynamoDB table to become ACTIVE")
 	}
 	if len(out.Table.KeySchema) != 2 {
-		return fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
+		return nil, fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
 	}
 	keys := map[string]dt.KeyType{}
 	for _, key := range out.Table.KeySchema {
@@ -303,7 +310,7 @@ func (c *AWSCloud) ValidateCatalog(ctx context.Context) error {
 		attributes[aws.ToString(attribute.AttributeName)] = attribute.AttributeType
 	}
 	if keys["PK"] != dt.KeyTypeHash || keys["SK"] != dt.KeyTypeRange || attributes["PK"] != dt.ScalarAttributeTypeS || attributes["SK"] != dt.ScalarAttributeTypeS {
-		return fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
+		return nil, fmt.Errorf("DynamoDB table must have string partition key PK and string sort key SK")
 	}
-	return c.validateBrowse(ctx, out.Table, attributes)
+	return out.Table, c.validateBrowse(ctx, out.Table, attributes)
 }

@@ -292,6 +292,20 @@ through your normal AWS infrastructure process, then pass its table-name output.
 The web app can provision both an S3 bucket and a DynamoDB table after
 confirmation. Terminal setup requires an existing table.
 
+### Configure s3-photo-gallery
+
+In a connected v2 workspace, open **Storage setup → Configure s3-photo-gallery**.
+Choose **Load catalog settings**. Photo Copy checks the catalog identity and
+generation against DynamoDB. The JSON contains the active bucket, table, object
+prefix, library, catalog ID and generation. The generation stays a decimal string.
+
+Review the allowed website origin before copying. Replace the example with
+your trusted HTTPS origin if different. Use **Copy JSON** and merge the
+`api` section into your [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery)
+configuration. The empty `verifiers` object is a placeholder. Preserve existing
+verifier digests or install them using the gallery's authentication setup.
+Photo Copy does not generate connector keys, change CORS or deploy the gallery.
+
 ### Optional DynamoDB backups
 
 For a new or existing table, open **Storage setup → DynamoDB backups** and
@@ -299,7 +313,7 @@ choose **Enable point-in-time recovery if off (paid)**. Choose 1–35 days
 (default 35), review the proposal and confirm. **Leave unchanged** skips
 backup checks and changes. Both v1 and v2 support this option.
 
-For an already connected table, choose **Check backup status** under
+For an already connected table, choose **Check point-in-time recovery status** under
 **Storage setup**. This uses the connected AWS credentials. If recovery is
 disabled, check the displayed table and region, choose a window and click
 **Enable backups**. Photo Copy checks again before enabling and verifies the
@@ -314,6 +328,45 @@ Activation also uses the normal catalog validation permissions. See
 `OptionalCatalogBackups` in the [setup policy](infra/bucket-setup-policy.example.json).
 If verification fails, recheck the table before retrying. A table created
 during an incomplete setup is retained. Retry with **Use an existing table**.
+
+#### Manual and monthly snapshots
+
+After connecting a v1 or v2 table, open **Storage setup → DynamoDB backups**.
+You can use snapshots alongside point-in-time recovery. Each snapshot covers the
+entire table, including any other libraries in it. Neither option backs up S3
+media. Review [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/)
+for manual backups and point-in-time recovery and
+[AWS Backup pricing](https://aws.amazon.com/backup/pricing/) for monthly
+backups, cold storage and restores.
+
+- **Manual snapshot** requests an on-demand DynamoDB backup. Supply a name or
+  accept the timestamped name at review. Check availability in DynamoDB before
+  relying on it. It incurs storage charges until deleted there. If a request
+  times out, check for an existing backup before submitting another.
+- **Monthly snapshots and cold storage** creates an AWS Backup plan for the
+  connected table. Select a day from 1 to 28 so it occurs every month. The
+  scheduled start is 05:00 UTC. Expiration is measured in days from creation,
+  defaulting to 365. Optional cold storage requires
+  [advanced DynamoDB backup features](https://docs.aws.amazon.com/aws-backup/latest/devguide/advanced-ddb-backup.html)
+  and at least 90 days after the transition before expiration. For example,
+  moving after 30 days requires a total retention of at least 120 days.
+
+Before scheduling, check for overlapping plans in AWS Backup. Enable DynamoDB
+in the connected region's AWS Backup settings, choose an existing vault and
+provide an existing [AWS Backup service role](https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html)
+in the table account with permission to back up the table. The app checks
+regional settings without changing them. The
+[optional snapshot policy](infra/catalog-snapshots-policy.example.json)
+supplements normal catalog validation access. Replace the placeholders and
+restrict role passing to the designated service role. The plan permissions
+cover plans in the specified account and region, so use a trusted setup role.
+
+Review and confirm the proposed settings. AWS runs the schedule even when
+photo-copy is closed. Verify job success, edit retention and manage existing
+assignments in AWS Backup. If a plan was created without an assignment, check
+its rules and retry with the same settings. The app uses one stable plan
+identifier per table and stops if the returned rules differ or assignments
+already exist.
 
 ### Connect a workspace
 

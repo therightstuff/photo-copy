@@ -41,6 +41,10 @@ class MockAWS:
                 raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
                 target = self.headers.get('X-Amz-Target', '')
                 headers = {'Content-Type': 'application/x-amz-json-1.0'}
+                if target.endswith('CreateBackup'):
+                    self.respond(json.dumps({'BackupDetails': {'BackupStatus': 'CREATING',
+                        'BackupArn': 'synthetic-arn-' + json.loads(raw)['BackupName']}}), headers=headers)
+                    return
                 if target.endswith('DescribeContinuousBackups'):
                     pitr = {'PointInTimeRecoveryStatus': 'ENABLED' if fixture.backup_days else 'DISABLED'}
                     if fixture.backup_days:
@@ -129,8 +133,9 @@ class MockAWS:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', metavar='DIRECTORY', help='test-owned directory for synthetic profiles and request state')
+    parser.add_argument('--gallery', action='store_true')
     args = parser.parse_args()
-    with MockAWS(args.directory) as mock:
+    with MockAWS(args.directory, gallery=args.gallery) as mock:
         print(json.dumps({'env': mock.env, 'state': str(mock.state_file)}), flush=True)
         stopped = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stopped.set())

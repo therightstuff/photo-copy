@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -174,6 +175,8 @@ func (s *StorageManager) Apply(id string) error {
 }
 
 func (a *App) storageRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/storage/gallery", a.galleryConfig)
+	mux.HandleFunc("POST /api/storage/snapshot", a.snapshot)
 	mux.HandleFunc("GET /api/storage/backups", a.connectedBackups)
 	mux.HandleFunc("POST /api/storage/backups", a.connectedBackups)
 	mux.HandleFunc("GET /api/storage", func(w http.ResponseWriter, _ *http.Request) {
@@ -213,4 +216,25 @@ func (a *App) storageRoutes(mux *http.ServeMux) {
 		}
 		accepted(w, a.storage.Apply(body.ID))
 	})
+}
+
+// Read the generation as text so JavaScript cannot round a large counter.
+func (a *App) galleryConfig(w http.ResponseWriter, r *http.Request) {
+	opts, cloud := a.storageSnapshot()
+	c, ok := cloud.(*AWSCloud)
+	if !ok || opts.CatalogVersion != 2 || c.identity == "" {
+		http.Error(w, "Connect a v2 catalog first", http.StatusConflict)
+		return
+	}
+	control, _, err := c.control(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	generation, err := attrNumber(control, "generation")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, map[string]string{"bucket": opts.Bucket, "table": opts.Table, "prefix": opts.Prefix, "library": opts.Library, "catalogId": attrText(control, "catalogId"), "generation": strconv.FormatUint(generation, 10)})
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Photo Copy · Library</title>
+    <title>photo-copy · Local workspace</title>
     <link rel="stylesheet" href="/style.css" />
     <script src="/app.js" defer></script>
   </head>
@@ -11,9 +11,9 @@
     <div id="page-header" class="page-header">
       <header>
         <div>
-          <span class="eyebrow">PHOTO COPY / LOCAL WORKSPACE</span>
-          <h1>Your library, on your terms.</h1>
-          <p>Organize your Takeout export. Migrate a little or a lot.</p>
+          <span class="eyebrow">PHOTO-COPY / LOCAL WORKSPACE</span>
+          <h1>photo-copy</h1>
+          <p>Organize Google Takeout photos and videos and migrate them to S3.</p>
         </div>
         <div>
           <span id="destination" class="destination">Connecting…</span>
@@ -67,9 +67,33 @@
             and increases storage use. No completed media is automatically
             deleted or archived.
           </p>
+          <details id="gallery-setup" hidden>
+            <summary>Configure s3-photo-gallery</summary>
+            <p>Load the connected catalog settings and copy the <code>api</code> section into your gallery configuration.</p>
+            <label>Allowed gallery website origin
+              <input id="gallery-origin" type="url" value="https://photos.industrialcuriosity.com" required />
+            </label>
+            <p class="note">Use only an HTTPS origin you trust. Replace the example if you host your own gallery.
+              Configure verifier digests in s3-photo-gallery. Never paste a connector secret here.</p>
+            <button type="button" class="secondary" id="load-gallery-config">Load catalog settings</button>
+            <div id="gallery-output" hidden>
+              <label>Gallery configuration (JSON)
+                <textarea id="gallery-json" rows="15" readonly spellcheck="false"></textarea>
+              </label>
+              <button type="button" id="copy-gallery-config">Copy JSON</button>
+            </div>
+            <p id="gallery-feedback" role="status"></p>
+          </details>
+          <p class="note">Catalog backups are billed separately from S3 media.
+            See <a href="https://aws.amazon.com/dynamodb/pricing/" target="_blank" rel="noopener noreferrer">DynamoDB pricing</a>
+            for point-in-time recovery and manual snapshots, and
+            <a href="https://aws.amazon.com/backup/pricing/" target="_blank" rel="noopener noreferrer">AWS Backup pricing</a>
+            for scheduled snapshots and cold storage. Snapshot options appear after you connect a table.</p>
           <div id="connected-backups" hidden>
             <h3>DynamoDB backups</h3>
-            <button type="button" class="secondary" id="check-backups">Check backup status</button>
+            <p id="snapshot-target"></p>
+            <p class="note">Point-in-time recovery and snapshots can be used together. Each covers the entire table.</p>
+            <button type="button" class="secondary" id="check-backups">Check point-in-time recovery status</button>
             <p id="backup-status" role="status"></p>
             <div id="enable-backups" hidden>
               <p>Point-in-time recovery protects the catalog from now on. AWS charges apply. S3 media is separate.</p>
@@ -80,6 +104,37 @@
                 <button id="confirm-backups">Enable backups</button>
               </form>
             </div>
+            <details>
+              <summary>Manual snapshot</summary>
+              <p class="note">Create a DynamoDB backup now. Storage charges continue until you delete it in DynamoDB.</p>
+              <form id="manual-snapshot" class="filters">
+                <label>Snapshot name
+                  <input id="snapshot-name" placeholder="Automatic timestamp" pattern="[a-zA-Z0-9_.\-]{3,255}" />
+                </label>
+                <button>Review snapshot</button>
+              </form>
+            </details>
+            <details>
+              <summary>Monthly snapshots and cold storage</summary>
+              <p class="note">Use an existing AWS Backup vault and service role in the table's account.
+                Check for other schedules first. Manage existing plans in AWS Backup.</p>
+              <form id="monthly-snapshot" class="filters">
+                <label>Backup vault<input id="snapshot-vault" value="Default" required /></label>
+                <label class="snapshot-role">AWS Backup service role ARN
+                  <input id="snapshot-role" placeholder="arn:aws:iam::123456789012:role/service-role/AWSBackupDefaultServiceRole" required />
+                </label>
+                <label>Day of month (1–28, 05:00 UTC)<input type="number" min="1" max="28" value="1" id="snapshot-day" required /></label>
+                <label>Keep for (days)<input type="number" id="snapshot-retain" min="1" max="36500" value="365" required /></label>
+                <label>Storage tier<select id="snapshot-tier">
+                  <option value="warm">Warm storage</option>
+                  <option value="cold">Move to cold storage</option>
+                </select></label>
+                <label>Move after (days)<input type="number" id="snapshot-cold" min="1" value="30" disabled required /></label>
+                <button>Review schedule</button>
+              </form>
+              <p class="note">Cold storage requires advanced DynamoDB backup features and at least 90 days in cold storage. Retention includes the initial warm period.</p>
+            </details>
+            <p id="snapshot-feedback" role="status"></p>
           </div>
           <form id="storage-form" class="filters">
             <label
@@ -175,6 +230,19 @@
           <p id="storage-feedback" role="status"></p>
         </details>
       </section>
+      <dialog id="snapshot-confirm" aria-labelledby="snapshot-title">
+        <div class="section-head">
+          <h2 id="snapshot-title">Review catalog backup</h2>
+          <button type="button" class="secondary dialog-close" aria-label="Close">×</button>
+        </div>
+        <p id="snapshot-review"></p>
+        <p>Storage and restore charges apply. See
+          <a id="snapshot-pricing" target="_blank" rel="noopener noreferrer">pricing</a>.</p>
+        <div class="dialog-actions">
+          <button type="button" id="snapshot-cancel" class="secondary">Cancel</button>
+          <button type="button" id="snapshot-apply">Confirm</button>
+        </div>
+      </dialog>
       <dialog id="storage-confirm" aria-labelledby="storage-title">
         <div class="section-head">
           <h2 id="storage-title">Review storage setup</h2>

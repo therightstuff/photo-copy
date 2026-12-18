@@ -1,0 +1,42 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManualTableSnapshot",
+      "Effect": "Allow",
+      "Action": "dynamodb:CreateBackup",
+      "Resource": "arn:aws:dynamodb:YOUR-REGION:YOUR-ACCOUNT:table/YOUR-TABLE"
+    },
+    {
+      "Sid": "ReadRegionalBackupPreferences",
+      "Effect": "Allow",
+      "Action": "backup:DescribeRegionSettings",
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "YOUR-REGION"}}
+    },
+    {
+      "Sid": "InspectBackupVault",
+      "Effect": "Allow",
+      "Action": "backup:DescribeBackupVault",
+      "Resource": "arn:aws:backup:YOUR-REGION:YOUR-ACCOUNT:backup-vault:YOUR-VAULT"
+    },
+    {
+      "Sid": "ConfigureMonthlySnapshots",
+      "Effect": "Allow",
+      "Action": [
+        "backup:CreateBackupPlan",
+        "backup:GetBackupPlan",
+        "backup:ListBackupSelections",
+        "backup:CreateBackupSelection"
+      ],
+      "Resource": "arn:aws:backup:YOUR-REGION:YOUR-ACCOUNT:backup-plan:*"
+    },
+    {
+      "Sid": "PassOnlyTheBackupServiceRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::YOUR-ACCOUNT:role/YOUR-BACKUP-ROLE-PATH-AND-NAME",
+      "Condition": {"StringEquals": {"iam:PassedToService": "backup.amazonaws.com"}}
+    }
+  ]
+}

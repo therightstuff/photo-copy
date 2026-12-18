@@ -17,6 +17,7 @@ const help =
   args.length === 1 &&
   (args[0] === "--help" || args[0] === "-h");
 const binary = args[0];
+const gallery = process.env.PHOTO_COPY_TEST_GALLERY === "1";
 let root;
 let child;
 let mockChild;
@@ -42,7 +43,7 @@ async function until(predicate, description) {
   try {
     mockChild = spawn(
       "python3",
-      [path.join(__dirname, "mock_aws.py"), path.join(root, "mock-aws")],
+      [path.join(__dirname, "mock_aws.py"), path.join(root, "mock-aws"), ...(gallery ? ["--gallery"] : [])],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
     const mock = await new Promise((resolve, reject) => {
@@ -688,6 +689,8 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       "shared media deduplicates across accounts",
     );
 
+    assert.equal(window.document.querySelector("h1").textContent, "photo-copy");
+    assert.equal($("gallery-setup").hidden, true);
     assert.equal($("storage-panel").hidden, false);
     $("storage-disclosure").querySelector("summary").click();
     assert.equal($("storage-disclosure").open, true);
@@ -731,6 +734,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("gallery-recommendation").hidden, true);
     $("cancel-storage").click();
     assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
+    if (gallery) $("catalog-version").value = "2";
     submit("storage-form");
     await until(() => $("storage-confirm").open, "review replacement proposal");
     $("apply-storage").click();
@@ -746,7 +750,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       readFileSync(path.join(root, "config/library.json")),
     );
     assert.equal(settings.profile, "default");
-    assert.equal(settings.catalogVersion, 1);
+    assert.equal(settings.catalogVersion, gallery ? 2 : 1);
     $("reload").click();
     await until(() => !$("connected-backups").hidden, "connected table controls");
     $("check-backups").click();
@@ -757,6 +761,44 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     await until(() => $("backup-status").textContent.includes("14 days"), "verified recovery window");
     assert.equal($("enable-backups").hidden, true);
     assert.equal(settings.bucket, awsState.creates[0]);
+    assert.equal($("gallery-setup").hidden, !gallery);
+    if (gallery) {
+      $("load-gallery-config").click();
+      await until(() => !$("gallery-output").hidden, "v2 configuration");
+      const config = JSON.parse($("gallery-json").value);
+      assert.deepEqual(config.api, {
+        bucket: settings.bucket, table: settings.table, library: settings.library,
+        prefix: settings.prefix, catalogId: "synthetic", generation: "1",
+        origins: ["https://photos.industrialcuriosity.com"], verifiers: {},
+      });
+      $("gallery-origin").value = "https://example.org/path";
+      $("gallery-origin").dispatchEvent(new window.Event("input"));
+      assert.equal($("gallery-json").value, "");
+      $("gallery-origin").value = "https://example.org";
+      $("gallery-origin").dispatchEvent(new window.Event("input"));
+      let copied;
+      window.navigator.clipboard = { writeText: async value => { copied = value; } };
+      $("copy-gallery-config").click();
+      assert.deepEqual(JSON.parse(copied).api.origins, ["https://example.org"]);
+    }
+    $("snapshot-tier").value = "cold";
+    $("snapshot-tier").dispatchEvent(new window.Event("change"));
+    $("snapshot-retain").value = "119";
+    submit("monthly-snapshot");
+    assert.equal($("snapshot-confirm").open, false);
+    assert.match($("snapshot-feedback").textContent, /90 days/);
+    $("snapshot-retain").value = "120";
+    $("snapshot-role").value = "arn:aws:iam::123456789012:role/backup";
+    submit("monthly-snapshot");
+    assert.equal($("snapshot-confirm").open, true);
+    assert.match($("snapshot-review").textContent, /cold storage after 30 days/);
+    assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/backup/pricing/");
+    $("snapshot-cancel").click();
+    $("snapshot-name").value = "test-snapshot";
+    submit("manual-snapshot");
+    assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/dynamodb/pricing/");
+    $("snapshot-apply").click();
+    await until(() => $("snapshot-feedback").textContent.includes("synthetic-arn-test-snapshot"), "manual snapshot request");
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
       "UI DOM integration passed: web workspace setup, library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",

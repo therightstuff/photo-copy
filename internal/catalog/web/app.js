@@ -961,6 +961,11 @@ async function status() {
   if (!viewKey) restoreView(s.library);
   $("review-storage").disabled = busy;
   $("connected-backups").hidden = !s.cloud;
+  $("gallery-setup").hidden = !s.cloud || s.catalogVersion !== 2;
+  if (s.cloud) {
+    snapshotTarget = { table: s.table, region: s.region };
+    $("snapshot-target").textContent = `${s.table} · ${s.region}`;
+  }
   for (const choice of document.querySelectorAll(".backup-choice")) choice.hidden = !!s.cloud;
   if (s.cloud) $("storage-backup-days").disabled = true;
   $("catalog-version").disabled = !!s.cloud || busy;
@@ -1642,6 +1647,108 @@ action(async () => {
 });
 
 let storageProposal;
+let snapshotTarget;
+let snapshotProposal;
+let gallerySettings;
+function renderGalleryConfig() {
+  $("gallery-output").hidden = true;
+  $("gallery-json").value = "";
+  $("gallery-feedback").textContent = "";
+  if (!gallerySettings) return;
+  try {
+    const input = $("gallery-origin").value.trim();
+    const url = new URL(input);
+    if (url.protocol !== "https:" || input.replace(/\/$/, "") !== url.origin) {
+      throw new Error();
+    }
+    const api = { ...gallerySettings, origins: [url.origin], verifiers: {} };
+    $("gallery-json").value = JSON.stringify({ api }, null, 2);
+    $("gallery-output").hidden = false;
+  } catch {
+    $("gallery-feedback").textContent = "Enter an HTTPS origin without a path, credentials, query or fragment.";
+  }
+}
+$("gallery-origin").oninput = renderGalleryConfig;
+$("load-gallery-config").onclick = async () => {
+  $("load-gallery-config").disabled = true;
+  gallerySettings = null;
+  renderGalleryConfig();
+  $("gallery-feedback").textContent = "Checking the connected catalog…";
+  try {
+    gallerySettings = await api("storage/gallery");
+    renderGalleryConfig();
+  } catch (error) {
+    $("gallery-feedback").textContent = error.message;
+  } finally {
+    $("load-gallery-config").disabled = false;
+  }
+};
+$("copy-gallery-config").onclick = async () => {
+  const output = $("gallery-json");
+  try {
+    await navigator.clipboard.writeText(output.value);
+    $("gallery-feedback").textContent = "Configuration copied.";
+  } catch {
+    output.select();
+    $("gallery-feedback").textContent = "Copy the selected JSON with your keyboard.";
+  }
+};
+
+const snapshotDialog = $("snapshot-confirm");
+bindDismissal(snapshotDialog);
+$("snapshot-cancel").onclick = () => snapshotDialog.close();
+$("snapshot-tier").onchange = () => {
+  $("snapshot-cold").disabled = $("snapshot-tier").value !== "cold";
+};
+function reviewSnapshot(settings, description, action, pricing) {
+  snapshotProposal = { ...snapshotTarget, ...settings };
+  $("snapshot-review").textContent = `Table ${snapshotProposal.table} in ${snapshotProposal.region}. ${description}`;
+  $("snapshot-apply").textContent = action;
+  $("snapshot-pricing").href = pricing;
+  $("snapshot-feedback").textContent = "";
+  snapshotDialog.showModal();
+}
+$("manual-snapshot").onsubmit = (event) => {
+  event.preventDefault();
+  const name = $("snapshot-name").value.trim() ||
+    "photo-copy-" + new Date().toISOString().replace(/[:.]/g, "-");
+  reviewSnapshot({ kind: "manual", name },
+    `Create snapshot ${name} now and retain it until manually deleted.`,
+    "Create snapshot", "https://aws.amazon.com/dynamodb/pricing/");
+};
+$("monthly-snapshot").onsubmit = (event) => {
+  event.preventDefault();
+  const day = $("snapshot-day").valueAsNumber;
+  const retain = $("snapshot-retain").valueAsNumber;
+  const coldAfter = $("snapshot-cold").disabled ? 0 : $("snapshot-cold").valueAsNumber;
+  if (coldAfter && retain < coldAfter + 90) {
+    $("snapshot-feedback").textContent = "Keep each backup for at least 90 days after the cold storage transition.";
+    return;
+  }
+  const vault = $("snapshot-vault").value.trim();
+  const role = $("snapshot-role").value.trim();
+  reviewSnapshot({ kind: "monthly", day, retain, coldAfter, vault, role },
+    `Schedule monthly backups on day ${day} at 05:00 UTC in vault ${vault} using ${role}. ` +
+    (coldAfter ? `Move to cold storage after ${coldAfter} days. ` : "") +
+    `Expire each snapshot after ${retain} days. This schedule runs even when photo-copy is closed.`,
+    "Create monthly plan", "https://aws.amazon.com/backup/pricing/");
+};
+$("snapshot-apply").onclick = async () => {
+  const request = snapshotProposal;
+  snapshotProposal = null;
+  snapshotDialog.close();
+  const buttons = document.querySelectorAll("#manual-snapshot button, #monthly-snapshot button");
+  for (const button of buttons) button.disabled = true;
+  $("snapshot-feedback").textContent = "Submitting backup request…";
+  try {
+    const result = await api("storage/snapshot", { ...request, confirmed: true });
+    $("snapshot-feedback").textContent = result.message;
+  } catch (error) {
+    $("snapshot-feedback").textContent = error.message;
+  } finally {
+    for (const button of buttons) button.disabled = false;
+  }
+};
 async function loadStorage() {
   const setup = await api("storage");
   $("storage-panel").hidden = !setup.enabled;
