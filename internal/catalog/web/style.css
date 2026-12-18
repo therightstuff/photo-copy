@@ -355,6 +355,20 @@ dialog .section-head {
   flex-wrap: nowrap;
   overflow-wrap: anywhere;
 }
+#editor:has(#edit-navigation:not([hidden])) {
+  height: min(90vh, 1200px);
+  height: min(90dvh, 1200px);
+  scrollbar-gutter: stable;
+}
+#edit-form > .section-head {
+  position: sticky;
+  top: -26px;
+  margin-top: -26px;
+  padding: 26px 0 10px;
+  background: Canvas;
+  z-index: 2;
+  align-items: flex-start;
+}
 #edit-navigation:not([hidden]) {
   display: flex;
   flex-wrap: nowrap;
@@ -362,6 +376,12 @@ dialog .section-head {
 }
 #edit-title {
   flex: 1;
+  min-width: 0;
+  max-height: 20vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding-top: 6px;
 }
 #edit-navigation button,
 button.dialog-close {
@@ -510,9 +530,6 @@ dialog::backdrop {
 }
 #media-description {
   resize: vertical;
-}
-#edit-title {
-  overflow-wrap: anywhere;
 }
 #preview-metadata {
   text-align: center;

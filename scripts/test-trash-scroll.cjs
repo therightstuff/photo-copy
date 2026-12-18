@@ -17,7 +17,7 @@ async function test() {
       });
       if (path.startsWith("/api/media/")) return route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="red"/></svg>',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="${path.endsWith("/0") ? 60 : 600}"><rect width="320" height="600" fill="red"/></svg>`,
       });
       if (path === "/api/review") {
         const { action, id } = route.request().postDataJSON();
@@ -40,8 +40,30 @@ async function test() {
     const items = Array.from({ length: 100 }, (_, i) => ({
       id: String(i), name: i + ".jpg", title: "Photo " + i, date: "2024-01-01",
     }));
+    items[1].name = "Long filename ".repeat(15) + ".jpg";
+    items[1].warnings = ["Missing date"];
     await page.goto("http://localhost/");
     page.setDefaultTimeout(4000);
+    for (const size of [{ width: 1440, height: 1800 }, { width: 390, height: 700 }]) {
+      await page.setViewportSize(size);
+      await page.locator(".media-name").first().click();
+      const layout = async () => {
+        await page.locator("#preview img").evaluate(img => img.decode());
+        return Promise.all(["#editor", "#edit-previous", "#edit-next"].map(
+          selector => page.locator(selector).boundingBox(),
+        ));
+      };
+      const initial = await layout();
+      await page.click("#edit-next");
+      assert.deepEqual(await layout(), initial);
+      await page.locator("#editor").evaluate(el => { el.scrollTop = el.scrollHeight; });
+      assert.deepEqual(await layout(), initial);
+      await page.click("#edit-previous");
+      assert.deepEqual(await layout(), initial);
+      await page.click("#close-editor");
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.reload();
     for (const last of [false, true]) {
       if (last) {
         await page.click("#last-top");
