@@ -65,6 +65,19 @@ async function test() {
           assert.equal(!!video.pausedByApp, !editing);
         }
       }
+      if (card === cards[0]) {
+        toggle.click();
+        assert(frame.querySelector(".fullscreen-arrow").disabled);
+        frame.querySelectorAll(".fullscreen-arrow")[1].click();
+        assert.equal(document.fullscreenElement, frame);
+        assert(frame.querySelector("video").controls);
+        if (editing) assert.equal(document.querySelector("#edit-title").textContent, "clip.mp4");
+        assert(frame.querySelectorAll(".fullscreen-arrow")[1].disabled);
+        frame.querySelector(".fullscreen-arrow").click();
+        assert(frame.querySelector("img"));
+        frame.querySelector(".fullscreen-toggle").click();
+        assert.equal(document.fullscreenElement, null);
+      }
       editor.open = false;
     }
   }

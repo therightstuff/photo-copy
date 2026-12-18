@@ -143,14 +143,18 @@ function showRange(suffix, start) {
     ? `–${Math.min(start + page.limit - 1, page.matched)} of ${page.matched}`
     : "0 results";
 }
-let loadingPage = false;
-async function load(offset = page.offset, zoom = scale, anchor = null, live = false) {
-  if (live && loadingPage) return;
-  const limit = pageSize(zoom);
+function itemsQuery(offset, limit) {
   const query = new URLSearchParams(new FormData($("filters")));
   query.set("offset", offset);
   query.set("limit", limit);
   for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
+  return query;
+}
+let loadingPage = false;
+async function load(offset = page.offset, zoom = scale, anchor = null, live = false) {
+  if (live && (loadingPage || document.fullscreenElement)) return;
+  const limit = pageSize(zoom);
+  const query = itemsQuery(offset, limit);
   const sequence = ++loadSequence;
   loadingPage = true;
   let result;
@@ -184,6 +188,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return photo.frame;
   }
   page = result;
+  if (editor.open) updateEditNavigation();
   videoObserver.disconnect();
   scale = zoom;
   $("cards").dataset.scale = scale;
@@ -420,10 +425,68 @@ function mediaActions(item, choose) {
   return group;
 }
 
-function mediaFrame(item, media, thumbnail = false) {
-  const frame = node("div", undefined, thumbnail ? "media-frame thumbnail" : "media-frame");
+function previewMedia(item) {
+  if (isVideo(item)) return videoPreview(item, true);
+  const image = node("img");
+  image.alt = item.title;
+  image.src = "/api/media/" + item.id;
+  return image;
+}
+
+function fullscreenNavigation(frame, item, thumbnail) {
+  let results = page;
+  let index = results.items.findIndex((i) => i.id === item.id);
+  if (index < 0) return;
+  const original = frame.firstElementChild;
+  const arrows = [-1, 1].map((step) => {
+    const button = node("button", step < 0 ? "←" : "→", "fullscreen-arrow");
+    button.type = "button";
+    button.title = step < 0 ? "Previous item" : "Next item";
+    button.setAttribute("aria-label", button.title);
+    button.onclick = async () => {
+      if (!thumbnail) return moveEditor(step);
+      const target = results.offset + index + step;
+      for (const arrow of arrows) arrow.disabled = true;
+      try {
+        if (!results.items[index + step]) {
+          const offset = step > 0 ? target : Math.max(0, target + 1 - results.limit);
+          const next = await api("items?" + itemsQuery(offset, results.limit));
+          if (!button.isConnected || !next.items[target - offset]) return;
+          results = next;
+        }
+        index = target - results.offset;
+        const next = results.items[index];
+        frame.firstElementChild.replaceWith(previewMedia(next));
+        frame.dataset.rotation = next.rotation || 0;
+        frame.querySelector(".fullscreen-toggle").setAttribute("aria-label", "Exit fullscreen · " + next.title);
+      } catch (error) {
+        message(error.message, true);
+      } finally {
+        update();
+      }
+    };
+    frame.append(button);
+    return button;
+  });
+  function update() {
+    arrows[0].disabled = results.offset + index === 0;
+    arrows[1].disabled = results.offset + index >= results.matched - 1;
+  }
+  update();
+  return () => {
+    for (const arrow of arrows) arrow.remove();
+    if (thumbnail && frame.firstElementChild !== original) {
+      frame.firstElementChild.replaceWith(original);
+      frame.dataset.rotation = item.rotation || 0;
+    }
+  };
+}
+
+function mediaFrame(item, media, thumbnail = false, existing) {
+  // Removing the fullscreen element would force the browser out of fullscreen.
+  const frame = existing ?? node("div", undefined, thumbnail ? "media-frame thumbnail" : "media-frame");
   frame.dataset.rotation = item.rotation || 0;
-  frame.append(media);
+  frame.replaceChildren(media);
   if (thumbnail) {
     const preview = node("button", undefined, "open-preview");
     preview.type = "button";
@@ -447,7 +510,12 @@ function mediaFrame(item, media, thumbnail = false) {
     }
   }
   update();
-  frame.onfullscreenchange = update;
+  let cleanup;
+  frame.onfullscreenchange = () => {
+    cleanup?.();
+    update();
+    cleanup = document.fullscreenElement === frame ? fullscreenNavigation(frame, item, thumbnail) : null;
+  };
   toggle.onclick = async () => {
     try {
       if (document.fullscreenElement === frame) await document.exitFullscreen();
@@ -461,6 +529,7 @@ function mediaFrame(item, media, thumbnail = false) {
       toggle.remove();
   });
   frame.append(toggle);
+  if (document.fullscreenElement === frame) frame.onfullscreenchange();
   return frame;
 }
 
@@ -477,8 +546,50 @@ function thumbnail(item) {
   return mediaFrame(item, image, true);
 }
 
+function updateEditNavigation() {
+  const index = editing.length === 1 ? page.items.findIndex((i) => i.id === editing[0]) : -1;
+  $("edit-navigation").hidden = index < 0;
+  $("edit-previous").disabled = index < 0 || page.offset + index === 0;
+  $("edit-next").disabled = index < 0 || page.offset + index >= page.matched - 1;
+  return index;
+}
+
+async function showEditorError(error) {
+  $("item-error").textContent = error.message;
+  if (document.fullscreenElement) await document.exitFullscreen();
+}
+
+async function moveEditor(step, discard = false) {
+  if (editForm.inert) return;
+  const index = updateEditNavigation();
+  const target = page.offset + index + step;
+  if (index < 0 || target < 0 || target >= page.matched) return;
+  if (!discard && hasUnsavedChanges()) {
+    pendingStep = step;
+    unsaved.showModal();
+    return;
+  }
+  if (!page.items[index + step]) {
+    editForm.inert = true;
+    try {
+      await load(step > 0 ? target : Math.max(0, target + 1 - pageSize(scale)));
+    } catch (error) {
+      await showEditorError(error);
+      return;
+    } finally {
+      editForm.inert = false;
+    }
+  }
+  const item = page.items[target - page.offset];
+  if (item) edit([item.id]);
+}
+
+$("edit-previous").onclick = () => moveEditor(-1);
+$("edit-next").onclick = () => moveEditor(1);
+
 function edit(ids) {
   editing = ids;
+  updateEditNavigation();
   const item =
     ids.length === 1 ? page.items.find((i) => i.id === ids[0]) ?? selected.get(ids[0]) : null;
   $("edit-title").textContent = item
@@ -508,7 +619,9 @@ function edit(ids) {
   $("item-error").textContent = item?.error || "";
   $("item-warnings").hidden = !item?.warnings?.length;
   $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
-  $("preview").replaceChildren();
+  const fullscreen = document.fullscreenElement;
+  const frame = fullscreen && $("preview").contains(fullscreen) ? fullscreen : undefined;
+  if (!frame) $("preview").replaceChildren();
   $("preview-metadata").hidden = !item;
   $("date-field").hidden = true;
   $("media-date").required = false;
@@ -520,19 +633,15 @@ function edit(ids) {
     ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
     : "";
   $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
-  if (item && isVideo(item)) {
-    $("preview").append(mediaFrame(item, videoPreview(item, true)));
-  } else if (item) {
-    const preview = node("img");
-    preview.alt = item.title;
-    preview.loading = "lazy";
-    preview.src = "/api/media/" + item.id;
-    $("preview").append(mediaFrame(item, preview));
+  if (item) {
+    const preview = mediaFrame(item, previewMedia(item), false, frame);
+    if (!frame) $("preview").append(preview);
   }
   $("keep-local").hidden = !item?.conflict;
   $("use-cloud").hidden = $("keep-local").hidden;
   originalValues = editorValues();
-  editor.showModal();
+  if (!editor.open) editor.showModal();
+  editor.scrollTop = 0;
 }
 function jobSummary(job) {
   let outcome = "finished";
@@ -1129,7 +1238,12 @@ $("edit-date").onclick = () => {
 };
 bindDismissal($("history"));
 bindDismissal($("restart-confirm"));
-bindDismissal(unsaved);
+let pendingStep = 0;
+function cancelNavigation() {
+  pendingStep = 0;
+  unsaved.close();
+}
+bindDismissal(unsaved, cancelNavigation);
 function hasUnsavedChanges() {
   return editorValues().some((value, i) => value !== originalValues[i]);
 }
@@ -1142,14 +1256,17 @@ bindDismissal(editor, () => {
   editor.close();
 });
 $("discard-editor").onclick = () => editor.close();
-$("keep-editing").onclick = () => unsaved.close();
+$("keep-editing").onclick = cancelNavigation;
 $("discard-unsaved").onclick = () => {
-  unsaved.close();
-  editor.close();
+  const step = pendingStep;
+  cancelNavigation();
+  if (!step) return editor.close();
+  action(() => moveEditor(step, true));
 };
 $("save-unsaved").onclick = () => {
   unsaved.close();
   editForm.requestSubmit();
+  pendingStep = 0;
 };
 editor.addEventListener("close", () => {
   if (!editor.open) $("preview").replaceChildren();
@@ -1316,7 +1433,7 @@ labelCombobox(category, () => page.categories, () => category.value.trim(), (val
 });
 tags.addEventListener("input", updateTagList);
 labelCombobox(tags, () => page.tags, () => currentTag().text, completeTag);
-async function updateEditor(path, data) {
+async function updateEditor(path, data, step = 0) {
   if (editForm.inert) return;
   $("item-error").textContent = "";
   editForm.inert = true;
@@ -1330,13 +1447,13 @@ async function updateEditor(path, data) {
       return;
     }
   } catch (error) {
-    $("item-error").textContent = error.message;
+    await showEditorError(error);
     return;
   } finally {
     editForm.inert = false;
     if ($("item-error").textContent) $("item-error").focus();
   }
-  editor.close();
+  if (!step) editor.close();
   if (path === "review") {
     selected.delete(data.id);
     message(data.action === "trash" ? "Moved to Trash." : "Restored from Trash.");
@@ -1352,6 +1469,10 @@ async function updateEditor(path, data) {
     if (selected.has(id)) selected.get(id).ready = !selected.get(id).approvalRevoked;
   }
   message("Changes saved locally. Items in Trash stay excluded from migration.");
+  if (step) {
+    originalValues = editorValues();
+    await moveEditor(step);
+  }
   await load();
 }
 
@@ -1365,7 +1486,7 @@ editForm.addEventListener("submit", (e) => {
       ? new Date($("media-date").value).toISOString() : undefined,
     category: $("category").value,
     tags: enteredTags(),
-  }));
+  }, pendingStep));
 });
 for (const [button, keepLocal] of [
   ["keep-local", true],

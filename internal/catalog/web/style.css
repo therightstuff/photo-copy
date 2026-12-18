@@ -355,6 +355,15 @@ dialog .section-head {
   flex-wrap: nowrap;
   overflow-wrap: anywhere;
 }
+#edit-navigation:not([hidden]) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+#edit-title {
+  flex: 1;
+}
+#edit-navigation button,
 button.dialog-close {
   flex: none;
   width: 40px;
@@ -908,4 +917,23 @@ main:has(#gallery) {
   .pagination .position { order: -1; flex-basis: 100%; }
   .pagination button { padding: 4px; }
   #gallery { min-height: 340px; }
+}
+
+.fullscreen-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 16px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: #192f35dc;
+  border: 1px solid #ffffff80;
+  color: white;
+  font-size: 26px;
+}
+.fullscreen-arrow:last-child {
+  left: auto;
+  right: 16px;
 }

@@ -21,8 +21,13 @@ async function afterRender(predicate, message) {
 }
 
 async function test() {
+  let savedEdit;
   window.fetch = async (input, options) => {
     const url = new URL(input, window.location.href);
+    if (url.pathname === "/api/edit") {
+      savedEdit = JSON.parse(options.body);
+      return { ok: true, json: async () => ({}) };
+    }
     if (url.pathname !== "/api/items") return new Promise(() => {});
     const offset = Number(url.searchParams.get("offset") || 0);
     return {
@@ -34,6 +39,7 @@ async function test() {
         matched: 81,
         items: Array.from({ length: 40 }, (_, index) => ({
           ...catalogPage.items[0],
+          id: String(offset + index),
           name: `synthetic-${offset + index}.png`,
         })),
       }),
@@ -106,5 +112,34 @@ async function test() {
   assert.equal(window.pageSize(2), 156);
   assert.equal(window.pageSize(4), 636);
   $("cards").style.removeProperty("--columns");
+  $("editor").showModal = () => { $("editor").open = true; };
+  $("cards").querySelector(".media-name").click();
+  $("edit-previous").click();
+  await afterRender(() => $("edit-title").textContent === "synthetic-39.png", "previous page");
+  $("edit-next").click();
+  await afterRender(() => $("edit-title").textContent === "synthetic-40.png", "next page");
+  $("media-title").value = "Draft";
+  $("unsaved").showModal = () => { $("unsaved").open = true; };
+  $("unsaved").close = () => { $("unsaved").open = false; };
+  $("edit-next").click();
+  assert($("unsaved").open);
+  $("keep-editing").click();
+  $("edit-next").click();
+  assert.equal($("media-title").value, "Draft");
+  $("discard-unsaved").click();
+  assert.equal($("edit-title").textContent, "synthetic-41.png");
+  assert.equal(savedEdit, undefined);
+  $("media-title").value = "Updated";
+  $("edit-previous").click();
+  $("save-unsaved").click();
+  await afterRender(() => $("edit-title").textContent === "synthetic-40.png", "save before moving");
+  assert.equal(savedEdit.title, "Updated");
+  assert.deepEqual(savedEdit.ids, ["41"]);
+  await window.load(0);
+  $("cards").querySelector(".media-name").click();
+  assert($("edit-previous").disabled);
+  await window.load(41);
+  $("cards").querySelectorAll(".media-name")[39].click();
+  assert($("edit-next").disabled);
 }
 test().finally(() => window.close());
