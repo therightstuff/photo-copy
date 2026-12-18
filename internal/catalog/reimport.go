@@ -182,18 +182,23 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	}
 	a.setPhase("Applying capture dates")
 	var changes []Item
-	for id, date := range dates {
+	total := len(dates)
+	a.progress(0, total)
+	log.Info("[catalog] Checking %d date matches and saving corrections", total)
+	lastLog := time.Now()
+	done := 0
+	apply := func(id string, date google.TakeoutDate) error {
 		item := items[id]
 		if ambiguous[id] && staged != nil {
 			item.Warnings = append(item.Warnings, conflictingDate)
 			staged[id] = item
 		}
 		if !fromFileTime[id] || ambiguous[id] {
-			continue
+			return nil
 		}
 		// A fallback from the archive must not undo an earlier repair.
 		if mode == repairJPEGs && date.Source == google.TakeoutUploadDate && !slices.ContainsFunc(item.Warnings, unverifiedDate) {
-			continue
+			return nil
 		}
 		if staged != nil {
 			for _, path := range item.Paths {
@@ -211,7 +216,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			staged[id] = item
 		}
 		if item.Date.Equal(date.Time) && (mode != repairJPEGs || !slices.ContainsFunc(item.Warnings, unverifiedDate)) {
-			continue
+			return nil
 		}
 		item.Date = date.Time
 		if staged != nil {
@@ -227,11 +232,27 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			}
 		}
 		changes = append(changes, item)
+		return nil
+	}
+	for id, date := range dates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := apply(id, date); err != nil {
+			return err
+		}
+		done++
+		a.progress(done, total)
+		if done == 1 || done == total || done%500 == 0 || time.Since(lastLog) >= 10*time.Second {
+			log.Info("[catalog] Applying capture dates: %d/%d matches checked, corrections: %d", done, total, len(changes))
+			lastLog = time.Now()
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if staged == nil && mode != repairJPEGs && len(changes) > 0 {
+		a.setPhase("Saving corrected dates")
 		if err := a.store.PutMany(changes); err != nil {
 			return err
 		}

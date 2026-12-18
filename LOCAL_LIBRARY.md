@@ -540,10 +540,13 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 
 ### Review activity
 
-**Activity** shows the current phase below the header. Choose **Hide** to
+**Activity** shows the current phase below the header. Choose **Dismiss for now** to
 temporarily hide a running job and **Show activity** to bring it back. The
 result returns automatically when work finishes. Takeout shows the number of
-files processed once scanning establishes the total. The final summary separates
+files processed once scanning establishes the total. Applying capture dates
+has a separate count of matches checked. Its log reports corrections as it
+works. If progress pauses for ten seconds, the banner shows how long it has
+been since the last update. The final summary separates
 extracted, skipped and failed files. The extraction summary counts provisional warnings. The log announces indexing,
 date matching, workspace updates and cleanup as each phase starts. Only the
 final catalog message reports the import outcome. **Unverified dates** counts

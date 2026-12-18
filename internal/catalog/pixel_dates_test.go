@@ -79,6 +79,14 @@ func testPixelDates(t *testing.T, placeholder, original, different string) {
 			}
 			if mode == "repair" {
 				post("recover-missing")
+				job := a.jobState()
+				if job.Total != 1 || job.Done != 1 || job.LastProgress == 0 {
+					t.Fatalf("expected one date match, independent of archive count: %+v", job)
+				}
+				w := request(h, "GET", "/api/activity/"+job.ID+"/1", host, "", "", "")
+				if !strings.Contains(w.Body.String(), "Applying capture dates: 1/1 matches checked, corrections: 1") || !strings.Contains(w.Body.String(), "Update photo dates completed successfully") {
+					t.Fatalf("missing repair progress or outcome: %s", w.Body)
+				}
 			} else {
 				post("import")
 			}

@@ -1,0 +1,63 @@
+// Run with Playwright and Chromium to exercise actual layout and lazy loading.
+const { chromium } = require("playwright");
+const { readFileSync } = require("node:fs");
+const assert = require("node:assert/strict");
+const asset = name => readFileSync(__dirname + "/../internal/catalog/web/" + name, "utf8");
+
+async function test() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    const page = await browser.newPage();
+    await page.route("http://localhost/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      const files = {"/":"index.html", "/app.js":"app.js", "/picker.js":"picker.js", "/style.css":"style.css"};
+      if (files[path]) return route.fulfill({
+        contentType: path === "/" ? "text/html" : path.endsWith("css") ? "text/css" : "text/javascript",
+        body: asset(files[path]),
+      });
+      if (path.startsWith("/api/media/")) return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="red"/></svg>',
+      });
+      if (path === "/api/review") {
+        const { action } = route.request().postDataJSON();
+        rotation = (rotation + (action === "rotate-left" ? 270 : 90)) % 360;
+      }
+      const replies = {
+        "/api/status": {job:{}, library:"test"},
+        "/api/sources": {sources:[], active:""},
+        "/api/items": {items:[{id:"1", name:"a.jpg", title:"Photo", rotation, date:"2024-01-01"}],
+          total:1, matched:1, offset:0, limit:40, tags:[], categories:[]},
+      };
+      return route.fulfill({json: replies[path] || {}});
+    });
+    let rotation = 0;
+    await page.goto("http://localhost/");
+    page.setDefaultTimeout(4000);
+    for (const scale of [1, 2, 4]) {
+      if (scale > 1) await page.click("#smaller");
+      await page.waitForSelector(`.cards[data-scale="${scale}"] .thumbnail`);
+      await page.locator(".thumbnail img").evaluate(async el => {
+        await el.decode();
+        window.originalPhoto = el;
+      });
+      for (const [direction, angle] of [["left",270],["right",0],["right",90],["left",0]]) {
+        await page.click(".card .media-actions > button");
+        await page.getByText("Rotate " + direction, {exact:true}).click();
+        const frame = page.locator(`.thumbnail[data-rotation="${angle}"]`);
+        await frame.scrollIntoViewIfNeeded();
+        const img = frame.locator("img");
+        assert(await img.evaluate(el => el === window.originalPhoto && el.naturalWidth > 0),
+          "rotation must keep the decoded photo in the grid");
+        const box = await frame.boundingBox();
+        const media = await img.boundingBox();
+        assert(box.height > 20 && media.height > 0);
+        for (const edge of ["x","y","width","height"])
+          assert(Math.abs(box[edge]-media[edge]) <= 3, JSON.stringify({scale,angle,box,media}));
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+test().catch(error => { console.error(error); process.exitCode = 1; });

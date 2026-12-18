@@ -215,7 +215,15 @@ func (a *App) importSource(ctx context.Context, source TakeoutSource) error {
 	if result.Failed > 0 {
 		return fmt.Errorf("%d files could not be imported. Review the activity log and retry", result.Failed)
 	}
-	return a.reimportDates(ctx, source)
+	if err := a.reimportDates(ctx, source); err != nil {
+		return err
+	}
+	// Completed resumable imports report extraction totals, including skips.
+	a.jobMu.Lock()
+	a.job.Phase = ""
+	a.job.Done, a.job.Total = result.Succeeded+result.Skipped+result.Failed, result.Expected
+	a.jobMu.Unlock()
+	return nil
 }
 
 func sourceMatches(item Item, id string) bool {

@@ -242,7 +242,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         simulatedJob = { id: error ? "synthetic-failed-job" : "synthetic-job", kind: "Import", running, done: running ? 1 : 2, total: 2, error };
         await window.eval("status()");
         assert.equal($("activity").hidden, false, "activity remains until dismissed");
-        assert.equal($("activity-dismiss").textContent, running ? "Hide" : "Dismiss");
+        assert.equal($("activity-dismiss").textContent, running ? "Dismiss for now" : "Dismiss");
         if (running) {
           $("activity-dismiss").click();
           assert($("activity").hidden);
@@ -261,6 +261,18 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert.equal($("job-error").textContent, "Synthetic import failure");
       assert.equal($("message").textContent, "Labels saved locally.");
       window.eval('message("")');
+      simulatedJob = {id:"dates", kind:"Update photo dates", running:true, phase:"Applying capture dates",
+        detail:"45743 extracted", done:17, total:42, lastProgress:Math.floor(Date.now()/1000)-60};
+      await window.eval("status()");
+      assert.match($("job").textContent, /running · Applying capture dates.*17\/42 matches checked.*No progress reported/);
+      assert.equal($("progress").value, 17);
+      assert.equal($("progress").max, 42);
+      $("activity-dismiss").click();
+      assert($("activity").hidden);
+      simulatedJob = {...simulatedJob, running:false, phase:"", detail:"12 dates corrected"};
+      await window.eval("status()");
+      assert(!$("activity").hidden);
+      assert.match($("job").textContent, /finished · 12 dates corrected/);
     } finally {
       window.fetch = originalFetch;
     }

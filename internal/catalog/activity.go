@@ -19,6 +19,7 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	LastProgress int64            `json:"lastProgress,omitempty"`
 	Phase        string           `json:"phase,omitempty"`
 	Duplicate    *duplicatePrompt `json:"duplicate,omitempty"`
 	ID           string           `json:"id"`
@@ -108,6 +109,8 @@ func (a *App) activityLogger() *logging.Logger {
 func (a *App) setPhase(phase string) {
 	a.jobMu.Lock()
 	a.job.Phase = phase
+	a.job.Done, a.job.Total = 0, 0
+	a.job.LastProgress = time.Now().Unix()
 	a.jobMu.Unlock()
 	a.activityLogger().Info("[catalog] %s", phase)
 }

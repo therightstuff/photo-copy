@@ -106,6 +106,7 @@ func (a *App) objectKey(id string) string {
 
 func (a *App) progress(done, total int) {
 	a.jobMu.Lock()
+	a.job.LastProgress = time.Now().Unix()
 	a.job.Done = done
 	a.job.Total = total
 	a.jobMu.Unlock()

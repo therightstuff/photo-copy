@@ -170,6 +170,19 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   if (offset > lastOffset) return load(lastOffset, zoom, anchor);
   const scrollTop = result.offset === page.offset ? $("cards").scrollTop : 0;
   if (!replaying) $("change-feedback").textContent = "";
+  // A rotation changes only catalog metadata. Keep decoded photos on the
+  // page even when their local drive or cloud connection is unavailable.
+  const photos = new Map();
+  for (const [index, item] of page.items.entries()) {
+    const frame = $("cards").children[index]?.querySelector(".thumbnail");
+    if (frame?.querySelector("img")?.naturalWidth) photos.set(item.id, { frame, title: item.title });
+  }
+  function cardThumbnail(item) {
+    const photo = photos.get(item.id);
+    if (!photo || photo.title !== item.title) return thumbnail(item);
+    photo.frame.dataset.rotation = item.rotation || 0;
+    return photo.frame;
+  }
   page = result;
   videoObserver.disconnect();
   scale = zoom;
@@ -253,13 +266,13 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     name.addEventListener("click", () => edit([item.id]));
     if (scale > 1) {
       name.title = item.title;
-      card.append(top, thumbnail(item), name, review);
+      card.append(top, cardThumbnail(item), name, review);
       return card;
     }
     card.append(
       top,
       ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name) || isVideo(item)
-        ? [thumbnail(item)]
+        ? [cardThumbnail(item)]
         : []),
       name,
       node(
@@ -516,13 +529,20 @@ function edit(ids) {
 }
 function jobSummary(job) {
   let outcome = "finished";
-  if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase || "running";
+  if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase ? "running · " + job.phase : "running";
   else if (job.cancelled) outcome = "cancelled";
   else if (job.error) outcome = "failed";
   else if (job.warnings) outcome = "finished with warnings";
   const parts = [job.kind + " " + outcome];
   if (job.detail) parts.push(job.detail);
-  if (job.total && (!job.detail || (job.running && job.phase === "Checking capture dates"))) parts.push(job.done + "/" + job.total);
+  if (job.total && (job.running || !job.detail)) {
+    const unit = job.phase === "Applying capture dates" ? " matches checked" : "";
+    parts.push(job.done + "/" + job.total + unit);
+  }
+  if (job.running && job.lastProgress && !job.duplicate) {
+    const seconds = Math.floor(Date.now() / 1000) - job.lastProgress;
+    if (seconds >= 10) parts.push("No progress reported for " + seconds + "s");
+  }
   if (job.warnings) parts.push(job.warnings + (job.warnings === 1 ? " warning" : " warnings"));
   return parts.join(" · ");
 }
@@ -636,11 +656,12 @@ function renderActivity(job) {
   $("job").classList.toggle("error", !!job.error);
   $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");
   $("job-error").hidden = !$("job-error").textContent;
-  $("activity-dismiss").textContent = job.running ? "Hide" : "Dismiss";
+  $("activity-dismiss").textContent = job.running ? "Dismiss for now" : "Dismiss";
+  $("activity-dismiss").title = job.running ? "Keep working in the background and show the result when finished" : "Dismiss activity";
   $("poll-label").hidden = !job.running;
   $("progress").hidden = !job.running;
   $("progress").max = Math.max(1, job.total);
-  if (!job.total || (job.detail && job.phase !== "Checking capture dates")) $("progress").removeAttribute("value");
+  if (!job.total) $("progress").removeAttribute("value");
   else $("progress").value = job.done;
   if ($("job-details").open && (job.running || wasRunning)) updateLog?.(job);
 }

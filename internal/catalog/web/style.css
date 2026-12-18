@@ -305,6 +305,14 @@ button:disabled {
   overflow: auto;
   background: #f3f5f2;
 }
+/* On short or narrow screens the stacked header can hide the activity controls. */
+@media (max-width: 900px), (max-height: 740px) {
+  .page-header {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
 .activity-banner {
   position: static;
   background: #fff;
@@ -843,10 +851,9 @@ main:has(#gallery) {
 .media-frame[data-rotation="180"] :is(img, video) {
   transform: rotate(180deg);
 }
-.media-frame:is([data-rotation="90"], [data-rotation="270"]) {
+#preview .media-frame:is([data-rotation="90"], [data-rotation="270"]),
+.media-frame:is([data-rotation="90"], [data-rotation="270"]):fullscreen {
   container-type: size;
-  display: grid;
-  place-items: center;
 }
 #preview .media-frame:is([data-rotation="90"], [data-rotation="270"]):not(:fullscreen) {
   width: 100%;
@@ -854,16 +861,23 @@ main:has(#gallery) {
 }
 .media-frame:is([data-rotation="90"], [data-rotation="270"]) > :is(img, video) {
   position: absolute;
+  top: 50%;
+  left: 50%;
   width: 100cqh;
   height: 100cqw;
   max-width: none;
   max-height: none;
   margin: 0;
   object-fit: contain;
-  transform: rotate(90deg);
+  transform: translate(-50%, -50%) rotate(90deg);
 }
 .media-frame[data-rotation="270"] > :is(img, video) {
-  transform: rotate(-90deg);
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+/* Swap the 4:3 thumbnail axes without size containment on a grid child. */
+.thumbnail:is([data-rotation="90"], [data-rotation="270"]):not(:fullscreen) > :is(img, video) {
+  width: 75%;
+  height: calc(100% * 4 / 3);
 }
 
 .pagination .position {
