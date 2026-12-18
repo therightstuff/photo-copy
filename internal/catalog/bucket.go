@@ -16,6 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
+// StorageAccessNotice explains access and migration limits before setup.
+const StorageAccessNotice = "The bucket and table stay in your AWS account. Other apps can read or write them with the right IAM permissions. Photo Copy has no bulk export or transfer to another destination. Use AWS tools to migrate both media and metadata. External changes can leave the catalog out of sync."
+
 // BucketRequirements is shared by terminal setup, the web UI and validation errors.
 var BucketRequirements = []string{
 	"Dedicated general-purpose S3 bucket in the selected region and your default profile's AWS account.",

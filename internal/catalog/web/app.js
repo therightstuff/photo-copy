@@ -1435,6 +1435,7 @@ $("storage-form").addEventListener("submit", async (event) => {
     $("storage-proposal").textContent =
       `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}.`;
     $("storage-cost").textContent = plan.cost;
+    $("storage-access").textContent = plan.accessNotice;
     $("storage-policy").textContent = JSON.stringify(
       JSON.parse(plan.httpsPolicy),
       null,

@@ -75,7 +75,7 @@ func (s *StorageManager) Review(ctx context.Context, r StorageRequest) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
+	return map[string]any{"accessNotice": StorageAccessNotice, "httpsPolicy": policy, "id": id, "bucket": plan, "create": r.Create, "createTable": r.CreateTable, "profile": "default", "table": r.Table, "requirements": BucketRequirements, "cost": "DynamoDB on-demand storage, reads and writes incur AWS charges. S3 storage, requests and verification downloads incur AWS charges. Versioning retains older versions and increases storage usage."}, nil
 }
 
 // Apply consumes one reviewed proposal and schedules provisioning/validation, then connects the catalog.
