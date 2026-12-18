@@ -398,6 +398,24 @@ document.addEventListener("keydown", (event) => {
   document.fullscreenElement.querySelector(".fullscreen-toggle").click();
 });
 
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || event.target.isContentEditable ||
+      event.target.matches?.("input, textarea, select") ||
+      document.querySelector("dialog[open]:not(#editor)")) return;
+
+  const previous = event.key === "ArrowLeft";
+  const frame = document.fullscreenElement;
+  if (!frame && (!editor.open || $("edit-navigation").hidden)) return;
+  const button = frame
+    ? frame.querySelectorAll(".fullscreen-arrow")[previous ? 0 : 1]
+    : $(previous ? "edit-previous" : "edit-next");
+  if (!button) return;
+  event.preventDefault();
+  button.click();
+});
+
 function mediaActions(item, choose) {
   const group = node("div", undefined, "media-actions");
   const trigger = node("button", "⋮", "secondary");

@@ -64,6 +64,40 @@ async function test() {
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.reload();
+    async function checkFullscreenKeys(toggle) {
+      await toggle.click();
+      await page.waitForSelector(":fullscreen .fullscreen-arrow");
+      await page.keyboard.press("ArrowRight");
+      await page.waitForSelector(':fullscreen img[src="/api/media/1"]');
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForSelector(':fullscreen img[src="/api/media/0"]');
+      await page.click(":fullscreen .fullscreen-toggle");
+      await page.waitForSelector(":fullscreen", { state: "detached" });
+    }
+    await checkFullscreenKeys(page.locator(".thumbnail .fullscreen-toggle").first());
+    await page.locator(".media-name").first().click();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.textContent("#edit-title"), items[1].name);
+    for (const field of ["#media-title", "#media-description", "#category", "#tags"]) {
+      await page.focus(field);
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(await page.textContent("#edit-title"), items[1].name);
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await page.textContent("#edit-title"), items[1].name);
+      assert.equal(await page.evaluate(() => document.activeElement.id), field.slice(1));
+    }
+    await page.focus("#edit-previous");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.textContent("#edit-title"), items[0].name);
+    await checkFullscreenKeys(page.locator("#preview .fullscreen-toggle"));
+    await page.fill("#media-title", "Draft");
+    await page.focus("#edit-next");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector("#unsaved[open]");
+    await page.keyboard.press("ArrowRight");
+    await page.click("#keep-editing");
+    assert.equal(await page.inputValue("#media-title"), "Draft");
+    await page.click("#discard-editor");
     for (const last of [false, true]) {
       if (last) {
         await page.click("#last-top");
