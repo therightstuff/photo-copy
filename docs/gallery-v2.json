@@ -30,7 +30,6 @@
           "copy": "9007199254740993"
         }
       ],
-      "hasUnset": false,
       "warningCodes": [],
       "thumbnails": {
         "320": {
@@ -62,7 +61,6 @@
       "browsePK": "LIBRARY#personal#TRASH",
       "browseSK": "0001-01-01T00:00:00.000000000Z#2222222222222222222222222222222222222222222222222222222222222222",
       "albums": [],
-      "hasUnset": true,
       "warningCodes": [
         "date_unknown"
       ],
@@ -93,7 +91,6 @@
       "browsePK": "LIBRARY#personal#ACTIVE",
       "browseSK": "2025-12-31T22:30:00.123456789Z#3333333333333333333333333333333333333333333333333333333333333333",
       "albums": [],
-      "hasUnset": false,
       "warningCodes": [],
       "thumbnails": {
         "320": {
@@ -119,7 +116,6 @@
       "browsePK": "LIBRARY#personal#TRASH",
       "browseSK": "2025-12-31T22:30:00.123456789Z#4444444444444444444444444444444444444444444444444444444444444444",
       "albums": [],
-      "hasUnset": false,
       "warningCodes": [],
       "thumbnails": {
         "320": {
