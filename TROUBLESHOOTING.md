@@ -63,8 +63,12 @@ excerpt in the handover. These reads use the existing process and workspace.
    host job or reproducing its error in the devcontainer. Specify the expected
    evidence and any authorized actions. Treat diagnostic handovers as read-only
    unless the user has authorized changes to the affected environment.
-2. **Write and pass the handover.** Create a short Markdown file under
-   `handovers/` using the template below. The directory is ignored by Git.
+2. **Write and pass the handover.** Use the template below. Start the filename
+   and title with the creation timestamp in UTC and the receiving environment
+   and task. Use `handovers/YYYYMMDDTHHMMSSZ-environment-task.md`, for example
+   `handovers/20261218T163519Z-host-gallery-album-migration-verification.md`.
+   Check for collisions before writing. Keep the original prefix when adding
+   results. The directory is ignored by Git.
    Give the user the repository-relative path and which environment should run
    it. When both agents use the same bind-mounted checkout, the same relative
    path works for both. For separate checkouts, have the user pass the Markdown
@@ -87,7 +91,7 @@ excerpt in the handover. These reads use the existing process and workspace.
 ### Handover template
 
 ```markdown
-# Investigate <specific failure>
+# <YYYYMMDDTHHMMSSZ> · <Receiving environment and task>
 
 ## Goal and environment
 
