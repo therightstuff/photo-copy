@@ -1698,6 +1698,7 @@ $("storage-form").addEventListener("submit", async (event) => {
       `${plan.create ? "Create and configure" : "Check and use"} bucket ${plan.bucket.name} in ${plan.bucket.region}, AWS account ${plan.bucket.account}, using profile default. ${plan.createTable ? "Create on-demand catalog table" : "Use existing catalog table"}: ${plan.table}. Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`;
     $("storage-cost").textContent = plan.cost;
     $("storage-access").textContent = plan.accessNotice;
+    $("gallery-recommendation").hidden = plan.catalogVersion !== 2;
     $("storage-policy").textContent = JSON.stringify(
       JSON.parse(plan.httpsPolicy),
       null,

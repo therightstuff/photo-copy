@@ -49,6 +49,9 @@ func prepareLibraryBucket(cmd *cobra.Command, cfg *config.LibraryConfig, yes boo
 	}
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "AWS storage, requests and verification downloads are billable. Versioning retains older copies and increases storage usage. No completed media is automatically expired or archived.")
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), catalog.StorageAccessNotice)
+	if cfg.CatalogVersion == 2 {
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "We recommend s3-photo-gallery to browse and manage your v2 library in place. https://github.com/industrial-curiosity/s3-photo-gallery")
+	}
 	if !yes {
 		session, e := newSetupTerminal(cmd)
 		if e != nil {

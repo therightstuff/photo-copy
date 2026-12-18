@@ -703,6 +703,9 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     await until(() => $("storage-confirm").open, "review storage proposal");
     assert($("storage-proposal").textContent.includes("123456789012"));
     assert.match($("storage-proposal").textContent, /v2 for s3-photo-gallery/);
+    assert.equal($("gallery-recommendation").hidden, false);
+    assert.equal($("gallery-recommendation").querySelector("a").href,
+      "https://github.com/industrial-curiosity/s3-photo-gallery");
     assert.equal(
       JSON.parse(readFileSync(mock.state)).creates.length,
       0,
@@ -715,6 +718,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     submit("storage-form");
     await until(() => $("storage-confirm").open, "repeat review");
     assert.match($("storage-proposal").textContent, /v1 legacy/);
+    assert.equal($("gallery-recommendation").hidden, true);
     $("cancel-storage").click();
     assert.equal(JSON.parse(readFileSync(mock.state)).creates.length, 0);
     submit("storage-form");
