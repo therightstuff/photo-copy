@@ -189,12 +189,13 @@ async function scanDuplicates(query, signal) {
       buffer = lines.pop();
       for (const line of lines) {
         const record = JSON.parse(line);
+        if (record.error) throw new Error(record.error);
         if (!record.progress) return record;
-        const { checked, total, groups, skipped, file } = record.progress;
+        const { checked, total, cached, groups, skipped, file } = record.progress;
         bar.max = Math.max(1, total);
         bar.value = checked;
-        label = `Checked ${checked} of ${total} · ${groups} duplicate groups · ${skipped} skipped`;
-        detail = file ? "Checking content of " + file : "Sorting matching media";
+        label = `Checked ${checked} of ${total} · ${cached} cached · ${groups} duplicate groups · ${skipped} skipped`;
+        detail = file ? "Checking content of " + file : checked < total ? "Grouping cached matches" : "Sorting matching media";
         if (!$("duplicate-scan").hidden) render();
       }
       if (done) throw new Error("Duplicate scan ended before results arrived. Please retry.");

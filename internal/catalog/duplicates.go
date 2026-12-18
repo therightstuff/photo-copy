@@ -3,19 +3,89 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/briandeitte/photo-copy/internal/media"
+	bolt "go.etcd.io/bbolt"
 )
+
+// Change the version when media.PayloadHash changes which bytes it hashes.
+// Full-file IDs remain valid across path changes, edits to labels and reimports.
+const payloadBucket = "media-payload-v1"
+
+// lookupPayloads fills the requested IDs in one read transaction and removes misses.
+func (s *Store) lookupPayloads(ctx context.Context, keys map[string]string) error {
+	s.payloadMu.Lock()
+	defer s.payloadMu.Unlock()
+	return s.db.View(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket([]byte(payloadBucket))
+		for id := range keys {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			hash := s.pendingPayloads[id]
+			if hash == "" {
+				hash = string(bucket.Get([]byte(id)))
+			}
+			if validID(hash) {
+				keys[id] = hash
+			} else {
+				delete(keys, id)
+			}
+		}
+		return nil
+	})
+}
+
+// Share pending hashes with live gallery scans before a batch reaches disk.
+// Do not hold the cache lock or a database transaction while reading media.
+func (s *Store) cachePayload(id, hash string) error {
+	s.payloadMu.Lock()
+	defer s.payloadMu.Unlock()
+	s.pendingPayloads[id] = hash
+	if len(s.pendingPayloads) < 128 && time.Since(s.lastPayloadSave) < 2*time.Second {
+		return nil
+	}
+	return s.flushPayloadsLocked()
+}
+
+func (s *Store) flushPayloads() error {
+	s.payloadMu.Lock()
+	defer s.payloadMu.Unlock()
+	return s.flushPayloadsLocked()
+}
+
+func (s *Store) flushPayloadsLocked() error {
+	if len(s.pendingPayloads) == 0 {
+		return nil
+	}
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket([]byte(payloadBucket))
+		for id, hash := range s.pendingPayloads {
+			if err := bucket.Put([]byte(id), []byte(hash)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	clear(s.pendingPayloads)
+	s.lastPayloadSave = time.Now()
+	return nil
+}
 
 // The browser opts into newline-delimited progress records followed by
 // the usual gallery response. Other callers still receive a single object.
 type scanProgress struct {
 	Checked int    `json:"checked"`
 	Total   int    `json:"total"`
+	Cached  int    `json:"cached"`
 	Skipped int    `json:"skipped"`
 	Groups  int    `json:"groups"`
 	File    string `json:"file"`
@@ -39,21 +109,46 @@ func streamScan(w http.ResponseWriter) func(scanProgress) error {
 }
 
 // Group before pagination. The selected gallery sort breaks ties within a hash.
-func (a *App) duplicateGroups(ctx context.Context, items []Item, report func(scanProgress) error) ([]Item, error) {
+func (a *App) duplicateGroups(ctx context.Context, items []Item, keys map[string]string, report func(scanProgress) error) (result []Item, err error) {
+	select {
+	case a.scanGate <- struct{}{}:
+		defer func() { <-a.scanGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	for _, item := range items {
+		keys[item.ID] = ""
+	}
+	if err := a.store.lookupPayloads(ctx, keys); err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, a.store.flushPayloads()) }()
 	groups := make(map[string][]int)
 	var hashes []string
-	progress := scanProgress{Total: len(items)}
+	progress := scanProgress{Total: len(items), Cached: len(keys)}
 	for i, item := range items {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		key, cached := keys[item.ID]
 		if report != nil {
-			progress.Checked, progress.Groups, progress.File = i, len(hashes), item.Name
+			progress.Checked, progress.Groups, progress.File = i, len(hashes), ""
+			if !cached {
+				progress.File = item.Name
+			}
 			if err := report(progress); err != nil {
 				return nil, err
 			}
 		}
-		key := a.contentHash(ctx, item)
+		if !cached {
+			key = a.contentHash(ctx, item)
+			if key != "" {
+				keys[item.ID] = key
+				if err := a.store.cachePayload(item.ID, key); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if key == "" {
 			progress.Skipped++
 			continue
@@ -70,7 +165,7 @@ func (a *App) duplicateGroups(ctx context.Context, items []Item, report func(sca
 		}
 	}
 	slices.Sort(hashes)
-	result := []Item{}
+	result = []Item{}
 	for _, key := range hashes {
 		for _, i := range groups[key] {
 			result = append(result, items[i])
@@ -80,9 +175,6 @@ func (a *App) duplicateGroups(ctx context.Context, items []Item, report func(sca
 }
 
 func (a *App) contentHash(ctx context.Context, item Item) string {
-	if key, ok := a.payloads.Load(item.ID); ok {
-		return key.(string)
-	}
 	if len(item.Paths) == 0 {
 		return ""
 	}
@@ -110,7 +202,6 @@ func (a *App) contentHash(ctx context.Context, item Item) string {
 		if err := f.Close(); err != nil || readErr != nil {
 			continue
 		}
-		a.payloads.Store(item.ID, key)
 		return key
 	}
 	return ""

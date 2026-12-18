@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -46,7 +47,12 @@ type Item struct {
 }
 
 // Store is an exclusively locked, transactional local catalog.
-type Store struct{ db *bolt.DB }
+type Store struct {
+	db              *bolt.DB
+	payloadMu       sync.Mutex
+	pendingPayloads map[string]string
+	lastPayloadSave time.Time
+}
 
 // OpenStore opens or creates a private catalog bound to one destination.
 func OpenStore(dir, destination string) (*Store, error) {
@@ -73,7 +79,7 @@ func openStore(dir, destination string, defaultProfile bool) (*Store, error) {
 		if e = saveDestination(meta, destination, defaultProfile); e != nil {
 			return e
 		}
-		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary"} {
+		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary", payloadBucket} {
 			if _, e = tx.CreateBucketIfNotExists([]byte(name)); e != nil {
 				return e
 			}
@@ -102,7 +108,7 @@ func openStore(dir, destination string, defaultProfile bool) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db: db, pendingPayloads: make(map[string]string), lastPayloadSave: time.Now()}, nil
 }
 
 // Close releases the workspace lock.

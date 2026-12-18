@@ -33,7 +33,7 @@ type Options struct {
 // App coordinates serialized mutations and a durable local catalog.
 type App struct {
 	stateMu     sync.RWMutex
-	payloads    sync.Map // Full-file SHA-256 to media payload SHA-256.
+	scanGate    chan struct{} // Serialize scans so overlapping requests reuse completed work.
 	storage     *StorageManager
 	store       *Store
 	root        *os.Root
@@ -83,7 +83,7 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 		return nil, errors.Join(err, root.Close(), store.Close())
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	app := &App{store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}
+	app := &App{scanGate: make(chan struct{}, 1), store: store, root: root, cloud: cloud, opts: opts, ctx: ctx, cancel: cancel}
 	if len(jobs) > 0 {
 		app.job = jobs[0]
 	}
@@ -131,7 +131,8 @@ func (a *App) ImportTakeout(dir string) error {
 	})
 }
 
-func (a *App) discover(ctx context.Context) error {
+func (a *App) discover(ctx context.Context) (err error) {
+	defer func() { err = errors.Join(err, a.store.flushPayloads()) }()
 	return fs.WalkDir(a.root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -175,8 +176,15 @@ func (a *App) catalogFile(ctx context.Context, root *os.Root, path string) (Item
 	}
 	name := media.ImageName(filepath.Base(path), io.NewSectionReader(f, 0, 12))
 	id, size, readErr := hashReader(ctx, f)
+	if readErr != nil {
+		return Item{}, errors.Join(readErr, f.Close())
+	}
+	// The full-file ID lets us skip the extra payload pass on repeat imports.
+	if err := a.indexPayload(ctx, f, id, size); err != nil {
+		return Item{}, errors.Join(err, f.Close())
+	}
 	info, statErr := f.Stat()
-	if err := errors.Join(readErr, statErr, f.Close()); err != nil {
+	if err := errors.Join(statErr, f.Close()); err != nil {
 		return Item{}, err
 	}
 	item := Item{Asset: Asset{ID: id, Name: name, Title: name, Size: size, Date: info.ModTime(), Tags: []string{}, Key: a.objectKey(id), Revision: revision()}, Dirty: true}
@@ -184,6 +192,22 @@ func (a *App) catalogFile(ctx context.Context, root *os.Root, path string) (Item
 		item.Error = "Empty media file; re-export or replace the source before migration"
 	}
 	return item, nil
+}
+
+func (a *App) indexPayload(ctx context.Context, f *os.File, id string, size int64) error {
+	keys := map[string]string{id: ""}
+	if err := a.store.lookupPayloads(ctx, keys); err != nil {
+		return err
+	}
+	if keys[id] != "" {
+		return nil
+	}
+	hash, err := media.PayloadHash(ctx, f, size)
+	if err != nil || hash == "" {
+		// Unsupported or damaged media can still be imported and retried later.
+		return ctx.Err()
+	}
+	return a.store.cachePayload(id, hash)
 }
 
 const (

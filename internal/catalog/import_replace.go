@@ -69,7 +69,12 @@ func (a *App) importSelected(sourceID, mode string) error {
 	})
 }
 
-func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode string) error {
+func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode string) (err error) {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, a.store.flushPayloads())
+		}
+	}()
 	stage := ".takeout-" + revision()
 	if err := a.root.Mkdir(stage, 0700); err != nil {
 		return err
@@ -165,6 +170,9 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	}
 	moves, removed, err := a.importMoves(ctx, mode, stage, relative, items, collisions)
 	if err != nil {
+		return err
+	}
+	if err := a.store.flushPayloads(); err != nil {
 		return err
 	}
 	warnings, unresolved := 0, 0

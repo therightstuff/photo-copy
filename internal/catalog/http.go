@@ -422,15 +422,20 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var payloads map[string]string
 	if query.Get("status") == "duplicates" {
+		payloads = make(map[string]string, len(items))
 		var report func(scanProgress) error
 		if query.Get("progress") == "1" {
 			report = streamScan(w)
 		}
-		items, err = a.duplicateGroups(r.Context(), items, report)
+		items, err = a.duplicateGroups(r.Context(), items, payloads, report)
 		if err != nil {
+			const msg = "Duplicate scan interrupted. Check that the workspace is writable and has free space."
 			if report == nil {
-				http.Error(w, "Media scan interrupted", http.StatusRequestTimeout)
+				http.Error(w, msg, http.StatusInternalServerError)
+			} else if r.Context().Err() == nil {
+				writeJSON(w, map[string]string{"error": msg})
 			}
 			return
 		}
@@ -450,7 +455,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	if query.Get("status") == "duplicates" {
 		duplicateHashes = make(map[string]string, len(items))
 		for _, item := range items {
-			duplicateHashes[item.ID] = a.contentHash(r.Context(), item)
+			duplicateHashes[item.ID] = payloads[item.ID]
 		}
 	}
 	writeJSON(w, map[string]any{"duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})

@@ -142,7 +142,11 @@ not a multiuser or LAN server. Local processes can access the app.
    catalog entry even if they have different names or album paths.
    Choose **Status → Duplicates only (content)** to review local photos and
    videos with matching encoded media, even when names or metadata differ.
-   The first scan reads local files and caches hashes until the app closes.
+   Import calculates duplicate hashes and saves them in the workspace's
+   `catalog.db`. The first scan of an older library fills in missing hashes.
+   Completed hashes survive restarts and are reused for identical file bytes
+   across imports, even if the name or source changes. Unreadable files can
+   be retried later. Trash and filter changes update groups immediately.
    The progress bar shows how many items have been checked, duplicate groups
    found, skipped items, the current filename and elapsed time. Large videos
    can keep the count steady until the file finishes. **Stop scan** returns

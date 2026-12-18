@@ -611,10 +611,8 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 		if err := a.root.WriteFile(name, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		item, err := a.catalogFile(t.Context(), a.root, name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// Simulate an older catalog with no cached payloads.
+		item := Item{Asset: Asset{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), Name: filepath.Base(name), Size: int64(len(data))}}
 		item.Paths = []string{name}
 		item.Date = time.Unix(int64(10-n), 0)
 		items = append(items, item)
@@ -680,8 +678,8 @@ func TestHTTPDuplicatesOnly(t *testing.T) {
 		}
 		updates = append(updates, *record.Progress)
 	}
-	if len(updates) < 2 || updates[0].Checked != 0 || updates[0].File != "photo.jpg" ||
-		updates[len(updates)-1] != (scanProgress{Checked: 5, Total: 5, Groups: 1}) {
+	if len(updates) < 2 || updates[0].Checked != 0 || updates[0].File != "" ||
+		updates[len(updates)-1] != (scanProgress{Checked: 5, Total: 5, Cached: 5, Groups: 1}) {
 		t.Fatalf("unexpected progress: %+v", updates)
 	}
 	review("trash", 1)

@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -246,5 +247,77 @@ func TestHTTPImportCountsRepeatedFilesOnceAcrossFilters(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.WorkspaceTotal != 2 || page.Matched != want {
 			t.Fatalf("query %q: %s", query, w.Body)
 		}
+	}
+}
+
+func TestDuplicateHashesSurviveRestart(t *testing.T) {
+	for _, mode := range []string{"web", "resumable", "older workspace"} {
+		t.Run(mode, func(t *testing.T) {
+			opts := Options{Workspace: t.TempDir(), Library: "test"}
+			open := func() *App {
+				t.Helper()
+				a, err := Open(t.Context(), opts, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			a := open()
+			const host = "127.0.0.1:8787"
+			// The two PNGs have different text chunks and the same image data.
+			files := map[string]string{}
+			for _, name := range []string{"a", "b"} {
+				files[name+".png"] = "\x89PNG\r\n\x1a\n\x00\x00\x00\x01tEXt" + name + "aaaa\x00\x00\x00\x01IDAT@bbbb"
+			}
+			switch mode {
+			case "web":
+				settings, err := a.ConfigureSource("Photos", takeoutFixture(t, files))
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := request(a.Handler(host), "POST", "/api/import", host, "http://"+host, "", fmt.Sprintf(`{"sourceId":%q}`, settings.Active))
+				if w.Code != http.StatusAccepted {
+					t.Fatal(w.Body.String())
+				}
+			case "resumable":
+				if err := a.ImportTakeout(takeoutFixture(t, files)); err != nil {
+					t.Fatal(err)
+				}
+			case "older workspace":
+				for name, data := range files {
+					if err := a.root.WriteFile(name, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+					item := Item{Asset: Asset{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), Name: name, Size: int64(len(data))}, Paths: []string{name}}
+					if err := a.store.Put(item); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := listSortedItems(t, a, "?status=duplicates"); len(got) != 2 {
+					t.Fatalf("initial scan found %d cards", len(got))
+				}
+			}
+			waitJob(t, a)
+			if job := a.jobState(); job.Error != "" {
+				t.Fatal(job.Error)
+			}
+			if err := a.Close(); err != nil {
+				t.Fatal(err)
+			}
+			// No scan before restart in either import case. Without a durable
+			// cache the gallery cannot match the files after they go offline.
+			if err := os.Rename(filepath.Join(opts.Workspace, "media"), filepath.Join(opts.Workspace, "offline")); err != nil {
+				t.Fatal(err)
+			}
+			reopened := open()
+			t.Cleanup(func() {
+				if err := reopened.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			if got := listSortedItems(t, reopened, "?status=duplicates"); len(got) != 2 {
+				t.Fatalf("after restart found %d cards, want 2", len(got))
+			}
+		})
 	}
 }
