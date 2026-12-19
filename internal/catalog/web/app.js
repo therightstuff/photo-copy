@@ -7,7 +7,7 @@ let editingSelection = false;
 let lastFinishedJob = "";
 let timer;
 let busy = false;
-let migratingId;
+let migratingIds = new Set();
 let sourceSignature = "";
 let loadSequence = 0;
 let sorts = [{ field: "timestamp", direction: "desc" }];
@@ -154,17 +154,17 @@ async function restoreSelection(workspace) {
   try {
     const items = await api("selection", { ids, trashed });
     if (sequence !== loadSequence) return;
-    for (const item of items) if (item.id !== migratingId) selected.set(item.id, item);
+    for (const item of items) if (!migratingIds.has(item.id)) selected.set(item.id, item);
     saveSelection();
   } catch (error) {
     message("Could not restore selection: " + error.message, true);
   }
 }
 function selectableItems() {
-  return page.items.filter((item) => item.id !== migratingId);
+  return page.items.filter((item) => !migratingIds.has(item.id));
 }
 function setItemSelection(item, check, offset = page.offset) {
-  if (item.id === migratingId) {
+  if (migratingIds.has(item.id)) {
     check.checked = false;
     return;
   }
@@ -528,7 +528,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return card;
   });
   $("cards").replaceChildren(...cards);
-  updateMigratingCard(migratingId, true);
+  for (const id of migratingIds) updateMigratingCard(id, true);
   const target = anchor && cards[page.items.findIndex((item) => item.id === anchor)];
   $("cards").scrollTop = target ? target.offsetTop - cards[0].offsetTop : scrollTop;
   if (!cards.length)
@@ -691,7 +691,7 @@ function syncFullscreenSelection() {
   const check = $("fullscreen-select");
   if (!check) return;
   check.checked = selected.has(check.value);
-  check.disabled = check.value === migratingId;
+  check.disabled = migratingIds.has(check.value);
   const text = $("fullscreen-selection-text");
   const caption = check.disabled ? "migrating" : "Select item";
   if (text.textContent !== caption) text.textContent = caption;
@@ -1177,9 +1177,21 @@ $("activity-history").onclick = async () => {
 };
 
 
-// A status poll can advance migration without changing the gallery data.
+// A status poll can advance the queue without changing the gallery data.
+function setMigratingItems(ids) {
+  const previous = migratingIds;
+  migratingIds = new Set(ids);
+  for (const id of previous) {
+    if (!migratingIds.has(id)) updateMigratingCard(id, false);
+  }
+  for (const id of migratingIds) {
+    if (!previous.has(id)) updateMigratingCard(id, true);
+  }
+  if (ids.some(id => selected.has(id))) deselectItems(ids);
+  else selectionState();
+  if (editor.open) updateMigratingEditor();
+}
 function updateMigratingCard(id, locked) {
-  if (!id) return;
   const card = $("select-item-" + id)?.closest(".card");
   if (!card) return;
   card.classList.toggle("migrating", locked);
@@ -1199,7 +1211,7 @@ function suspendMedia(container) {
   for (const menu of container.querySelectorAll(".media-menu")) menu.hidePopover?.();
 }
 function updateMigratingEditor() {
-  const locked = editing.includes(migratingId);
+  const locked = editing.some(id => migratingIds.has(id));
   if (!locked && $("edit-migrating").hidden) return;
   $("edit-migrating").hidden = !locked;
   $("save-unsaved").disabled = locked;
@@ -1216,15 +1228,8 @@ async function status() {
   const s = await api("status");
   if (request !== statusRequest) return;
   busy = s.job.running === true;
-  const active = busy ? s.job.migratingId : undefined;
-  if (active !== migratingId) {
-    updateMigratingCard(migratingId, false);
-    migratingId = active;
-    if (active && selected.has(active)) deselectItems([active]);
-    syncFullscreenSelection();
-    updateMigratingCard(active, true);
-    if (editor.open) updateMigratingEditor();
-  }
+  const pending = busy ? s.job.migratingIds : null;
+  if (pending || migratingIds.size) setMigratingItems(pending || []);
   renderActivity(s.job);
   if (busy && !Number($("poll").value) && timer == null) schedule();
   showDuplicate(s.job.duplicate);
@@ -1666,7 +1671,7 @@ $("migrate").onclick = () =>
     const origin = selectionOrigin();
     await api("migrate", { ids });
     selectionReturn = origin;
-    deselectItems(ids);
+    setMigratingItems(ids);
     message("");
     await status();
   });
@@ -1922,7 +1927,7 @@ labelCombobox(category, () => page.categories, () => category.value.trim(), (val
 tags.addEventListener("input", updateTagList);
 labelCombobox(tags, () => page.tags, () => currentTag().text, completeTag);
 async function updateEditor(path, data, step = 0) {
-  if (editForm.inert || editing.includes(migratingId)) return;
+  if (editForm.inert || editing.some(id => migratingIds.has(id))) return;
   $("item-error").textContent = "";
   editForm.inert = true;
   try {

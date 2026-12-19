@@ -19,6 +19,8 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	// MigratingIDs includes the active file and all files still queued.
+	MigratingIDs []string         `json:"migratingIds,omitempty"`
 	MigratingID  string           `json:"migratingId,omitempty"`
 	FileProgress string           `json:"fileProgress,omitempty"`
 	LastProgress int64            `json:"lastProgress,omitempty"`
@@ -136,14 +138,17 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
-	return a.startLocked(kind, fn)
+	return a.startLocked(kind, nil, fn)
 }
 
 // startLocked transfers ownership of the operation gate to the job.
-func (a *App) startLocked(kind string, fn func(context.Context) error) error {
+func (a *App) startLocked(kind string, migratingIDs []string, fn func(context.Context) error) error {
 	now := time.Now().UTC()
 	a.jobMu.Lock()
-	a.job = Job{ID: fmt.Sprintf("%020d-%s", now.UnixNano(), revision()), Started: now, Kind: kind, Running: true}
+	a.job = Job{
+		ID: fmt.Sprintf("%020d-%s", now.UnixNano(), revision()), Started: now, Kind: kind, Running: true,
+		MigratingIDs: migratingIDs, Total: len(migratingIDs),
+	}
 	a.jobMu.Unlock()
 	a.wg.Add(1)
 	go func() {
@@ -167,6 +172,7 @@ func (a *App) startLocked(kind string, fn func(context.Context) error) error {
 		defer a.jobMu.Unlock()
 		a.job.Running = false
 		a.job.MigratingID = ""
+		a.job.MigratingIDs = nil
 		a.job.FileProgress = ""
 		a.job.Phase = ""
 		a.job.Cancelled = cancelled

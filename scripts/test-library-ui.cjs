@@ -718,13 +718,13 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
         $("cards").querySelectorAll(".media-name").length === 2,
       "second account media",
     );
-    // The active file can advance even when the items response is unchanged.
+    // The full queue must lock even when the items response is unchanged.
     const migrationStatus = await (await originalFetch("/api/status")).json();
     const migrationIds = [...$("cards").querySelectorAll(".select-item")].map(
       (input) => input.id.slice("select-item-".length));
     const cardFor = (id) => $("select-item-" + id).closest(".card");
     const [first, second] = migrationIds;
-    const job = { id: "live-migration", kind: "Migrate selection", running: true, total: 2, done: 0, migratingId: first };
+    const job = { id: "live-migration", kind: "Migrate selection", running: true, total: 2, done: 0, migratingId: first, migratingIds: [first, second] };
     window.fetch = (input, options) => input === "/api/status"
       ? Promise.resolve({ ok: true, json: async () => ({ ...migrationStatus, job: { ...job } }) })
       : originalFetch(input, options);
@@ -738,8 +738,13 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       assert(!$("edit-migrating").hidden && !$("close-editor").disabled);
       assert.equal(cardFor(first).querySelector(".badge.migrating").textContent, "migrating");
       assert([...cardFor(first).querySelectorAll("button, input")].every((el) => el.disabled));
-      assert(!cardFor(second).querySelector(".select-item").disabled);
+      assert.equal(cardFor(second).querySelector(".badge.migrating").textContent, "migrating");
+      assert([...cardFor(second).querySelectorAll("button, input")].every((el) => el.disabled));
+      assert($("select-page").disabled);
+      await window.eval("load()");
+      assert.equal($("cards").querySelectorAll(".card.migrating").length, 2);
       job.migratingId = second;
+      job.migratingIds = [second];
       await window.eval("status()");
       assert.equal($("media-title").value, "Draft");
       assert(!$("edit-select").disabled && $("edit-migrating").hidden);

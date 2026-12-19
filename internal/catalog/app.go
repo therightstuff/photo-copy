@@ -474,7 +474,8 @@ func (a *App) Migrate(ids []string) error {
 		names[n] = item.Name
 	}
 	a.changes.clear()
-	return a.startLocked("Migrate selection", func(ctx context.Context) error {
+	ids = slices.Clone(ids)
+	return a.startLocked("Migrate selection", ids, func(ctx context.Context) error {
 		log := a.activityLogger()
 		batch := log.Batch("[catalog] Migration", len(ids))
 		if c, ok := a.cloudClient().(*AWSCloud); ok {
@@ -497,6 +498,7 @@ func (a *App) Migrate(ids []string) error {
 			}
 			a.jobMu.Lock()
 			a.job.MigratingID = id
+			a.job.MigratingIDs = ids[n:]
 			a.jobMu.Unlock()
 			batch.Begin(names[n])
 			item, err := a.store.Get(id)

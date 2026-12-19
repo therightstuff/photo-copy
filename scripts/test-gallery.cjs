@@ -32,7 +32,8 @@ async function test() {
   window.fetch = async (input, options) => {
     const url = new URL(input, window.location.href);
     if (url.pathname === "/api/status" && job) {
-      return { ok: true, json: async () => ({ job, cloud: true }) };
+      const migratingIds = migration.ids.filter(id => !migrated.has(id));
+      return { ok: true, json: async () => ({ job: { ...job, migratingIds }, cloud: true }) };
     }
     if (url.pathname === "/api/sources") {
       return { ok: true, json: async () => ({ sources: [], active: "" }) };
@@ -122,10 +123,13 @@ async function test() {
   $("refresh").dataset.cloud = "yes";
   const migrationChecks = $("cards").querySelectorAll(".select-item");
   migrationChecks[0].click();
+  migrationChecks[2].click();
   $("migrate").click();
   migrationChecks[1].click();
   await afterRender(() => $("selected").textContent === "1 selected", "migration clears only submitted items");
-  assert.deepEqual(migration.ids, [itemID(0)]);
+  assert.deepEqual(migration.ids, [itemID(0), itemID(2)]);
+  assert(migrationChecks[0].disabled && migrationChecks[2].disabled, "lock the accepted batch before status arrives");
+  assert(!migrationChecks[1].disabled);
   assert(!migrationChecks[0].checked && migrationChecks[1].checked);
   assert.deepEqual(JSON.parse(window.sessionStorage.getItem(selectionKey)), [itemID(1)]);
   migrationChecks[1].click();
@@ -149,6 +153,7 @@ async function test() {
   $("migrate").click();
   await afterRender(() => $("selected").textContent === "0 selected", "migration accepted");
   assert.equal($("start").value, "41");
+  assert.equal($("cards").querySelectorAll(".card.migrating").length, 8, "lock queued items from the preceding page");
   migrated.add(migration.ids[0]);
   await window.pollStatus();
   assert.equal($("start").value, "9", "return on the first removal during migration");

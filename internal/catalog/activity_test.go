@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -322,8 +323,12 @@ func (c *pausedMigration) Ensure(ctx context.Context, asset Asset, file *os.File
 	switch asset.Name {
 	case "timeout.png":
 		return context.DeadlineExceeded
-	case "last.png":
-		close(c.waiting)
+	case "first.png", "last.png":
+		select {
+		case c.waiting <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 		select {
 		case <-c.resume:
 		case <-ctx.Done():
@@ -374,13 +379,27 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 		app.wg.Wait()
 		close(finished)
 	}()
-	select {
-	case <-c.waiting:
-	case <-finished:
-		t.Fatalf("migration exited early: %+v", app.jobState())
+	waitForFile := func() {
+		t.Helper()
+		select {
+		case <-c.waiting:
+		case <-finished:
+			t.Fatalf("migration exited early: %+v", app.jobState())
+		}
 	}
+	waitForFile()
 	var status struct{ Job Job }
 	read("/api/status", &status)
+	if status.Job.MigratingID != ids[0] || !slices.Equal(status.Job.MigratingIDs, ids) {
+		t.Fatalf("expected active and queued items: %+v", status.Job)
+	}
+	c.resume <- struct{}{}
+	waitForFile()
+	status.Job = Job{}
+	read("/api/status", &status)
+	if !slices.Equal(status.Job.MigratingIDs, ids[2:]) {
+		t.Fatalf("completed and failed items must leave the queue: %+v", status.Job)
+	}
 	const live = `[catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0`
 	if !status.Job.Running || status.Job.MigratingID != ids[2] || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.FileProgress != live {
 		t.Fatalf("live job: %+v", status.Job)
@@ -397,7 +416,7 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 	status.Job = Job{}
 	read("/api/status", &status)
 	const totals = "warnings=0 errors=1 successes=2 failures=1 skipped=0"
-	if status.Job.MigratingID != "" || status.Job.FileProgress != "" || status.Job.Error == "" || status.Job.Cancelled || !strings.Contains(status.Job.Detail, totals) || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
+	if len(status.Job.MigratingIDs) != 0 || status.Job.MigratingID != "" || status.Job.FileProgress != "" || status.Job.Error == "" || status.Job.Cancelled || !strings.Contains(status.Job.Detail, totals) || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
 		t.Fatalf("final: %+v\n%s", status.Job, text)
 	}
 }

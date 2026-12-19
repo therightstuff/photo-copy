@@ -147,6 +147,18 @@ func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 	if i.Migrated || i.Error == "" || len(c.objects) != 1 || len(c.records) != 0 {
 		t.Fatalf("partial state: %+v", i)
 	}
+	// Reopen the workspace after S3 succeeds but before retrying the catalog write.
+	if err := a.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(a.opts.Workspace, destination(a.opts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.store = reopened
+	if pending := onlyItem(t, a); pending.Migrated || pending.Error == "" {
+		t.Fatalf("lost pending state: %+v", pending)
+	}
 	c.saveErr = nil
 	if err := a.Migrate([]string{i.ID}); err != nil {
 		t.Fatal(err)
@@ -163,7 +175,6 @@ func TestMigrationResumesAfterDynamoFailureAndSurvivesRestart(t *testing.T) {
 	if err := a.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var err error
 	a.store, err = OpenStore(a.opts.Workspace, destination(a.opts))
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +305,7 @@ func TestCancellationSerializesOperationsAndCheckpoints(t *testing.T) {
 	}
 	a.cancel()
 	waitJob(t, a)
-	if job := a.jobState(); !job.Cancelled || job.Done != 0 || !strings.Contains(job.Detail, "errors=0 successes=0 failures=0") {
+	if job := a.jobState(); !job.Cancelled || len(job.MigratingIDs) != 0 || job.Done != 0 || !strings.Contains(job.Detail, "errors=0 successes=0 failures=0") {
 		t.Fatalf("cancelled migration: %+v", job)
 	}
 	i = onlyItem(t, a)

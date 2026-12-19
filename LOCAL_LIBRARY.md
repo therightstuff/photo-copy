@@ -665,8 +665,10 @@ multipart lifecycle removes abandoned upload parts after a crash.
 
 1. Configure storage through startup or the web interface, then import and categorize your export.
 2. Select one or more items and choose **Migrate selection**. You can optionally filter by **Ready for migration** first.
-   The current item turns grey and shows an orange **migrating** label. Its controls
-   are disabled and **Select page** skips it until migration advances. The gallery
+   All items in the accepted batch turn grey and show an orange **migrating**
+   label, including items waiting their turn. Their controls are disabled and
+   **Select page** skips them. Each item unlocks when its attempt finishes.
+   If the job stops early, the remaining items unlock too. The gallery
    checks migration status every two seconds when progress updates are set to Manual.
    The app cannot undo a migration. Moving items to Trash leaves cloud copies intact. Uploads use **STANDARD**
    storage regardless of the legacy CLI's Deep Archive default.
@@ -729,6 +731,21 @@ crash after an upload but before indexing can leave an unindexed S3 object;
 retrying from the original workspace adopts it after verification. Refresh reads
 DynamoDB rather than listing S3, so it cannot discover orphaned objects without
 local source records. Preserve your workspace and original exports.
+
+### Resume an interrupted migration
+
+1. Reopen the same workspace and check the connected destination. If credentials
+   expired, renew them on the host and use **Storage setup → Check AWS credentials**
+   to confirm the account. Wait for any running job to finish.
+2. Review **Needs attention** for failures, **Not migrated** for unfinished new
+   uploads, and **Unsynced changes** for edits to previously migrated items.
+   The workspace saves per-item checkpoints. The exact unfinished selection
+   does not survive an app restart, so these filters can include unrelated items.
+3. Select only the intended items and choose **Migrate selection**. The app
+   verifies and reuses matching S3 objects. If it reports a catalog conflict,
+   use **Refresh & verify cloud** and resolve the metadata before retrying.
+   This refresh reads every referenced object and can incur cloud costs.
+4. If only gallery previews are incomplete, use **Backfill gallery previews**.
 
 ## Preservation, cost, and limits
 
