@@ -402,7 +402,14 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
       readyLabel.append(ready, scale === 1 ? "Ready for migration" : "Ready");
       review.append(readyLabel);
     }
-    review.append(mediaActions(item, changeReview));
+    const frame = scale > 1 || /\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name) || isVideo(item)
+      ? cardThumbnail(item) : null;
+    const actions = mediaActions(item, changeReview);
+    if (frame) {
+      // A reused photo frame needs the current item's actions and Trash state.
+      frame.querySelector(".media-actions")?.remove();
+      frame.querySelector(".media-controls").prepend(actions);
+    } else review.append(actions);
     function changeReview(control, operation) {
       control.disabled = true;
       action(async () => {
@@ -425,14 +432,12 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     name.addEventListener("click", () => edit([item.id]));
     if (scale > 1) {
       name.title = item.title;
-      card.append(top, cardThumbnail(item), name, review);
+      card.append(top, frame, name, review);
       return card;
     }
     card.append(
       top,
-      ...(/\.(jpe?g|png|tiff?|gif|heic|webp)$/i.test(item.name) || isVideo(item)
-        ? [cardThumbnail(item)]
-        : []),
+      ...(frame ? [frame] : []),
       name,
       node(
         "p",
@@ -573,9 +578,10 @@ document.addEventListener("keydown", (event) => {
 
 function mediaActions(item, choose) {
   const group = node("div", undefined, "media-actions");
-  const trigger = node("button", "⋮", "secondary");
+  const trigger = node("button", "⋮", "secondary overlay-button");
   trigger.type = "button";
-  trigger.setAttribute("aria-label", "Media actions · " + item.title);
+  trigger.title = "Media actions · " + item.title;
+  trigger.setAttribute("aria-label", trigger.title);
   const menu = node("div", undefined, "media-menu");
   menu.popover = "auto";
   trigger.popoverTargetElement = menu;
@@ -669,9 +675,20 @@ function mediaFrame(item, media, thumbnail = false, existing) {
     preview.onclick = () => edit([item.id]);
     if (isVideo(item)) preview.append(node("span", "▶ Video", "video-label"));
     frame.append(preview);
+  } else {
+    // A quarter-turn swaps the intrinsic axes. Keep the overlay on the
+    // visible media even when navigation reuses the fullscreen frame.
+    frame.style.removeProperty("--rotated-ratio");
+    const video = media.tagName === "VIDEO";
+    media.addEventListener(video ? "loadedmetadata" : "load", () => {
+      if (media.parentNode !== frame) return;
+      const width = video ? media.videoWidth : media.naturalWidth;
+      const height = video ? media.videoHeight : media.naturalHeight;
+      if (width && height) frame.style.setProperty("--rotated-ratio", height / width);
+    });
   }
 
-  const toggle = node("button", undefined, "fullscreen-toggle");
+  const toggle = node("button", undefined, "fullscreen-toggle overlay-button");
   toggle.type = "button";
   function update() {
     const active = document.fullscreenElement === frame;
@@ -703,7 +720,9 @@ function mediaFrame(item, media, thumbnail = false, existing) {
     if (!document.fullscreenElement && (media.tagName === "IMG" || media.hasAttribute("src")))
       toggle.remove();
   });
-  frame.append(toggle);
+  const controls = node("div", undefined, "media-controls");
+  controls.append(toggle);
+  frame.append(controls);
   if (document.fullscreenElement === frame) frame.onfullscreenchange();
   return frame;
 }
@@ -808,16 +827,6 @@ function edit(ids, fromSelection = false) {
   $("edit-title").textContent = item
     ? item.name
     : `Edit ${ids.length} selected items`;
-  const actions = $("editor-actions");
-  actions.hidden = !item;
-  actions.replaceChildren();
-  if (item) {
-    actions.append(mediaActions(item, (_, operation) => {
-      if ((operation === "trash" || operation === "restore") && hasUnsavedChanges() &&
-          !window.confirm(changeLabels[operation] + " and discard unsaved edits?")) return;
-      action(() => updateEditor("review", { id: item.id, action: operation }));
-    }));
-  }
   $("media-details").hidden = !item;
   $("media-title").value = item?.title || "";
   $("media-title").placeholder = item?.name || "";
@@ -852,6 +861,11 @@ function edit(ids, fromSelection = false) {
   $("media-size").textContent = item ? ` · ${(item.size / 1048576).toFixed(1)} MB` : "";
   if (item) {
     const preview = mediaFrame(item, previewMedia(item), false, frame);
+    preview.querySelector(".media-controls").prepend(mediaActions(item, (_, operation) => {
+      if ((operation === "trash" || operation === "restore") && hasUnsavedChanges() &&
+          !window.confirm(changeLabels[operation] + " and discard unsaved edits?")) return;
+      action(() => updateEditor("review", { id: item.id, action: operation }));
+    }));
     if (!frame) $("preview").append(preview);
   }
   $("keep-local").hidden = !item?.conflict;

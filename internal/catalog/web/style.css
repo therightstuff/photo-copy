@@ -668,13 +668,10 @@ footer {
   margin-top: 12px;
   flex-wrap: wrap;
 }
-.media-actions {
+.review .media-actions {
   margin-left: auto;
 }
-#editor-actions {
-  margin-right: auto;
-}
-.media-actions > button {
+.review .media-actions > button {
   font-size: 1.15rem;
   padding: 5px 10px;
 }
@@ -701,6 +698,8 @@ footer {
 }
 #preview .media-frame {
   width: fit-content;
+  min-width: 84px;
+  min-height: 46px;
   max-width: 100%;
   margin: 20px auto;
 }
@@ -711,10 +710,18 @@ footer {
   border: none;
   padding: 0;
 }
-.fullscreen-toggle {
+.media-controls {
   position: absolute;
   top: 6px;
   right: 6px;
+  display: flex;
+  gap: 4px;
+}
+.media-frame:fullscreen .media-actions {
+  display: none;
+}
+.media-controls .overlay-button {
+  color: white;
   width: 34px;
   min-height: 34px;
   padding: 0;
@@ -723,13 +730,21 @@ footer {
   font-size: 23px;
   line-height: 1;
 }
-.fullscreen-toggle:hover {
+.media-controls .overlay-button:hover {
   background: #192f35;
 }
-.cards[data-scale="4"] .thumbnail:not(:fullscreen) .fullscreen-toggle {
+.cards[data-scale="4"] .thumbnail:not(:fullscreen) .media-controls {
   top: 2px;
   right: 2px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  max-width: calc(100% - 4px);
+  gap: 2px;
+}
+.cards[data-scale="4"] .thumbnail:not(:fullscreen) .media-controls .overlay-button {
   width: 24px;
+  max-width: 100%;
   min-height: 24px;
   font-size: 18px;
 }
@@ -845,7 +860,7 @@ main:has(#gallery) {
   margin: 0;
   gap: 2px;
 }
-.cards:not([data-scale="1"]) .media-actions > button {
+.cards:not([data-scale="1"]) .review .media-actions > button {
   padding: 0 4px;
   min-height: 26px;
   font-size: 0.85rem;
@@ -907,8 +922,9 @@ main:has(#gallery) {
   container-type: size;
 }
 #preview .media-frame:is([data-rotation="90"], [data-rotation="270"]):not(:fullscreen) {
-  width: 100%;
-  height: 300px;
+  width: min(100%, calc(300px * var(--rotated-ratio, 1)));
+  max-height: 300px;
+  aspect-ratio: var(--rotated-ratio, 1);
 }
 .media-frame:is([data-rotation="90"], [data-rotation="270"]) > :is(img, video) {
   position: absolute;

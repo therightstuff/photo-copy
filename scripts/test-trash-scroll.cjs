@@ -10,7 +10,7 @@ async function test() {
     const page = await browser.newPage();
     await page.route("http://localhost/**", route => {
       const path = new URL(route.request().url()).pathname;
-      const files = {"/":"index.html", "/app.js":"app.js", "/picker.js":"picker.js", "/style.css":"style.css"};
+      const files = {"/":"index.html", "/app.js":"app.js", "/clipboard.js":"clipboard.js", "/picker.js":"picker.js", "/style.css":"style.css"};
       if (files[path]) return route.fulfill({
         contentType: path === "/" ? "text/html" : path.endsWith("css") ? "text/css" : "text/javascript",
         body: asset(files[path]),
@@ -32,7 +32,7 @@ async function test() {
         "/api/sources": { sources: [], active: "" },
         "/api/items": {
           items: items.slice(offset, offset + limit), total: items.length, matched: items.length,
-          offset, limit, tags: [], categories: [],
+          offset, limit, albums: [], tags: [], categories: [],
         },
       };
       return route.fulfill({ json: replies[path] || {} });
@@ -110,7 +110,7 @@ async function test() {
       assert(before > 0);
       const title = await card.textContent();
       await card.click();
-      await page.click("#editor-actions .media-actions > button");
+      await page.click("#preview .media-controls .media-actions > button");
       await page.getByRole("button", { name: "Move to Trash", exact: true }).click();
       await page.getByText(title, { exact: true }).waitFor({ state: "detached" });
       assert.equal(await position(), before, last ? "last page" : "first page");

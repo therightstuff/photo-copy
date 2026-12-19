@@ -206,7 +206,7 @@ not a multiuser or LAN server. Local processes can access the app.
    **Select item** in the editor updates the selection immediately, even if
    you discard your edits.
    Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
-   Open **⋮** on a card or at the bottom left of its editor. **Rotate left**
+   Open **⋮** next to fullscreen in the upper-right corner of the thumbnail or editor preview. **Rotate left**
    and **Rotate right** turn photos and videos 90° per click. The catalog
    saves the rotation immediately and syncs it as metadata on migration.
    Original files stay unchanged. **Move to Trash** hides

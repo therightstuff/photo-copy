@@ -10,7 +10,7 @@ async function test() {
     const page = await browser.newPage();
     await page.route("http://localhost/**", route => {
       const path = new URL(route.request().url()).pathname;
-      const files = {"/":"index.html", "/app.js":"app.js", "/picker.js":"picker.js", "/style.css":"style.css"};
+      const files = {"/":"index.html", "/app.js":"app.js", "/clipboard.js":"clipboard.js", "/picker.js":"picker.js", "/style.css":"style.css"};
       if (files[path]) return route.fulfill({
         contentType: path === "/" ? "text/html" : path.endsWith("css") ? "text/css" : "text/javascript",
         body: asset(files[path]),
@@ -27,13 +27,31 @@ async function test() {
         "/api/status": {job:{}, library:"test"},
         "/api/sources": {sources:[], active:""},
         "/api/items": {items:[{id:"1", name:"a.jpg", title:"Photo", rotation, date:"2024-01-01"}],
-          total:1, matched:1, offset:0, limit:40, tags:[], categories:[]},
+          total:1, matched:1, offset:0, limit:40, albums:[], tags:[], categories:[]},
       };
       return route.fulfill({json: replies[path] || {}});
     });
     let rotation = 0;
     await page.goto("http://localhost/");
     page.setDefaultTimeout(4000);
+    async function checkControls(frame, edge) {
+      // Resizing can repaginate the grid. Measure all three boxes in one layout.
+      const { box, actions, toggle, title } = await frame.evaluate(el => {
+        const menu = el.querySelector(".media-actions > button");
+        return {
+          box: el.getBoundingClientRect().toJSON(),
+          actions: menu.getBoundingClientRect().toJSON(),
+          toggle: el.querySelector(".fullscreen-toggle").getBoundingClientRect().toJSON(),
+          title: menu.title,
+        };
+      });
+      assert(actions.width >= 16 && toggle.width >= 16);
+      assert(actions.x >= box.x && actions.x + actions.width < toggle.x);
+      assert.equal(actions.y, toggle.y);
+      assert(Math.abs(actions.y - box.y - edge) <= 1);
+      assert(Math.abs(box.x + box.width - toggle.x - toggle.width - edge) <= 1);
+      assert.equal(title, "Media actions · Photo");
+    }
     for (const scale of [1, 2, 4]) {
       if (scale > 1) await page.click("#smaller");
       await page.waitForSelector(`.cards[data-scale="${scale}"] .thumbnail`);
@@ -41,6 +59,7 @@ async function test() {
         await el.decode();
         window.originalPhoto = el;
       });
+      await checkControls(page.locator(".thumbnail"), scale === 4 ? 2 : 6);
       for (const [direction, angle] of [["left",270],["right",0],["right",90],["left",0]]) {
         await page.click(".card .media-actions > button");
         await page.getByText("Rotate " + direction, {exact:true}).click();
@@ -56,6 +75,25 @@ async function test() {
           assert(Math.abs(box[edge]-media[edge]) <= 3, JSON.stringify({scale,angle,box,media}));
       }
     }
+    for (const width of [390, 561, 901, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await checkControls(page.locator(".thumbnail"), 2);
+    }
+    await page.click(".media-name");
+    await page.locator("#preview img").evaluate(img => img.decode());
+    await page.fill("#media-title", "Draft");
+    for (const angle of [0, 90, 180, 270]) {
+      const frame = page.locator(`#preview .media-frame[data-rotation="${angle}"]`);
+      await frame.waitFor();
+      await checkControls(frame, 6);
+      const box = await frame.boundingBox();
+      const ratio = angle % 180 ? 180 / 320 : 320 / 180;
+      assert(Math.abs(box.width - box.height * ratio) < 1, JSON.stringify({ angle, box }));
+      assert.equal(await page.inputValue("#media-title"), "Draft");
+      await frame.locator(".media-actions > button").click();
+      await page.getByRole("button", { name: "Rotate right", exact: true }).click();
+    }
+    await page.waitForSelector('#preview .media-frame[data-rotation="0"]');
   } finally {
     await browser.close();
   }

@@ -457,7 +457,9 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     $("discard-editor").click();
     assert(!$("editor").open && !$("unsaved").open);
     thumbnailImage.dispatchEvent(new window.Event("error"));
-    assert.equal(thumbnail.textContent, "Preview unavailable");
+    assert.equal(thumbnail.firstElementChild.textContent, "Preview unavailable");
+    assert(!thumbnail.querySelector(".fullscreen-toggle"));
+    assert(thumbnail.querySelector(".media-actions > button"), "actions survive a missing preview");
     const realFetch = window.fetch;
     const sourceStatus = await (await window.fetch("/api/status")).json();
     assert.equal(sourceStatus.takeoutDirectory, path.join(root, "takeout"));

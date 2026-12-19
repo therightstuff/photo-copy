@@ -49,7 +49,10 @@ async function test() {
       if (editing) card.querySelector(".open-preview").click();
       const frame = editing ? editor.querySelector(".media-frame") : card;
       assert.equal(frame.dataset.rotation, card === cards[0] ? "90" : "270");
-      const container = editing ? editor : card.closest(".card");
+      const container = frame.querySelector(".media-controls");
+      assert(container.querySelector(".fullscreen-toggle"));
+      assert.equal(container.querySelector(".media-actions > button").title,
+        "Media actions · " + (card === cards[0] ? "photo.png" : "clip.mp4"));
       assert.deepEqual(Array.from(container.querySelectorAll(".media-menu button"), b => b.textContent),
         ["Rotate left", "Rotate right", "Move to Trash"]);
       const toggle = frame.querySelector(".fullscreen-toggle");
