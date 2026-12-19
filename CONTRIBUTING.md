@@ -11,12 +11,9 @@ See [AGENTS.md](AGENTS.md#architecture) for architecture details.
 Use **Dev Containers: Reopen in Container** in VS Code. The image includes the
 compiler, linter, Python script-test runner, and system rclone. Toolchain images
 are pinned by digest in `.devcontainer/Dockerfile`; review and update those pins
-when updating the development environment. See [shared AI agent state](#shared-ai-agent-state)
-before opening the container. VS Code forwards the host SSH agent for Git.
-Private SSH keys and the Docker socket stay on the host. The Linux container
-does not support Photos.app uploads.
+when updating the development environment. The Linux container does not support
+Photos.app uploads.
 
-The extension list is in [devcontainer.json](.devcontainer/devcontainer.json).
 Named Docker volumes `photo-copy-vscode-server` and
 `photo-copy-vscode-server-insiders` persist `/home/developer/.vscode-server` and
 `/home/developer/.vscode-server-insiders`, respectively. This retains installed
@@ -26,31 +23,34 @@ Keep these volumes when removing or rebuilding the container; deleting a volume
 removes its cached installations. VS Code and extension updates can still require
 new downloads.
 
-### Shared AI agent state
+### Local configuration
 
-Check the `mounts` array in [devcontainer.json](.devcontainer/devcontainer.json)
-for the exact host directories shared with the container. Create the host
-directories referenced by the home-directory bind mounts before opening the
-project. These mounts are read/write. Use them only with trusted checkouts.
+The shared [.devcontainer.json](.devcontainer.json) uses named caches and
+leaves extensions and Git authentication settings to the developer.
+Run `python3 scripts/configure-devcontainer.py --help` on the host, then
+run the script with any combination of these options.
 
-An AI agent using a mounted directory can share configuration, history and
-file-based credentials with the host. Changes in either environment, including
-credential refreshes and sign-outs, can affect the other. The image does not
-seed host credentials. Keep these files out of the repository. The verification
-script uses synthetic fixtures for these mounts.
+| Option | Effect |
+| --- | --- |
+| `--git-graph` | Install Git Graph. |
+| `--codex-extension` | Install the Codex extension. |
+| `--ssh-only` | Disable VS Code Git prompts for an existing [SSH setup](#host-git-over-ssh). This leaves remote URLs and keys unchanged. |
+| `--share-agents` | Mount the host's `~/.agents` read/write, including personal skills. |
+| `--share-codex` | Mount the host's `~/.codex` read/write, including history, settings and file-based credentials. |
 
-The mounts do not expose macOS Keychain. Check your agent's credential storage
-settings before changing them. A keychain-only login, a revoked session or an
-account policy may require a separate sign-in inside the container.
+Enable sharing only for trusted checkouts on a local Docker host with
+`HOME` set and the selected directories already present. Container processes
+can read and change the shared files. Login refreshes and sign-outs can
+affect the host. The mounts do not expose macOS Keychain.
 
-Use **Dev Containers:
-Rebuild Container** to apply the mounts and extension list. New VS Code volumes
-populate their caches on first connection; existing files in an old container's
-unmounted server directory are not migrated automatically. This configuration
-assumes a local Docker host where the host home directory is accessible.
+The generated `.devcontainer/devcontainer.json` takes precedence over the
+shared file and is ignored by Git. To pick up updated shared settings, rerun
+the generator with `--replace` and every option you want to keep. Remove the
+generated file to return to shared defaults. Reopen the folder and run
+**Dev Containers: Rebuild Container** after changes. Existing extensions may
+remain in the named volumes.
 
-These settings follow the current [named-volume guidance](https://code.visualstudio.com/remote/advancedcontainers/improve-performance)
-and [VS Code extension configuration](https://containers.dev/supporting#visual-studio-code).
+### Verification
 
 ```bash
 # Inside the container
@@ -64,6 +64,33 @@ scripts/verify-container.sh focused
 The host wrapper mounts Git metadata read-only for verification and does not
 forward credentials. Both wrappers stop on failure. Tests use temporary fixtures
 and local mock servers; no real accounts are required.
+
+### Optional Claude pre-commit checks
+
+The upstream [Claude check](.claude/hooks/pre-commit.sh) is available for
+trusted checkouts. Registration is local to each developer. To opt in, merge
+the following into `.claude/settings.local.json` without replacing existing
+hooks. The script checks Bash tool input for the words `git` and `commit`,
+so it can also run for commands that mention both words.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-commit.sh",
+            "statusMessage": "Running lint and tests before commit..."
+          }
+        ]
+      }
+    ]
+  }
+}
+```
 
 ## Host Git over SSH
 

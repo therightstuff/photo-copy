@@ -1,7 +1,55 @@
-"""Verify runner arguments cannot silently widen the selected check set."""
+"""Check local devcontainer generation and verification runner arguments."""
 from pathlib import Path
+import json
+import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+
+
+class DevcontainerTests(unittest.TestCase):
+    def test_local_options_are_independent(self):
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            local = workspace / ".devcontainer/devcontainer.json"
+            local.parent.mkdir()
+            script = workspace / "scripts/configure-devcontainer.py"
+            script.parent.mkdir()
+            shutil.copy(root / "scripts" / script.name, script)
+            shared = workspace / ".devcontainer.json"
+            shutil.copy(root / shared.name, shared)
+            base = json.loads(shared.read_text())
+            self.assertTrue(all("type=volume" in mount for mount in base["mounts"]))
+            self.assertNotIn("customizations", base)
+            self.assertNotIn("remoteEnv", base)
+
+            def generate(*flags):
+                subprocess.run([sys.executable, str(script), *flags], check=True, capture_output=True)
+                return json.loads(local.read_text())
+
+            first = generate("--share-agents", "--git-graph")
+            self.assertEqual(first["mounts"], base["mounts"] + [
+                "source=${localEnv:HOME}/.agents,target=/home/developer/.agents,type=bind"])
+            self.assertEqual(first["customizations"]["vscode"], {"extensions": ["mhutchie.git-graph"]})
+            self.assertNotIn("remoteEnv", first)
+            with self.assertRaises(subprocess.CalledProcessError):
+                generate("--share-codex")
+            self.assertEqual(json.loads(local.read_text()), first)
+            second = generate("--replace", "--share-codex", "--codex-extension", "--ssh-only")
+            self.assertEqual(second["mounts"], base["mounts"] + [
+                "source=${localEnv:HOME}/.codex,target=/home/developer/.codex,type=bind"])
+            self.assertEqual(second["customizations"]["vscode"]["extensions"], ["openai.chatgpt"])
+            self.assertFalse(second["customizations"]["vscode"]["settings"]["git.useIntegratedAskPass"])
+            self.assertEqual(second["remoteEnv"], {"GIT_ASKPASS": "/bin/false"})
+            plain = generate("--replace")
+            for key in ("dockerfile", "context"):
+                self.assertEqual((local.parent / plain["build"][key]).resolve(),
+                                 (workspace / base["build"][key]).resolve())
+            plain["build"] = base["build"]
+            self.assertEqual(plain, base)
+            self.assertEqual(json.loads(shared.read_text()), base)
 
 
 class VerifyArgumentsTests(unittest.TestCase):

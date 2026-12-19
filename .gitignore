@@ -15,3 +15,9 @@ dist/
 
 # Local communication with agents outside the workspace
 /handovers/
+
+# Optional local settings generated from .devcontainer.json
+/.devcontainer/devcontainer.json
+
+# Personal Claude hooks and settings
+/.claude/settings.local.json

@@ -1,8 +1,9 @@
 # AGENTS.md
 
-## Always build before reporting work complete
+## Verify changes that affect the host application
 
-After every piece of work, run `scripts/build-host.sh` inside the devcontainer
+When changes affect the executable, its embedded assets or its build process,
+run `scripts/build-host.sh` inside the devcontainer
 from the final checkout. Rebuild the requested or saved host target and every
 existing host target in `dist/`. Use explicit OS and architecture arguments
 with a temporary `PHOTO_COPY_CONFIG_DIR` for additional targets to preserve
@@ -15,24 +16,13 @@ binary built by `scripts/verify.sh` does not satisfy this requirement. If a
 host build or verification fails, resolve it or report the blocker before
 claiming completion.
 
-## Keep changes and commits within the requested project scope
+## Project scope
 
-For reviews, analysis, and lessons for personal skills, return the results in
-chat by default. Only write those results into this repository when the user
-explicitly requests that destination. A review alone requires no commit.
+Return reviews and analysis in chat unless the user requests a repository
+artifact. Keep unrelated changes out of commits and preserve staged work.
 
-After each loop of requested project changes, commit only the changes you
-made for that task so roborev can review them. Preserve unrelated working
-tree and staged changes, including changes left by a soft reset. If the user
-asks to leave work uncommitted, respect that request.
-
-## Troubleshoot and hand over across environments
-
-Use the [troubleshooting guide](TROUBLESHOOTING.md) to diagnose failed jobs and
-decide which checks belong on the host or in the devcontainer. If the task
-requires access this session lacks, finish the independent checks, then use the
-[handover protocol](TROUBLESHOOTING.md#hand-over-between-the-host-and-the-devcontainer).
-Give the user the local handover path and the environment for the receiving agent.
+Use the [troubleshooting guide](TROUBLESHOOTING.md) to diagnose failed jobs
+and distinguish checks on the host from checks in the devcontainer.
 
 ## Build & Run
 
@@ -57,7 +47,7 @@ go test ./internal/cli/ -tags integration    # run integration tests
 
 Always run `golangci-lint run ./...` and `go test ./...` after making code changes, before committing. Fix any lint errors or test failures before proceeding.
 
-Automatic AI agent execution hooks are disabled. Run `scripts/verify-container.sh` from the host or `scripts/verify.sh` inside the devcontainer before committing. Never enable repository hooks automatically when inspecting an untrusted clone.
+Automatic AI agent execution hooks are disabled by default. Run `scripts/verify-container.sh` from the host or `scripts/verify.sh` inside the devcontainer before committing. Never enable repository hooks automatically when inspecting an untrusted clone.
 
 ## Go Coding Standards
 

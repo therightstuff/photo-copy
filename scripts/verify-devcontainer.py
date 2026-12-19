@@ -2,7 +2,9 @@
 """Check configured editor persistence and agent mount access in disposable containers."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -18,9 +20,16 @@ def docker(*args):
 
 
 def main():
-    config = json.loads((ROOT / ".devcontainer/devcontainer.json").read_text())
-    if "openai.chatgpt" not in config["customizations"]["vscode"].get("extensions", []):
-        raise RuntimeError("Codex is missing from the devcontainer extension list")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "scripts").mkdir()
+        (root / ".devcontainer").mkdir()
+        generator = Path("scripts/configure-devcontainer.py")
+        shutil.copy(ROOT / generator, root / generator)
+        shutil.copy(ROOT / ".devcontainer.json", root)
+        subprocess.run([sys.executable, str(root / generator), "--share-codex", "--share-agents",
+                        "--codex-extension", "--git-graph", "--ssh-only"], check=True)
+        config = json.loads((root / ".devcontainer/devcontainer.json").read_text())
     remote_env = config.get("remoteEnv", {})
     for variable in ("SSH_AUTH_SOCK", "GIT_CONFIG_GLOBAL"):
         if variable in remote_env:

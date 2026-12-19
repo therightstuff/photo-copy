@@ -27,14 +27,21 @@ Open this repository in VS Code and run **Dev Containers: Reopen in Container**.
 The container includes Go 1.25, golangci-lint, and a system-installed rclone.
 It runs as a non-root user, mounts this checkout, and uses dedicated Go caches.
 Named volumes preserve installed VS Code extensions and server state across
-rebuilds. The container also shares selected AI agent directories with your
-host, including any file-based credentials they contain. Review the
-[shared AI agent state](CONTRIBUTING.md#shared-ai-agent-state) before opening
-the container. Apply changes with **Dev Containers: Rebuild Container**.
-No host photo-library or Docker-socket mounts are configured.
-VS Code can forward your host SSH agent for Git authentication and copy your
-host Git configuration. Private SSH key files stay on the host. See
-[SSH setup](CONTRIBUTING.md#host-git-over-ssh) before rebuilding.
+rebuilds. The default configuration leaves Git authentication to your editor
+and keeps host AI agent directories, photo libraries and the Docker socket
+outside the container.
+
+For personal settings, we recommend running the configuration generator on
+the host before reopening the folder. For example, to install Git Graph and
+the Codex extension, run
+
+```bash
+python3 scripts/configure-devcontainer.py --git-graph --codex-extension
+```
+
+See [local configuration](CONTRIBUTING.md#local-configuration) for optional
+read/write mounts, Git prompt settings and how to return to the defaults.
+VS Code can forward your host SSH agent. See [SSH setup](CONTRIBUTING.md#host-git-over-ssh).
 No setup or tests run automatically when the container starts.
 
 Inside the container:

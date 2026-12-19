@@ -1,0 +1,21 @@
+{
+  "name": "photo-copy",
+  "build": {
+    "dockerfile": ".devcontainer/Dockerfile",
+    "context": "."
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/photo-copy,type=bind",
+  "workspaceFolder": "/workspaces/photo-copy",
+  "remoteUser": "developer",
+  "containerUser": "developer",
+  "runArgs": [
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges"
+  ],
+  "mounts": [
+    "source=photo-copy-go-modules,target=/home/developer/go,type=volume",
+    "source=photo-copy-go-build,target=/home/developer/.cache/go-build,type=volume",
+    "source=photo-copy-vscode-server,target=/home/developer/.vscode-server,type=volume",
+    "source=photo-copy-vscode-server-insiders,target=/home/developer/.vscode-server-insiders,type=volume"
+  ]
+}
