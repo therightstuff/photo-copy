@@ -143,7 +143,7 @@ func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
 	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 	if c.version == 2 {
-		return c.saveGallery(ctx, &Item{Asset: a, CloudRevision: expected}, nil, "")
+		return c.saveGallery(ctx, &Item{Asset: a, CloudRevision: expected}, nil, "", nil)
 	}
 	data, err := json.Marshal(a)
 	if err != nil {
@@ -173,6 +173,10 @@ func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
 
 // List retrieves every page in this library's strongly consistent base-table query.
 func (c *AWSCloud) List(ctx context.Context, fn func(Asset) error) error {
+	return c.listRecords(ctx, func(a Asset, _ record) error { return fn(a) })
+}
+
+func (c *AWSCloud) listRecords(ctx context.Context, fn func(Asset, record) error) error {
 	if c.version != 0 {
 		if err := c.checkFormat(ctx); err != nil {
 			return err
@@ -211,7 +215,7 @@ func (c *AWSCloud) List(ctx context.Context, fn func(Asset) error) error {
 					return fmt.Errorf("invalid v2 media record")
 				}
 			}
-			if err = fn(a); err != nil {
+			if err = fn(a, item); err != nil {
 				return err
 			}
 		}

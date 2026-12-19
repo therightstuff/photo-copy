@@ -486,9 +486,17 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 				payload = ""
 			}
 		}
-		call, cancel := context.WithTimeout(ctx, metadataTimeout)
-		defer cancel()
-		err = gallery.saveGallery(call, item, verified, payload)
+		err = gallery.saveGallery(ctx, item, verified, payload, func(row record) {
+			if len(outstanding(row)) == 0 {
+				return
+			}
+			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f); previewErr != nil {
+				a.jobMu.Lock()
+				a.job.Warnings++
+				a.jobMu.Unlock()
+				a.activityLogger().Warn("[catalog] Gallery previews incomplete for %s: %v. Run Backfill gallery previews to retry.", item.Name, previewErr)
+			}
+		})
 	} else {
 		err = a.cloudClient().Save(ctx, item.Asset, item.CloudRevision)
 	}

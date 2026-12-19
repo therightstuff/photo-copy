@@ -16,6 +16,10 @@ func TestOpenRepairsJPEGWarningAndPreviewsHEIC(t *testing.T) {
 	if err := heic.Encode(&data, image.NewRGBA(image.Rect(0, 0, 64, 64))); err != nil {
 		t.Fatal(err)
 	}
+	poster, err := decodePreview(data.Bytes(), "original.jpg")
+	if err != nil || poster.Bounds().Size() != image.Pt(64, 64) {
+		t.Fatalf("mislabeled gallery HEIC: %v", err)
+	}
 	opts := Options{Workspace: t.TempDir(), Library: "test"}
 	a, err := Open(t.Context(), opts, nil)
 	if err != nil {

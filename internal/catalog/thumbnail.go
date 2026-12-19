@@ -1,0 +1,169 @@
+package catalog
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+
+	"github.com/HugoSmits86/nativewebp"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
+	"github.com/briandeitte/photo-copy/internal/media"
+	"github.com/disintegration/imaging"
+	"github.com/gen2brain/h265/heic"
+	"golang.org/x/image/webp"
+)
+
+var errPosterTool = errors.New("install FFmpeg on the host PATH for video posters")
+
+func decodePreview(data []byte, name string) (image.Image, error) {
+	source := func() io.Reader { return bytes.NewReader(data) }
+	if media.ImageName("image.jpg", source()) == "image.heic" || strings.HasSuffix(strings.ToLower(name), ".heic") {
+		return heic.Decode(source(), heic.Options{AutoRotate: true, FrameSizeLimit: 50_000_000, Threads: 2})
+	}
+	cfg, _, err := image.DecodeConfig(source())
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > 50_000_000/cfg.Height {
+		return nil, fmt.Errorf("invalid or oversized image dimensions")
+	}
+	return imaging.Decode(source(), imaging.AutoOrientation(true))
+}
+
+// Use a seekable file for movies with an index at the end. Restrict input to
+// supported movie containers so a playlist cannot direct FFmpeg to other URLs.
+func videoPoster(ctx context.Context, f *os.File) (image.Image, error) {
+	tool, err := hostTool("ffmpeg")
+	if err != nil {
+		return nil, errPosterTool
+	}
+	for _, second := range []string{"1", "0"} {
+		cmd := exec.CommandContext(ctx, tool, "-nostdin", "-v", "error",
+			"-protocol_whitelist", "file",
+			"-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,avi,matroska,webm",
+			"-i", f.Name(), "-ss", second, "-frames:v", "1",
+			"-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",
+			"-f", "image2pipe", "-c:v", "png", "pipe:1")
+		data, runErr := cmd.Output()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if runErr == nil && len(data) > 0 {
+			return png.Decode(bytes.NewReader(data))
+		}
+	}
+	return nil, errors.New("FFmpeg could not decode a video poster")
+}
+
+func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string) (record, error) {
+	limit, err := strconv.Atoi(width)
+	if err != nil {
+		return nil, err
+	}
+	scaled := imaging.Fit(img, limit, limit, imaging.Linear)
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err = nativewebp.Encode(&buf, scaled, nil); err != nil {
+		return nil, err
+	}
+	cfg, err := webp.DecodeConfig(bytes.NewReader(buf.Bytes()))
+	if err != nil || cfg.Width != scaled.Bounds().Dx() || cfg.Height != scaled.Bounds().Dy() {
+		return nil, errors.New("invalid encoded WebP dimensions")
+	}
+	key := strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
+	digest := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(buf.Bytes()),
+		ContentType: aws.String("image/webp"), IfNoneMatch: aws.String("*"),
+		Metadata: map[string]string{"sha256": digest},
+	})
+	if err != nil {
+		var api smithy.APIError
+		if !errors.As(err, &api) || (api.ErrorCode() != "PreconditionFailed" && api.ErrorCode() != "ConditionalRequestConflict") {
+			return nil, err
+		}
+	}
+	// A lost response or interrupted catalog save can leave an object at this key.
+	// Only identical bytes may be adopted. Never overwrite a different recipe.
+	if err = c.Verify(ctx, Asset{Key: key, ID: digest, Size: int64(buf.Len())}); err != nil {
+		return nil, err
+	}
+	return record{"recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(cfg.Width)), "height": numAttr(uint64(cfg.Height)), "sha256": strAttr(digest)}, nil
+}
+
+func outstanding(row record) []string {
+	thumbs, _ := row["thumbnails"].(*dt.AttributeValueMemberM)
+	var widths []string
+	for _, width := range []string{"320", "1280"} {
+		if thumbs != nil && thumbs.Value[width] != nil {
+			entry, ok := thumbs.Value[width].(*dt.AttributeValueMemberM)
+			if !ok {
+				continue
+			}
+			recipe, err := attrNumber(entry.Value, "recipe")
+			if err != nil || recipe != 1 {
+				continue
+			}
+			status := attrText(entry.Value, "status")
+			retry, _ := entry.Value["retryable"].(*dt.AttributeValueMemberBOOL)
+			retryable := status == "error" && retry != nil && retry.Value
+			if status != "pending" && !retryable {
+				continue
+			}
+		}
+		widths = append(widths, width)
+	}
+	return widths
+}
+
+func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, img image.Image, decodeErr error) error {
+	widths := outstanding(row)
+	if len(widths) == 0 {
+		return nil
+	}
+	thumbs, ok := row["thumbnails"].(*dt.AttributeValueMemberM)
+	if !ok {
+		if row["thumbnails"] != nil {
+			return errors.New("invalid thumbnail map")
+		}
+		thumbs = &dt.AttributeValueMemberM{Value: record{}}
+		row["thumbnails"] = thumbs
+	}
+
+	var failures []error
+	for _, width := range widths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var result record
+		err := decodeErr
+		code := "unsupported_media"
+		if errors.Is(err, errPosterTool) {
+			code = "poster_tool_missing"
+		}
+		if err == nil {
+			result, err = c.publishPreview(ctx, asset, img, width)
+			code = "preview_publish_failed"
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%spx: %w", width, err))
+			result = record{"recipe": numAttr(1), "status": strAttr("error"), "code": strAttr(code), "retryable": &dt.AttributeValueMemberBOOL{Value: true}}
+		}
+		thumbs.Value[width] = &dt.AttributeValueMemberM{Value: result}
+	}
+	return errors.Join(failures...)
+}

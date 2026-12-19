@@ -102,7 +102,8 @@ func TestGalleryMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitJob(t, app)
-	if !onlyItem(t, app).Migrated || writes.Load() != 1 {
+	// The synthetic source is not decodable. Keep the original and flag its previews.
+	if app.jobState().Warnings != 1 || app.jobState().Error != "" || !onlyItem(t, app).Migrated || writes.Load() != 1 {
 		t.Fatalf("migration failed: %+v %+v", app.jobState(), onlyItem(t, app))
 	}
 	changed.Store(true)

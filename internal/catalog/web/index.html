@@ -140,7 +140,7 @@
               </div>
               <p class="note" id="format-help">Use a separate v2 table for
                 <a href="https://github.com/industrial-curiosity/s3-photo-gallery" target="_blank" rel="noopener noreferrer">s3-photo-gallery</a>.
-                Previews remain pending. Choose v1 for legacy tables. Connecting a workspace fixes its destination and format.</p>
+                Migration generates WebP previews. Video posters need FFmpeg. Choose v1 for legacy tables. Connecting a workspace fixes its destination and format.</p>
             </div>
             <dl class="storage-grid storage-current" hidden>
               <div><dt>Table name</dt><dd><span id="current-table" data-copy-label="table name"></span></dd></div>
@@ -426,11 +426,16 @@
             <p id="freshness">Local catalog · cloud is refreshed on request.</p>
           </div>
           <div class="inline">
+            <button id="backfill" class="secondary" hidden>Backfill gallery previews</button>
             <button id="reload" class="secondary">Reload catalog</button
             ><button id="refresh" class="secondary">
               Refresh & verify cloud
             </button>
           </div>
+        </div>
+        <div id="poster-tools" hidden>
+          <span id="poster-help"></span>
+          <button id="install-ffmpeg" class="secondary" hidden>Install FFmpeg</button>
         </div>
         <p class="note">
           Cloud refresh downloads indexed media to verify its content. Cloud

@@ -25,6 +25,7 @@ func (a *App) Handler(host string) http.Handler {
 	a.storageRoutes(mux)
 	a.sourceRoutes(mux)
 	a.activityRoutes(mux)
+	a.previewRoutes(mux)
 	mux.HandleFunc("GET /setup.html", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusTemporaryRedirect) })
 	mux.HandleFunc("GET /api/items", a.list)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -34,7 +35,7 @@ func (a *App) Handler(host string) http.Handler {
 			return
 		}
 		opts, cloud := a.storageSnapshot()
-		writeJSON(w, map[string]any{"takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
+		writeJSON(w, map[string]any{"posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
 	})
 	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
 		source, err := a.selectedSource()

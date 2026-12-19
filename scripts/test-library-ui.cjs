@@ -797,6 +797,37 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("enable-backups").hidden, true);
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.equal($("gallery-setup").hidden, !gallery);
+    assert.equal($("backfill").hidden, !gallery);
+    if (gallery) {
+      const fetchBefore = window.fetch;
+      const confirmBefore = window.confirm;
+      const actions = [];
+      const hostStatus = await (await fetchBefore("/api/status")).json();
+      hostStatus.posterInstaller = { name: "Homebrew" };
+      window.fetch = (path, options) => {
+        if (path === "/api/status") return Promise.resolve(Response.json(hostStatus));
+        if (!path.startsWith("/api/previews/")) return fetchBefore(path, options);
+        actions.push([path, JSON.parse(options.body)]);
+        return Promise.resolve(new Response("{}"));
+      };
+      $("reload").click();
+      await until(() => $("install-ffmpeg").dataset.installer === "Homebrew", "Mac installer offer");
+      assert(!$("poster-tools").hidden && !$("install-ffmpeg").hidden);
+      window.confirm = () => false;
+      $("install-ffmpeg").click();
+      $("backfill").click();
+      assert.deepEqual(actions, []);
+      window.confirm = text => text.includes("charges");
+      $("backfill").click();
+      assert.deepEqual(actions, [["/api/previews/backfill", { confirm: true }]]);
+      window.confirm = text => text.includes("Homebrew");
+      hostStatus.posterInstaller = null;
+      $("install-ffmpeg").click();
+      assert.deepEqual(actions[1], ["/api/previews/install", { installer: "Homebrew" }]);
+      await until(() => $("poster-tools").hidden, "installer dismissed after verification");
+      window.confirm = confirmBefore;
+      window.fetch = fetchBefore;
+    }
     if (gallery) {
       await until(() => !$("gallery-output").hidden, "automatic v2 configuration");
       assert.equal($("gallery-values").closest("details"), $("storage-disclosure"));

@@ -275,10 +275,39 @@ For a v2 trial select **Create a new on-demand table**. Photo Copy creates a
 deletion-protected table with a KEYS_ONLY Browse index and initializes CONTROL
 for the selected library. Existing v2 tables must already have the active
 index and a ready CONTROL record. Keep legacy writers out of the v2 table.
-V2 adds verified album memberships, available payload hashes, pending preview
-entries, independent cloud Trash, category and tag indexes, and a change log.
-The producer does not yet generate gallery previews. Keep bulk migration on
-hold until both writers and access restrictions pass an isolated rehearsal.
+V2 adds verified album memberships, available payload hashes, WebP previews,
+independent cloud Trash, category and tag indexes, and a change log. Keep bulk
+migration on hold until both writers and access restrictions pass an isolated
+rehearsal.
+
+**Gallery previews for new and existing items**
+
+1. Grant Photo Copy GetObject and PutObject for both sizes under
+   `<prefix>/<library>/thumbnails/v1/<media-id>/` as shown in the
+   [v2 policy example](infra/catalog-v2-policy.example.json). Give the gallery
+   read access to these private objects. Existing media-only permissions
+   may need updating.
+2. For videos, open **Browse & organize**. If FFmpeg is missing, choose
+   **Install FFmpeg** and confirm the installer. Photo Copy uses Homebrew
+   on macOS, WinGet on Windows, or apt-get or dnf with pkexec on Linux.
+   Check **Activity** for the result and the launching terminal for installer
+   output. If no supported installer is available, install FFmpeg on the
+   computer running Photo Copy and restart the app with FFmpeg on PATH.
+   Photos need no external tool. Still images are limited to 64 MiB and
+   50 million pixels for preview generation.
+3. New v2 migrations generate 320 and 1280 pixel WebP files, preserving
+   aspect ratio without enlarging small images. The app tries a video frame
+   at one second, then the first frame. It verifies each uploaded file by
+   SHA-256 before publishing its dimensions and ready status. A failed
+   preview leaves the original migrated with a warning in **Activity**.
+4. For earlier migrations or retries, choose **Backfill gallery previews**
+   and confirm the potential charges. This checks the entire connected v2
+   library, including cloud Trash, and skips ready sizes. It uses verified
+   local copies first and downloads missing originals from S3 as needed.
+   Allow temporary disk space for one video. Originals are never re-uploaded
+   by backfill. Check **Activity** for counts and errors, then refresh the
+   gallery. Repeating the action retries incomplete sizes. A different object
+   at the same key fails verification and is never overwritten.
 
 Use a dedicated private, general-purpose S3 bucket (create one through the app
 or supply your own) and a DynamoDB table in the same region. Web Storage setup

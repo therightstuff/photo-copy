@@ -11,7 +11,7 @@ const { window } = new JSDOM(asset("index.html"), {
 const $ = (id) => window.document.getElementById(id);
 window.IntersectionObserver = class { disconnect() {} };
 const catalogPage = {
-  total: 81, tags: [], categories: [], firstYear: 1998, lastYear: 2024,
+  total: 81, albums: [], tags: [], categories: [], firstYear: 1998, lastYear: 2024,
   items: [{ id: "1", title: "Photo", date: "2020-01-01", size: 500 }],
 };
 
@@ -45,7 +45,7 @@ async function test() {
       }),
     };
   };
-  window.eval(asset("app.js") + "\nObject.assign(window, { restoreView, load, pageSize });");
+  window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, load, pageSize });");
   window.restoreView("test");
   await window.load(0);
   assert.equal($("filters").elements.after.min, "1998-01-01");

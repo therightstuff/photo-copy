@@ -967,6 +967,16 @@ async function status() {
   const showGallery = s.cloud && s.catalogVersion === 2;
   if (showGallery && $("gallery-setup").hidden && $("storage-disclosure").open) loadGalleryConfig();
   $("gallery-setup").hidden = !showGallery;
+  $("backfill").hidden = !showGallery;
+  $("backfill").disabled = busy;
+  const installer = s.posterInstaller?.name;
+  $("poster-tools").hidden = !showGallery || !s.posterInstaller;
+  $("poster-help").textContent = installer
+    ? "Video previews need FFmpeg. Photo previews work without it."
+    : "Video previews need FFmpeg. Install it on this computer and add it to PATH, or install Homebrew on macOS to enable installation here.";
+  $("install-ffmpeg").hidden = !installer;
+  $("install-ffmpeg").disabled = busy;
+  $("install-ffmpeg").dataset.installer = installer || "";
   for (const el of document.querySelectorAll(".storage-setup-fields")) el.hidden = !!s.cloud;
   for (const el of document.querySelectorAll(".storage-current")) el.hidden = !s.cloud;
   $("catalog-version").disabled = !!s.cloud || busy;
@@ -1245,6 +1255,19 @@ $("reload").onclick = () =>
   action(async () => {
     await status();
     await load();
+  });
+$("install-ffmpeg").onclick = () =>
+  action(async () => {
+    const installer = $("install-ffmpeg").dataset.installer;
+    if (!installer || !window.confirm(`Install FFmpeg and its dependencies on this computer using ${installer}? You may need to approve a system prompt. After installation, run Backfill gallery previews for existing videos.`)) return;
+    await api("previews/install", { installer });
+    await status();
+  });
+$("backfill").onclick = () =>
+  action(async () => {
+    if (!window.confirm("Generate missing gallery previews across this library, including cloud Trash? Photo Copy uses verified local files first and downloads other originals from S3. Cloud requests, storage and data transfer may incur charges.")) return;
+    await api("previews/backfill", { confirm: true });
+    await status();
   });
 $("refresh").onclick = () =>
   action(async () => {
@@ -2057,7 +2080,7 @@ $("storage-form").addEventListener("submit", async (event) => {
       copyValue("bucket name", plan.bucket.name),
       node("br"), plan.createTable ? "Create on-demand catalog table " : "Use existing catalog table ",
       copyValue("table name", plan.table), node("br"),
-      `Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (previews pending)" : "v1 legacy"}.`,
+      `Migration format: ${plan.catalogVersion === 2 ? "v2 for s3-photo-gallery (WebP previews)" : "v1 legacy"}.`,
     );
     $("storage-backup-review").textContent = plan.backupDays
       ? `Enable paid DynamoDB point-in-time recovery for ${plan.table} with a recovery window of ${plan.backupDays} days if disabled. Existing recovery settings will be preserved. S3 media is separate.`

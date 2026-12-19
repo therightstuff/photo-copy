@@ -208,7 +208,7 @@ func galleryData(row record, i Item) (string, Asset, error) {
 	return string(data), old, err
 }
 
-func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, payload string) error {
+func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, payload string, previews func(record)) error {
 	i := *item
 	if !validID(i.ID) || i.Revision == "" {
 		return fmt.Errorf("invalid gallery ID or revision")
@@ -243,10 +243,12 @@ func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, 
 		if !reflect.DeepEqual(old, i.Asset) {
 			return fmt.Errorf("revision reused for different metadata")
 		}
-		if i.CloudRevision != i.Revision || (reflect.DeepEqual(row["albums"], albums) && (payload == "" || payload == attrText(row, "payloadHash"))) {
+		needsPreviews := previews != nil && len(outstanding(row)) > 0
+		samePayload := payload == "" || payload == attrText(row, "payloadHash")
+		if i.CloudRevision != i.Revision || (!needsPreviews && reflect.DeepEqual(row["albums"], albums) && samePayload) {
 			return c.checkFormat(ctx)
 		}
-		// A reimport can contribute albums without changing portable metadata.
+		// Albums and preview status changes also need a fresh gallery revision.
 		i.Revision = revision()
 		item.Revision = i.Revision
 		data, old, err = galleryData(row, i)
@@ -296,6 +298,15 @@ func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, 
 	row["revision"] = strAttr(i.Revision)
 	row["browsePK"] = strAttr(state)
 	row["browseSK"] = strAttr(i.Date.UTC().Format("2006-01-02T15:04:05.000000000Z") + "#" + i.ID)
+	if previews != nil {
+		previews(row)
+	}
+	return c.commitGallery(ctx, i, old, row)
+}
+
+func (c *AWSCloud) commitGallery(ctx context.Context, i Item, old Asset, row record) error {
+	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
+	defer cancel()
 	for attempt := 0; attempt < 6; attempt++ {
 		control, n, err := c.control(ctx)
 		if err != nil {
