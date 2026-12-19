@@ -208,6 +208,9 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		if mode == repairJPEGs && date.Source == google.TakeoutUploadDate && !slices.ContainsFunc(item.Warnings, unverifiedDate) {
 			return nil
 		}
+		if date.Source == google.TakeoutSidecarDate {
+			item.GoogleCorrection = &date.Time
+		}
 		if staged != nil {
 			for _, path := range item.Paths {
 				if !strings.HasPrefix(filepath.ToSlash(path), sourcePrefix) {
@@ -227,9 +230,6 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			return nil
 		}
 		item.Date = date.Time
-		if mode == googleDates {
-			item.GoogleCorrection = &date.Time
-		}
 		if staged != nil {
 			staged[id] = item
 		}

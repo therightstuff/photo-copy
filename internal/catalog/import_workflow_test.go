@@ -321,3 +321,44 @@ func TestDuplicateHashesSurviveRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPCombineAppliesGoogleDates(t *testing.T) {
+	const host = "127.0.0.1:8787"
+	a := openTest(t, nil)
+	h := a.Handler(host)
+	post := func(route, body string) {
+		t.Helper()
+		w := request(h, "POST", "/api/import"+route, host, "http://"+host, "", body)
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Body)
+		}
+	}
+	start := func(mode string, files map[string]string) {
+		t.Helper()
+		settings, err := a.ConfigureSource(mode, takeoutFixture(t, files))
+		if err != nil {
+			t.Fatal(err)
+		}
+		post("", fmt.Sprintf(`{"sourceId":%q,"mode":%q}`, settings.Active, mode))
+	}
+	const name = "IMG_20150506_070809.png"
+	start("clean", map[string]string{name: "scan"})
+	waitJob(t, a)
+	original := onlyItem(t, a)
+	if original.Date.Year() != 2015 {
+		t.Fatal(original.Date)
+	}
+	prompt := make(chan struct{}, 1)
+	a.onDuplicate = func() { prompt <- struct{}{} }
+	start("combine", map[string]string{name: "scan", name + ".json": `{"photoTakenTime":{"timestamp":"345124800"},"creationTime":{"timestamp":"1600000000"}}`})
+	<-prompt
+	post("/choice", fmt.Sprintf(`{"id":%q,"choice":"rename"}`, a.jobState().Duplicate.ID))
+	waitJob(t, a)
+	if err := a.jobState().Error; err != "" {
+		t.Fatal(err)
+	}
+	got := listSortedItems(t, a, "?status=google-dates&after=1980-12-08&before=1980-12-08")
+	if len(got) != 1 || got[0].ID != original.ID || len(got[0].Paths) != 2 {
+		t.Fatalf("expected one updated record for both copies: %+v", got)
+	}
+}

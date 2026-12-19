@@ -66,7 +66,7 @@ Build the host executable **inside the devcontainer**, then run it directly on
 macOS, Linux, or Windows. The embedded web UI imports Takeout ZIPs, remembers your
 titles, descriptions, tags and categories, lets you migrate selected batches to S3 + DynamoDB, and
 browses a reconciled cloud catalog. AWS credentials stay on the host.
-Import checks and corrects capture dates automatically and saves duplicate hashes in the local workspace. Choose **Status → Duplicates only (content)** to group matches outside Trash. Older libraries calculate missing hashes on first use. When the workspace contains data, choose **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
+Import checks and corrects capture dates automatically and saves duplicate hashes in the local workspace. Select two cards and choose **Mark as duplicates** to link them locally. Choose **Status → Duplicates only** to review manual links and content matches outside Trash. Both pagination bars offer **Auto**, **20**, **50** or **100** items per page. Older libraries calculate missing hashes on first use. When the workspace contains data, choose **Clean import** to replace the entire local library, **Combine imports** to decide whether to replace or rename duplicates, or **Cancel**. Review files without reliable capture dates under **Import warnings**.
 
 Bare app launches offer web setup or terminal prompts and remember your choices.
 Use `serve --web` to choose the workspace in the browser, or `serve --configure`
@@ -329,7 +329,7 @@ Flickr and Google Takeout downloads preserve original dates and embed metadata.
 - Title, description, and tags embedded as XMP (Dublin Core) into JPEG and MP4/MOV files. HTML in descriptions is stripped to plain text.
 
 **Google Takeout downloads:**
-- Photo file times prefer Google's `photoTakenTime` over JPEG EXIF `DateTimeOriginal` and camera filenames, except for likely upload times. In an existing web workspace, select the export and choose **Use Google Photos dates** to update matching catalog dates. MP4/MOV files use the sidecar date, falling back to the movie header and filename. Google creation time and ZIP entry time are last resorts. The web importer also compares JPEG copies to recover capture dates when Google appears to have recorded an upload time.
+- Photo file times prefer Google's `photoTakenTime` over JPEG EXIF `DateTimeOriginal` and camera filenames, except for likely upload times. The web app applies these dates during import. Choose **Status → Google Photos dates** to review them. MP4/MOV files use the sidecar date, falling back to the movie header and filename. Google creation time and ZIP entry time are last resorts. The web importer also compares JPEG copies to recover capture dates when Google appears to have recorded an upload time.
 - Title and description from JSON sidecars embedded as XMP into JPEG and MP4/MOV files.
 
 `--no-metadata` leaves downloaded files unmodified during Flickr and Google Takeout downloads — skips XMP embedding, container timestamp updates, and filesystem timestamp restoration.

@@ -919,6 +919,17 @@ main:has(#gallery) {
   height: calc(100% * 4 / 3);
 }
 
+.pagination .page-size {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+.page-size select {
+  width: auto;
+  padding: 4px;
+}
 .pagination .position {
   flex: 0 1 24rem;
   text-align: center;
@@ -942,7 +953,7 @@ main:has(#gallery) {
   padding: 0;
   cursor: pointer;
 }
-@media (max-width: 680px) {
+@media (max-width: 800px) {
   .pagination { flex-wrap: wrap; }
   .pagination .position { order: -1; flex-basis: 100%; }
   .pagination button { padding: 4px; }

@@ -39,7 +39,9 @@ type Item struct {
 	Warnings      []string `json:"warnings,omitempty"`
 	Paths         []string `json:"paths"`
 	CloudRevision string   `json:"cloudRevision"`
-	// GoogleCorrection records the last date applied by the catalog-only Google update.
+	// ManualDuplicates holds workspace-local links to other catalog IDs.
+	ManualDuplicates []string `json:"manualDuplicates,omitempty"`
+	// GoogleCorrection records the date supplied by a trusted Takeout sidecar.
 	GoogleCorrection *time.Time `json:"googleCorrection,omitempty"`
 	DateEdited       bool       `json:"dateEdited,omitempty"`
 	Edited           bool       `json:"edited"`

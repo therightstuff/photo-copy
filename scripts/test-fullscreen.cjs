@@ -6,7 +6,7 @@ const { join } = require("node:path");
 const { JSDOM } = require("jsdom");
 
 const asset = (name) => readFileSync(join(__dirname, "../internal/catalog/web", name), "utf8");
-const { window } = new JSDOM(asset("index.html"), { runScripts: "outside-only" });
+const { window } = new JSDOM(asset("index.html"), { url: "http://localhost/", runScripts: "outside-only" });
 const { document } = window;
 window.IntersectionObserver = class {
   observe() {}
@@ -30,11 +30,15 @@ async function test() {
   }));
   window.fetch = async (url) => {
     if (!url.startsWith("/api/items?")) return new Promise(() => {});
+    const limit = Number(new URL(url, window.location.href).searchParams.get("limit"));
+    assert.equal(limit, 20);
     return { ok: true, json: async () => ({
-      items, offset: 0, total: 2, matched: 2, limit: 40, tags: [], categories: [],
+      items, albums: [], offset: 0, total: 2, matched: 2, limit, tags: [], categories: [],
     }) };
   };
-  await window.eval(asset("app.js") + "\nload();");
+  window.sessionStorage.setItem("gallery:test", JSON.stringify({ filters: {}, fixedSize: 20 }));
+  await window.eval(asset("clipboard.js") + "\n" + asset("app.js") + '\nrestoreView("test"); load();');
+  assert.equal(document.querySelector("#page-size-top").value, "20");
   const editor = document.querySelector("#editor");
   const cards = document.querySelectorAll(".thumbnail");
   assert.equal(cards.length, items.length);

@@ -61,6 +61,8 @@ const changeLabels = {
   unreviewed: "Mark unreviewed",
   trash: "Move to Trash",
   restore: "Restore from Trash",
+  "mark-duplicates": "Mark as duplicates",
+  "unlink-duplicates": "Remove duplicate link",
   "edit details": "Edit details",
   "resolve conflict": "Resolve conflict",
 };
@@ -113,6 +115,11 @@ function selectionState() {
   $("trash-selection").textContent = restore ? "Restore selection" : "Trash selection";
   $("trash-selection").disabled = busy || !selected.size;
   $("ready-selection").disabled = busy || restore || !selection.some((item) => !item.ready);
+  const pair = $("mark-duplicates");
+  pair.disabled = busy || restore || selection.length !== 2;
+  const linked = selection.length === 2 && selection.some((item, i) => item.manualDuplicates?.includes(selection[1 - i].id));
+  pair.dataset.action = linked ? "unlink-duplicates" : "mark-duplicates";
+  pair.textContent = changeLabels[pair.dataset.action];
   $("labels").disabled = busy || !selected.size;
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || selection.some((i) => !i.ready || i.trashed);
   $("select-page").checked =
@@ -120,6 +127,7 @@ function selectionState() {
 }
 let viewKey;
 let scale = 1;
+let fixedSize = 0;
 function restoreView(library) {
   viewKey = "gallery:" + library;
   try {
@@ -133,12 +141,14 @@ function restoreView(library) {
       (sort) => sortFields.some(([value]) => value === sort.field) &&
         ["asc", "desc"].includes(sort.direction),
     )) sorts = view.sorts;
+    fixedSize = [20, 50, 100].includes(view.fixedSize) ? view.fixedSize : 0;
     if ([1, 2, 4].includes(view.scale)) scale = view.scale;
     if (Number.isSafeInteger(view.offset) && view.offset >= 0) page.offset = view.offset;
     renderSorts();
   } catch { /* Storage may be unavailable or contain an older format. */ }
 }
 function pageSize(zoom) {
+  if (fixedSize) return fixedSize;
   const columns = (Number(getComputedStyle($("cards")).getPropertyValue("--columns")) || 1) * zoom;
   return Math.floor(40 * zoom * zoom / columns) * columns;
 }
@@ -283,7 +293,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   $("cards").dataset.scale = scale;
   try {
     const filters = Object.fromEntries(new FormData($("filters")));
-    sessionStorage.setItem(viewKey, JSON.stringify({ filters, sorts, scale, offset }));
+    sessionStorage.setItem(viewKey, JSON.stringify({ filters, sorts, scale, fixedSize, offset }));
   } catch { /* Browsing still works when session storage is blocked. */ }
   for (const name of ["after", "before"]) {
     const field = $("filters").elements.namedItem(name);
@@ -398,8 +408,9 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     const chips = node("div", undefined, "chips");
     const hash = page.duplicateHashes?.[item.id];
     if (hash) {
-      const group = node("span", "Group " + hash.slice(0, 10), "badge");
-      group.title = "Media SHA-256 " + hash;
+      const manual = hash.startsWith("manual:");
+      const group = node("span", (manual ? "Linked " : "Group ") + hash.split(":").pop().slice(0, 10), "badge");
+      group.title = manual ? "Group includes manually linked duplicates" : "Media SHA-256 " + hash;
       chips.append(group);
     }
     for (const source of savedSources.sources) {
@@ -443,6 +454,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     slider.value = offset + 1;
     slider.disabled = !lastOffset;
     showRange(suffix, offset + 1);
+    $("page-size" + suffix).value = String(fixedSize);
     $("first" + suffix).disabled = !offset;
     $("last" + suffix).disabled = offset === lastOffset;
     $("smaller" + suffix).disabled = scale === 4;
@@ -999,7 +1011,7 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("google-dates").disabled = $("import-selected").disabled = busy || !savedSources.active;
+  $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (busy) {
@@ -1164,13 +1176,6 @@ async function startImport(plan, mode) {
     $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
-$("google-dates").onclick = () =>
-  action(async () => {
-    const sourceId = savedSources.active;
-    if (!window.confirm("Update matching catalog dates from the selected Takeout export? Google Photos dates will override camera dates, including for shared copies. Dates you edited here and media files will stay unchanged.")) return;
-    await api("recover-missing", { sourceId, googleOnly: true });
-    await status();
-  });
 $("import-selected").onclick = () =>
   action(async () => {
     if (requestingImport || importDialog.open) return;
@@ -1293,6 +1298,10 @@ function resizeThumbnails(zoom) {
   action(() => load(offset, zoom, page.items[index]?.id));
 }
 for (const suffix of ["", "-top"]) {
+  $("page-size" + suffix).onchange = (event) => {
+    fixedSize = Number(event.target.value);
+    resizeThumbnails(scale);
+  };
   $("smaller" + suffix).onclick = () => resizeThumbnails(scale * 2);
   $("larger" + suffix).onclick = () => resizeThumbnails(scale / 2);
 
@@ -1362,6 +1371,13 @@ async function reviewSelection(operation) {
   message("");
   await load();
 }
+$("mark-duplicates").onclick = () => action(async () => {
+  const operation = $("mark-duplicates").dataset.action;
+  await reviewSelection(operation);
+  message(operation === "mark-duplicates"
+    ? "Linked both items. Review them under Status → Duplicates only."
+    : "Manual link removed. Matching content still groups automatically.");
+});
 $("ready-selection").onclick = () => action(() => reviewSelection("ready"));
 $("trash-selection").onclick = () => action(() =>
   reviewSelection([...selected.values()].some((item) => item.trashed) ? "restore" : "trash"));

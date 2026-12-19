@@ -620,16 +620,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     );
     assert.equal($("migrate").disabled, true, "offline mode cannot upload");
 
-    const previousConfirm = window.confirm;
-    window.confirm = text => text.includes("Google Photos dates");
-    $("google-dates").click();
-    await until(async () => {
-      const { job } = await (await window.fetch("/api/status")).json();
-      return job.kind === "Update photo dates" && !job.running;
-    }, "Google Photos date update");
-    window.confirm = previousConfirm;
-    await window.eval("status()");
-    assert.match($("job").textContent, /0 dates corrected/);
+    assert.equal($("google-dates"), null, "Google Photos dates are applied by import");
     const personalSource = $("takeout-source").value;
     execFileSync("python3", [
       "-c",
@@ -678,13 +669,30 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       const s = await (await window.fetch("/api/status")).json();
       return s.job.id && s.job.id !== previousImport && !s.job.running;
     }, "second account extraction");
-    $("reload").click();
+    await window.eval("status()");
+    await window.eval("load()");
     await until(
       () =>
         $("total").textContent === "2" &&
         $("cards").querySelectorAll(".media-name").length === 2,
       "second account media",
     );
+    const pair = $("mark-duplicates");
+    assert(pair.disabled);
+    const checks = $("cards").querySelectorAll(".select-item");
+    checks[0].click();
+    assert(pair.disabled);
+    checks[1].click();
+    assert.equal(pair.textContent, "Mark as duplicates");
+    assert(!pair.disabled);
+    pair.click();
+    await until(() => $("message").textContent.includes("Linked both items"), "mark duplicates");
+    const linked = await (await window.fetch("/api/items?status=duplicates")).json();
+    assert.equal(linked.matched, 2);
+    for (const check of $("cards").querySelectorAll(".select-item")) check.click();
+    assert.equal(pair.textContent, "Remove duplicate link");
+    pair.click();
+    await until(() => $("message").textContent.includes("Manual link removed"), "unlink duplicates");
     $("takeout-source").value = personalSource;
     $("takeout-source").dispatchEvent(new window.Event("change"));
     await until(

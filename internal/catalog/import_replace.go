@@ -306,6 +306,9 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 				if trusted {
 					item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
 				}
+				if trusted && !item.DateEdited && !item.Conflict && replacement.GoogleCorrection != nil {
+					item.GoogleCorrection = replacement.GoogleCorrection
+				}
 				if (trusted || oldSource && mode != "combine") && !item.DateEdited && !item.Conflict && !item.Date.Equal(replacement.Date) {
 					item.Date = replacement.Date
 					item.Dirty = true

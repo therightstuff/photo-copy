@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/briandeitte/photo-copy/internal/media"
@@ -125,6 +126,13 @@ func (a *App) duplicateGroups(ctx context.Context, items []Item, keys map[string
 	defer func() { err = errors.Join(err, a.store.flushPayloads()) }()
 	groups := make(map[string][]int)
 	var hashes []string
+	var linked []int
+	add := func(key string, i int) {
+		groups[key] = append(groups[key], i)
+		if len(groups[key]) == 2 {
+			hashes = append(hashes, key)
+		}
+	}
 	progress := scanProgress{Total: len(items), Cached: len(keys)}
 	for i, item := range items {
 		if err := ctx.Err(); err != nil {
@@ -149,13 +157,34 @@ func (a *App) duplicateGroups(ctx context.Context, items []Item, keys map[string
 				}
 			}
 		}
+		if len(item.ManualDuplicates) > 0 {
+			linked = append(linked, i)
+			if key == "" {
+				// A manual match needs no local media or cached payload.
+				key = "item:" + item.ID
+				keys[item.ID] = key
+			}
+		}
 		if key == "" {
 			progress.Skipped++
 			continue
 		}
-		groups[key] = append(groups[key], i)
-		if len(groups[key]) == 2 {
-			hashes = append(hashes, key)
+		add(key, i)
+	}
+	if len(linked) > 0 {
+		if err := mergeDuplicateLinks(ctx, items, linked, keys); err != nil {
+			return nil, err
+		}
+		// Rebuild in gallery sort order after joining content groups.
+		clear(groups)
+		hashes = hashes[:0]
+		for i, item := range items {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if key := keys[item.ID]; key != "" {
+				add(key, i)
+			}
 		}
 	}
 	if report != nil {
@@ -205,4 +234,48 @@ func (a *App) contentHash(ctx context.Context, item Item) string {
 		return key
 	}
 	return ""
+}
+
+// mergeDuplicateLinks joins payload groups for visible pairs without changing
+// the persisted content hashes. A stable representative keeps pagination deterministic.
+func mergeDuplicateLinks(ctx context.Context, items []Item, linked []int, keys map[string]string) error {
+	parent := make(map[string]string)
+	root := func(key string) string {
+		for parent[key] != "" {
+			next := parent[key]
+			if parent[next] != "" {
+				parent[key] = parent[next]
+			}
+			key = next
+		}
+		return key
+	}
+	for _, i := range linked {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		item := items[i]
+		for _, peer := range item.ManualDuplicates {
+			if keys[peer] == "" {
+				continue
+			}
+			a, b := root(keys[item.ID]), root(keys[peer])
+			if a != b {
+				parent[max(a, b)] = min(a, b)
+			}
+		}
+	}
+	merged := make(map[string]bool)
+	for k := range parent {
+		merged[root(k)] = true
+	}
+	for id, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if group := root(key); merged[group] {
+			keys[id] = "manual:" + strings.TrimPrefix(group, "item:")
+		}
+	}
+	return nil
 }

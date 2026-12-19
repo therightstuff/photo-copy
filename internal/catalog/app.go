@@ -330,14 +330,32 @@ func (a *App) review(ids []string, action string) error {
 		return fmt.Errorf("another operation is running")
 	}
 	defer a.gate.Unlock()
+	pair := action == "mark-duplicates" || action == "unlink-duplicates"
+	if pair && (len(ids) != 2 || ids[0] == ids[1]) {
+		return fmt.Errorf("select exactly two different items")
+	}
 	var before, after []Item
-	for _, id := range ids {
+	for i, id := range ids {
 		item, err := a.store.Get(id)
 		if err != nil {
 			return err
 		}
 		original := item
 		switch action {
+		case "mark-duplicates", "unlink-duplicates":
+			if item.Trashed {
+				return fmt.Errorf("restore both items before changing duplicate links")
+			}
+			peer := ids[1-i]
+			links := slices.Clone(item.ManualDuplicates)
+			if action == "mark-duplicates" {
+				if !slices.Contains(links, peer) {
+					links = append(links, peer)
+				}
+			} else {
+				links = slices.DeleteFunc(links, func(id string) bool { return id == peer })
+			}
+			item.ManualDuplicates = links
 		case "rotate-left", "rotate-right":
 			degrees := 90
 			if action == "rotate-left" {
@@ -358,7 +376,7 @@ func (a *App) review(ids []string, action string) error {
 		default:
 			return fmt.Errorf("unknown review action")
 		}
-		if item.Rotation != original.Rotation || item.Ready != original.Ready || item.Trashed != original.Trashed {
+		if !slices.Equal(item.ManualDuplicates, original.ManualDuplicates) || item.Rotation != original.Rotation || item.Ready != original.Ready || item.Trashed != original.Trashed {
 			before = append(before, original)
 			after = append(after, item)
 		}

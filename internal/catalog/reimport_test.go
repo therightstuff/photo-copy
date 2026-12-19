@@ -524,7 +524,7 @@ func TestHTTPGooglePhotoDateOverridesCameraDates(t *testing.T) {
 	}
 	source := `{"sourceId":"` + settings.Active + `"`
 	post("import", source+`,"mode":"clean"}`)
-	items := listSortedItems(t, a, day)
+	items := listSortedItems(t, a, day+"&status=google-dates")
 	if len(items) != 3 {
 		t.Fatalf("expected three December 8 photos, got %+v", items)
 	}
@@ -551,7 +551,7 @@ func TestHTTPGooglePhotoDateOverridesCameraDates(t *testing.T) {
 		if !strings.HasPrefix(a.jobState().Detail, count+" dates corrected") {
 			t.Fatal(a.jobState())
 		}
-		got := listSortedItems(t, a, day+"&status=google-dates")
+		got := listSortedItems(t, a, day+"&status=google-dates&q=IMG_20150506")
 		if len(got) != 1 || got[0].Name != name || !got[0].Date.Equal(time.Unix(345124800, 0)) {
 			t.Fatalf("unexpected corrections: %+v", got)
 		}

@@ -391,8 +391,7 @@
           </select>
           <p id="source-path" class="path"></p>
           <button id="import-selected" disabled>Import</button>
-          <button id="google-dates" class="secondary" disabled>Use Google Photos dates</button>
-          <p class="note">Import checks dates automatically. Update existing catalog dates from the selected ZIPs without importing again.</p>
+          <p class="note">Import uses Google Photos dates before camera dates and skips likely upload times when better dates are available.</p>
         </div>
         <form id="source-form">
           <label for="source-name">Account / export label</label>
@@ -463,7 +462,7 @@
           ><label
             >Status<select name="status">
               <option value="">All except trash</option>
-              <option value="duplicates">Duplicates only (content)</option>
+              <option value="duplicates">Duplicates only</option>
               <option value="unreviewed">Unreviewed</option>
               <option value="ready">Ready for migration</option>
               <option value="trash">Trash</option>
@@ -471,7 +470,7 @@
               <option value="migrated">Migrated</option>
               <option value="dirty">Unsynced changes</option>
               <option value="error">Needs attention</option>
-              <option value="google-dates">Dates updated from Google Photos</option>
+              <option value="google-dates">Google Photos dates</option>
               <option value="warnings">Import warnings</option>
             </select></label
           ><label
@@ -503,6 +502,7 @@
             ><input id="select-page" type="checkbox" /> Select page</label
           ><span id="selected">0 selected</span
           ><button id="labels" class="secondary" disabled>Edit details</button
+          ><button id="mark-duplicates" class="secondary" disabled>Mark as duplicates</button
           ><button id="trash-selection" class="secondary" disabled>Trash selection</button
           ><button id="ready-selection" class="secondary" disabled>Mark ready for migration</button
           ><button id="migrate" disabled>Migrate selection</button>
@@ -519,6 +519,12 @@
             <button id="larger-top" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>
             <button id="next-top" class="secondary">Next</button>
             <button id="last-top" class="secondary">Last</button>
+            <label class="page-size">Per page
+              <select id="page-size-top" aria-label="Items per page">
+                <option value="0">Auto</option>
+                <option>20</option><option>50</option><option>100</option>
+              </select>
+            </label>
           </nav>
           <div id="cards" class="cards" tabindex="0" role="region" aria-label="Media gallery" aria-live="polite"></div>
           <nav class="pagination" aria-label="Pagination after media">
@@ -532,6 +538,12 @@
             <button id="larger" class="secondary zoom" aria-label="Larger thumbnails" title="Larger thumbnails">+</button>
             <button id="next" class="secondary">Next</button>
             <button id="last" class="secondary">Last</button>
+            <label class="page-size">Per page
+              <select id="page-size" aria-label="Items per page">
+                <option value="0">Auto</option>
+                <option>20</option><option>50</option><option>100</option>
+              </select>
+            </label>
           </nav>
         </div>
       </section>

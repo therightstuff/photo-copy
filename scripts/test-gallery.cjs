@@ -29,15 +29,16 @@ async function test() {
       return { ok: true, json: async () => ({}) };
     }
     if (url.pathname !== "/api/items") return new Promise(() => {});
+    const limit = Number(url.searchParams.get("limit"));
     const offset = Number(url.searchParams.get("offset") || 0);
     return {
       ok: true,
       json: async () => ({
         ...catalogPage,
         offset,
-        limit: 40,
+        limit,
         matched: 81,
-        items: Array.from({ length: 40 }, (_, index) => ({
+        items: Array.from({ length: Math.min(limit, 81 - offset) }, (_, index) => ({
           ...catalogPage.items[0],
           id: String(offset + index),
           name: `synthetic-${offset + index}.png`,
@@ -77,6 +78,17 @@ async function test() {
     $("previous" + suffix).click();
     await afterRender(() => $("start-top").value + $("page-top").textContent === "1–40 of 81", "previous page");
     assertPagination("1–40 of 81", true, false);
+  }
+  for (const [suffix, size] of [["-top", 20], ["", 50], ["-top", 100], ["", 0]]) {
+    const select = $("page-size" + suffix);
+    select.value = String(size);
+    select.dispatchEvent(new window.Event("change"));
+    await afterRender(() => $("page-size").value === $("page-size-top").value, "sync page sizes");
+    const count = Math.min(size || 40, 81);
+    assertPagination("1–" + count + " of 81", true, count === 81);
+    assert.equal($("cards").children.length, count);
+    assert.equal(JSON.parse(window.sessionStorage.getItem("gallery:test")).fixedSize, size);
+    if (size) assert.equal(window.pageSize(4), size);
   }
   $("last").click();
   await afterRender(() => $("start-top").value === "42", "last full page");

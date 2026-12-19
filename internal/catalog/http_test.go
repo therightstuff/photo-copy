@@ -801,3 +801,77 @@ func TestHTTPAlbumChoicesByStatus(t *testing.T) {
 	check("status=unreviewed&album=Mixed", "Other")
 	check("status=ready", "Done", "Mixed")
 }
+
+func TestHTTPManualDuplicateLinks(t *testing.T) {
+	a := openTest(t, nil)
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	var ids []string
+	for i := range 4 {
+		id := fmt.Sprintf("%064x", i+1)
+		ids = append(ids, id)
+		item := Item{Asset: Asset{ID: id, Name: fmt.Sprintf("%d.png", i), Date: time.Unix(int64(4-i), 0)}}
+		if err := a.store.Put(item); err != nil {
+			t.Fatal(err)
+		}
+		// Two automatically matched items, two without accessible media.
+		if i < 2 {
+			if err := a.store.cachePayload(id, strings.Repeat("a", 64)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	review := func(action string, status int, selection ...string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"action": action, "ids": selection})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := request(h, "POST", "/api/review", host, "http://"+host, "", string(body))
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
+		}
+	}
+	check := func(want ...string) {
+		t.Helper()
+		got := listSortedItems(t, a, "?status=duplicates")
+		if len(got) != len(want) {
+			t.Fatalf("wanted %d items, got %+v", len(want), got)
+		}
+		for i, item := range got {
+			if item.ID != want[i] || item.Dirty || item.Ready {
+				t.Fatalf("unexpected item %+v", item)
+			}
+		}
+	}
+	review("mark-duplicates", 409, ids[0])
+	review("mark-duplicates", 409, ids[:3]...)
+	review("mark-duplicates", 400, ids[0], ids[0])
+	review("mark-duplicates", 409, ids[2], strings.Repeat("f", 64))
+	check(ids[:2]...)
+	review("mark-duplicates", 200, ids[1], ids[2])
+	check(ids[:3]...)
+	review("mark-duplicates", 200, ids[2], ids[3])
+	check(ids...)
+	for _, action := range []string{"undo", "redo"} {
+		change := a.changes.options()[action]
+		body := fmt.Sprintf(`{"action":%q,"id":%q}`, action, change.ID)
+		w := request(h, "POST", "/api/changes", host, "http://"+host, "", body)
+		if w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		if action == "undo" {
+			check(ids[:3]...)
+		} else {
+			check(ids...)
+		}
+	}
+	review("trash", 200, ids[2])
+	check(ids[:2]...)
+	review("mark-duplicates", 409, ids[3], ids[2])
+	review("restore", 200, ids[2])
+	check(ids...)
+	review("unlink-duplicates", 200, ids[2], ids[3])
+	review("unlink-duplicates", 200, ids[1], ids[2])
+	check(ids[:2]...)
+}

@@ -140,17 +140,18 @@ not a multiuser or LAN server. Local processes can access the app.
    returns to all sources and hides Trash. The import summary counts extracted
    files separately from unique items. Files with identical bytes share a
    catalog entry even if they have different names or album paths.
-   To apply Google Photos dates to an existing library, select the source
-   containing the ZIPs exported after your edits. Choose **Use Google Photos dates**.
-   This checks the whole source, regardless of browse filters. It changes only
-   matching catalog records, including shared copies. It preserves dates edited
-   in Photo Copy and skips conflicting matches. Media files stay unchanged.
-   Choose **Status → Dates updated from Google Photos** to see corrections
-   from this action. Set **From** and **Through** to the same day to narrow
-   results. Use **All except trash** to include photos already dated correctly.
 
-   Choose **Status → Duplicates only (content)** to review local photos and
-   videos with matching encoded media, even when names or metadata differ.
+   **Import** automatically prefers dates from Google Photos. Use an export
+   made after your edits. Choose **Status → Google Photos dates** to see
+   dates identified during import or a previous Google date update. Set
+   **From** and **Through** to the same day to narrow the results.
+
+   Select exactly two cards, even across pages, and choose **Mark as duplicates**
+   to link them in this workspace. Both files and their individual metadata
+   remain intact. Select the same pair and choose **Remove duplicate link**
+   to undo the association. Automatic content matches still apply.
+   Choose **Status → Duplicates only** to see linked groups alongside photos
+   and videos with matching encoded media. Links can join existing groups.
    Import calculates duplicate hashes and saves them in the workspace's
    `catalog.db`. The first scan of an older library fills in missing hashes.
    Completed hashes survive restarts and are reused for identical file bytes
@@ -160,20 +161,21 @@ not a multiuser or LAN server. Local processes can access the app.
    found, skipped items, the current filename and elapsed time. Large videos
    can keep the count steady until the file finishes. **Stop scan** returns
    to **All except trash** and keeps completed hashes for your next scan.
-   Groups appear in SHA-256 order, with your selected sort inside each group.
+   Groups appear together, with your selected sort inside each group.
    Only groups with at least two cards outside Trash matching your current
    filters appear. Trashing the second-to-last copy hides the remaining card.
    Review previews before trashing. Metadata such as orientation or playback
    settings may differ. Re-encoded variants can be missed, and unreadable
-   files and cloud-only items without a cached hash are skipped.
-   Use **−** and **+** in either pagination
-   bar to halve or double thumbnail width. Full, half, and quarter widths
-   show up to 40, 160, and 640 items per page respectively.
-   Page sizes round down to whole rows. The last page overlaps the previous
+   files and cloud-only items without a cached hash need manual links.
+
+   Choose **20**, **50** or **100** items **Per page** in either pagination
+   bar. These sizes stay fixed when you use **−** and **+** to resize thumbnails.
+   **Auto** shows up to 40, 160, or 640 items at full, half, or quarter
+   thumbnail width, rounded down to whole rows. The last page overlaps the previous
    one when needed to stay full. Use **First**, **Last**, **Previous**, **Next**,
    drag the slider, or type a starting position and press Enter. Typed positions
    run from 1 through the result count minus the page size. Use **Last** to
-   reach the final item. This tab remembers filters, sorting, thumbnail size
+   reach the final item. This tab remembers filters, sorting, page size, thumbnail size
    and position separately for each workspace. Date pickers use the years
    covered by entries matching the other filters.
    Video cards and the editor show a frame near the start when your browser can decode
@@ -227,7 +229,7 @@ not a multiuser or LAN server. Local processes can access the app.
    in the workspace, across all sources. You can type it again at any time.
 
 Use **Undo** (Cmd+Z or Ctrl+Z) and **Redo** (Cmd+Shift+Z or Ctrl+Shift+Z)
-in the footer for saved edits, readiness, Trash, Restore, and metadata conflict
+in the footer for saved edits, duplicate links, readiness, Trash, Restore, and metadata conflict
 choices. A batch edit counts as one change. Text fields keep their usual
 editing shortcuts. A new change clears redo.
 
@@ -718,8 +720,7 @@ and trigger an import warning.
 Google may record an upload as the capture time. If the capture and creation
 times are within one second, or a JPEG named `[UNSET]` (including numbered
 copies) lacks a creation time, the importer prefers EXIF and camera filenames.
-For JPEGs it also looks for stronger dates on matching copies. The catalog-only
-Google update skips these suspected upload timestamps. Import checks exact
+For JPEGs it also looks for stronger dates on matching copies. Import checks exact
 decoded pixels across the source and compares detailed resized images in
 corresponding albums. Resized matching is an estimate. Conflicting dates of
 the same strength are skipped. Without a stronger match the Google timestamp
