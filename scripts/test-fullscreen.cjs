@@ -40,6 +40,13 @@ async function test() {
   await window.eval(asset("clipboard.js") + "\n" + asset("app.js") + '\nrestoreView("test"); load();');
   assert.equal(document.querySelector("#page-size-top").value, "20");
   const editor = document.querySelector("#editor");
+  const fullscreenCheck = () => document.querySelector("#fullscreen-select");
+  function assertSelection(id, checked) {
+    assert.equal(fullscreenCheck().value, id);
+    assert.equal(fullscreenCheck().checked, checked);
+    assert.equal(document.getElementById("select-item-" + id).checked, checked);
+    if (editor.open) assert.equal(document.getElementById("edit-select").checked, checked);
+  }
   const cards = document.querySelectorAll(".thumbnail");
   assert.equal(cards.length, items.length);
   assert(cards[0].querySelector("img"));
@@ -68,10 +75,17 @@ async function test() {
         assert.equal(document.fullscreenElement, frame);
         assert.equal(toggle.title, "Exit fullscreen");
         if (video) assert(video.controls);
+        const id = video ? "1" : "0";
+        assertSelection(id, escape);
+        fullscreenCheck().focus();
+        fullscreenCheck().click();
+        assert.notEqual(document.activeElement, fullscreenCheck());
+        assertSelection(id, !escape);
         if (escape) document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
         else toggle.click();
         assert.equal(document.fullscreenElement, null);
         assert.equal(toggle.title, "View fullscreen");
+        assert.equal(fullscreenCheck(), null);
         assert.equal(editor.open, editing);
         if (video) {
           assert.equal(video.controls, editing);
@@ -84,10 +98,19 @@ async function test() {
         frame.querySelectorAll(".fullscreen-arrow")[1].click();
         assert.equal(document.fullscreenElement, frame);
         assert(frame.querySelector("video").controls);
+        assertSelection("1", false);
+        fullscreenCheck().click();
+        assertSelection("1", true);
+        assert.equal(document.getElementById("select-item-0").checked, false);
         if (editing) assert.equal(document.querySelector("#edit-title").textContent, "clip.mp4");
         assert(frame.querySelectorAll(".fullscreen-arrow")[1].disabled);
         frame.querySelector(".fullscreen-arrow").click();
         assert(frame.querySelector("img"));
+        assertSelection("0", false);
+        frame.querySelectorAll(".fullscreen-arrow")[1].click();
+        assertSelection("1", true);
+        fullscreenCheck().click();
+        assertSelection("1", false);
         frame.querySelector(".fullscreen-toggle").click();
         assert.equal(document.fullscreenElement, null);
       }

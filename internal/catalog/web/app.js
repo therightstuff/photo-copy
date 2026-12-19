@@ -153,7 +153,8 @@ function setItemSelection(item, check) {
   if (check.checked && selected.size >= 640 && !selected.has(item.id)) {
     check.checked = false;
     const warning = "Select up to 640 items at a time.";
-    if (check === $("edit-select")) $("selection-error").textContent = warning;
+    if (check === $("fullscreen-select")) $("fullscreen-selection-text").textContent = warning;
+    else if (check === $("edit-select")) $("selection-error").textContent = warning;
     else message(warning, true);
     return;
   }
@@ -161,10 +162,12 @@ function setItemSelection(item, check) {
   else selected.delete(item.id);
   const cardCheck = $("select-item-" + item.id);
   if (cardCheck) cardCheck.checked = check.checked;
+  if (editor.open && editing.length === 1 && editing[0] === item.id) $("edit-select").checked = check.checked;
   saveSelection();
   selectionState();
 }
 function selectionState() {
+  syncFullscreenSelection();
   updateHistoryButtons();
   $("selected").textContent = selected.size + " selected";
   const selection = [...selected.values()];
@@ -633,10 +636,38 @@ function previewMedia(item) {
   return image;
 }
 
+function syncFullscreenSelection() {
+  const check = $("fullscreen-select");
+  if (!check) return;
+  check.checked = selected.has(check.value);
+  check.disabled = check.value === migratingId;
+  const text = $("fullscreen-selection-text");
+  const caption = check.disabled ? "migrating" : "Select item";
+  if (text.textContent !== caption) text.textContent = caption;
+}
+
 function fullscreenNavigation(frame, item, thumbnail) {
+  const label = node("label", undefined, "check fullscreen-selection");
+  const check = node("input");
+  check.type = "checkbox";
+  check.id = "fullscreen-select";
+  const text = node("span");
+  text.id = "fullscreen-selection-text";
+  text.setAttribute("aria-live", "polite");
+  label.append(check, text);
+  frame.append(label);
+  function showSelection(current) {
+    check.value = current.id;
+    check.onchange = () => {
+      setItemSelection(current, check);
+      check.blur();
+    };
+    syncFullscreenSelection();
+  }
+  showSelection(item);
   let results = page;
   let index = results.items.findIndex((i) => i.id === item.id);
-  if (index < 0) return;
+  if (index < 0) return () => label.remove();
   const original = frame.firstElementChild;
   const arrows = [-1, 1].map((step) => {
     const button = node("button", step < 0 ? "←" : "→", "fullscreen-arrow");
@@ -657,6 +688,7 @@ function fullscreenNavigation(frame, item, thumbnail) {
         index = target - results.offset;
         const next = results.items[index];
         frame.firstElementChild.replaceWith(previewMedia(next));
+        showSelection(next);
         frame.dataset.rotation = next.rotation || 0;
         frame.querySelector(".fullscreen-toggle").setAttribute("aria-label", "Exit fullscreen · " + next.title);
       } catch (error) {
@@ -674,6 +706,7 @@ function fullscreenNavigation(frame, item, thumbnail) {
   }
   update();
   return () => {
+    label.remove();
     for (const arrow of arrows) arrow.remove();
     if (thumbnail && frame.firstElementChild !== original) {
       frame.firstElementChild.replaceWith(original);
@@ -1135,6 +1168,7 @@ async function status() {
     updateMigratingCard(migratingId, false);
     migratingId = active;
     if (active && selected.has(active)) deselectItems([active]);
+    syncFullscreenSelection();
     updateMigratingCard(active, true);
     if (editor.open) updateMigratingEditor();
   }

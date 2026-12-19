@@ -204,7 +204,8 @@ not a multiuser or LAN server. Local processes can access the app.
    Selection actions deselect the affected items when the changes are saved
    or the migration starts. Canceling or a rejected request keeps the selection.
    **Select item** in the editor updates the selection immediately, even if
-   you discard your edits.
+   you discard your edits. In fullscreen, the checkbox at the bottom follows
+   the displayed photo or video as you navigate with the arrows.
    Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
    Open **⋮** at the bottom right of a thumbnail or next to fullscreen at the top right of the editor preview.
    Video thumbnails show the duration at the bottom center once the browser reads it. **Rotate left**

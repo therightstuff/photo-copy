@@ -28,7 +28,7 @@ async function test() {
       const offset = Number(query.get("offset"));
       const limit = Number(query.get("limit"));
       const replies = {
-        "/api/status": { job: {}, library: "test" },
+        "/api/status": { job: {}, library: "test", workspaceId: "test" },
         "/api/sources": { sources: [], active: "" },
         "/api/items": {
           items: items.slice(offset, offset + limit), total: items.length, matched: items.length,
@@ -67,14 +67,36 @@ async function test() {
     async function checkFullscreenKeys(toggle) {
       await toggle.click();
       await page.waitForSelector(":fullscreen .fullscreen-arrow");
+      const select = page.locator(":fullscreen #fullscreen-select");
+      const box = await select.locator("..").boundingBox();
+      assert(Math.abs(box.x + box.width / 2 - 640) < 1 && box.y + box.height >= 700);
+      await select.check();
+      assert(await page.isChecked("#select-item-0"));
       await page.keyboard.press("ArrowRight");
       await page.waitForSelector(':fullscreen img[src="/api/media/1"]');
+      assert(!await select.isChecked());
       await page.keyboard.press("ArrowLeft");
       await page.waitForSelector(':fullscreen img[src="/api/media/0"]');
+      assert(await select.isChecked());
+      await select.uncheck();
+      assert(!await page.isChecked("#select-item-0"));
       await page.click(":fullscreen .fullscreen-toggle");
       await page.waitForSelector(":fullscreen", { state: "detached" });
     }
     await checkFullscreenKeys(page.locator(".thumbnail .fullscreen-toggle").first());
+    // Thumbnail fullscreen can advance beyond the cards on the underlying page.
+    const thumbnails = page.locator(".thumbnail .fullscreen-toggle");
+    const nextId = String(await thumbnails.count());
+    await thumbnails.last().click();
+    await page.waitForSelector(":fullscreen .fullscreen-arrow");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector(`:fullscreen img[src="/api/media/${nextId}"]`);
+    await page.check("#fullscreen-select");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("selection:test"))), [nextId]);
+    assert.equal(await page.locator(".select-item:checked").count(), 0);
+    await page.uncheck("#fullscreen-select");
+    await page.click(":fullscreen .fullscreen-toggle");
+    await page.waitForSelector(":fullscreen", { state: "detached" });
     await page.locator(".media-name").first().click();
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.textContent("#edit-title"), items[1].name);
