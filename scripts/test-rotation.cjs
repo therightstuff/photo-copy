@@ -129,6 +129,24 @@ async function test() {
       assert(label.bottom <= box.bottom && label.bottom >= box.bottom - 8);
       assert(label.right < menu.left);
     }
+
+    // Exercise the browser's native video keyboard handling with a local stream.
+    const video = page.locator(".thumbnail video");
+    await video.evaluate(async el => {
+      const canvas = document.createElement("canvas");
+      el.srcObject = canvas.captureStream();
+      canvas.getContext("2d").fillRect(0, 0, 100, 100);
+      await el.play();
+    });
+    await page.click(".thumbnail .fullscreen-toggle");
+    const check = page.locator(":fullscreen #fullscreen-select");
+    await check.waitFor();
+    for (const selected of [true, false]) {
+      await video.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await check.isChecked(), selected);
+      assert(await video.evaluate(el => el.controls && !el.paused));
+    }
   } finally {
     await browser.close();
   }

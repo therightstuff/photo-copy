@@ -617,18 +617,33 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (![" ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
   if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
       event.metaKey || event.shiftKey || event.target.isContentEditable ||
-      event.target.matches?.("input, textarea, select") ||
+      event.target.matches?.("input:not(#fullscreen-select), textarea, select") ||
       document.querySelector("dialog[open]:not(#editor)")) return;
 
-  const previous = event.key === "ArrowLeft";
   const frame = document.fullscreenElement;
-  if (!frame && (!editor.open || $("edit-navigation").hidden)) return;
-  const button = frame
-    ? frame.querySelectorAll(".fullscreen-arrow")[previous ? 0 : 1]
-    : $(previous ? "edit-previous" : "edit-next");
+  if (event.key === " ") {
+    const check = frame?.querySelector("#fullscreen-select");
+    if (!check) return;
+    event.preventDefault();
+    // Native video controls can toggle playback on keyup.
+    if (event.target.matches?.("video")) event.target.blur();
+    if (!event.repeat) check.click();
+    return;
+  }
+
+  const previous = event.key === "ArrowLeft";
+  let button;
+  if (frame) {
+    button = frame.querySelectorAll(".fullscreen-arrow")[previous ? 0 : 1];
+  } else if (editor.open) {
+    if ($("edit-navigation").hidden) return;
+    button = $(previous ? "edit-previous" : "edit-next");
+  } else {
+    button = $(previous ? "previous" : "next");
+  }
   if (!button) return;
   event.preventDefault();
   button.click();
@@ -687,6 +702,8 @@ function fullscreenNavigation(frame, item, thumbnail) {
   const check = node("input");
   check.type = "checkbox";
   check.id = "fullscreen-select";
+  check.setAttribute("aria-keyshortcuts", "Space");
+  label.title = "Toggle selection (Space)";
   const text = node("span");
   text.id = "fullscreen-selection-text";
   text.setAttribute("aria-live", "polite");
@@ -1594,6 +1611,7 @@ window.addEventListener("resize", () => {
   if (viewKey && page.limit !== pageSize(scale)) action(() => load());
 });
 $("select-page").onchange = (e) => {
+  e.target.blur();
   const selectable = selectableItems();
   if (e.target.checked && selected.size + selectable.filter((i) => !selected.has(i.id)).length > 640) {
     e.target.checked = false;

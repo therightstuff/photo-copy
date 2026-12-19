@@ -64,13 +64,37 @@ async function test() {
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.reload();
+    const selectPage = page.locator("#select-page");
+    await selectPage.check();
+    assert(!await selectPage.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector("#previous-top:enabled");
+    const secondPage = await page.inputValue("#start-top");
+    assert.equal(secondPage, String(await page.locator(".card").count() + 1));
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForSelector("#previous-top:disabled");
+    assert(await selectPage.isChecked());
+    await selectPage.uncheck();
+    assert(!await selectPage.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector("#previous-top:enabled");
+    await page.focus("#filters [name=q]");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.inputValue("#start-top"), secondPage);
+    await page.focus("#cards");
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForSelector("#previous-top:disabled");
+
     async function checkFullscreenKeys(toggle) {
       await toggle.click();
       await page.waitForSelector(":fullscreen .fullscreen-arrow");
       const select = page.locator(":fullscreen #fullscreen-select");
       const box = await select.locator("..").boundingBox();
       assert(Math.abs(box.x + box.width / 2 - 640) < 1 && box.y + box.height >= 700);
-      await select.check();
+      await page.keyboard.down("Space");
+      await page.keyboard.down("Space");
+      await page.keyboard.up("Space");
+      assert(await select.isChecked(), "holding Space toggles only once");
       assert(await page.isChecked("#select-item-0"));
       await page.keyboard.press("ArrowRight");
       await page.waitForSelector(':fullscreen img[src="/api/media/1"]');
@@ -78,7 +102,8 @@ async function test() {
       await page.keyboard.press("ArrowLeft");
       await page.waitForSelector(':fullscreen img[src="/api/media/0"]');
       assert(await select.isChecked());
-      await select.uncheck();
+      await page.keyboard.press("Space");
+      assert(!await select.isChecked());
       assert(!await page.isChecked("#select-item-0"));
       await page.click(":fullscreen .fullscreen-toggle");
       await page.waitForSelector(":fullscreen", { state: "detached" });

@@ -174,7 +174,9 @@ not a multiuser or LAN server. Local processes can access the app.
    **Auto** shows up to 40, 160, or 640 items at full, half, or quarter
    thumbnail width, rounded down to whole rows. The last page overlaps the previous
    one when needed to stay full. Use **First**, **Last**, **Previous**, **Next**,
-   drag the slider, or type a starting position and press Enter. Typed positions
+   press ← or → in the gallery, drag the slider, or type a starting position
+   and press Enter. **Select page** releases focus after each toggle so you
+   can use the arrow keys immediately. Typed positions
    run from 1 through the result count minus the page size. Use **Last** to
    reach the final item. This tab remembers filters, sorting, page size, thumbnail size
    and position separately for each workspace. Date pickers use the years
@@ -210,7 +212,8 @@ not a multiuser or LAN server. Local processes can access the app.
    removals leave your current page alone.
    **Select item** in the editor updates the selection immediately, even if
    you discard your edits. In fullscreen, the checkbox at the bottom follows
-   the displayed photo or video as you navigate with the arrows.
+   the displayed photo or video as you navigate with the arrows. Press
+   **Space** in fullscreen to select or deselect the displayed item.
    Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
    Open **⋮** at the bottom right of a thumbnail or next to fullscreen at the top right of the editor preview.
    Video thumbnails show the duration at the bottom center once the browser reads it. **Rotate left**
