@@ -457,7 +457,7 @@ button.dialog-close {
 }
 .activity-log {
   overflow: auto;
-  max-height: 25vh;
+  height: 25vh;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 12px;
@@ -466,6 +466,21 @@ button.dialog-close {
   border: 1px solid var(--border);
   border-radius: 7px;
   font-size: 0.8rem;
+}
+/* Keep the button targets independent of log length and page number width. */
+.log-pagination {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 360px;
+  gap: 6px;
+}
+.log-pagination button {
+  padding-inline: 2px;
+  font-size: 0.9rem;
+}
+.log-pagination .note {
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
 }
 .activity-content {
   max-width: 1320px;

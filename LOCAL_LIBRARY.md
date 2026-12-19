@@ -876,9 +876,11 @@ recovery. Other warnings can remain even when this count is zero.
 
 Expand **Activity log** to review the output. Choose **Warnings and errors**
 under **Log level** to focus on problems, or choose an individual level.
-With a filter active, the matching entries determine the contents and count of
-the **Earlier** and **Later** pages. The same filter is available when you expand
-a job in **Activity history**.
+The log opens at the latest entry and follows new output across page breaks.
+Scroll up or use **First**, **Earlier**, or **Later** to read at your own pace.
+Choose **Last** to jump to the bottom and resume following, even if you are
+already on the last page. Changing the log level starts at the latest matching
+entry. The same controls work in **Activity history**.
 Collapse the log to keep just the summary. The latest result
 stays visible until you dismiss it or start another job. **Activity history**
 in the header reopens completed, failed and cancelled jobs, newest first.
