@@ -201,6 +201,8 @@ not a multiuser or LAN server. Local processes can access the app.
    Each action can be undone as a batch.
    The gallery remembers your selection across reloads in the same browser tab
    and workspace. Changing filters, sort order or Takeout source clears it.
+   Selection actions deselect the affected items when the changes are saved
+   or the migration starts. Canceling or a rejected request keeps the selection.
    **Select item** in the editor updates the selection immediately, even if
    you discard your edits.
    Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
@@ -218,7 +220,8 @@ not a multiuser or LAN server. Local processes can access the app.
    **Edit details** to see their shared category and tags. Leave a mixed
    category blank to keep each item’s category or enter one to apply it to all.
    Faded tags belong to only some items and stay on those items when you save.
-   Click a faded tag once to remove it or twice to add it to all selected items.
+   Click a faded tag once to add it to all selected items. Click it again to
+   remove it from all of them.
    Removing a shared tag from the field removes it from every selected item.
    Choose **Discard** to drop your edits or **Save** to keep them locally.
    If you have unsaved changes, clicking **×**, clicking outside the editor,

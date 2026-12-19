@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 let page = { items: [], offset: 0, limit: 40, matched: 0 };
 const selected = new Map();
 let editing = [];
+let editingSelection = false;
 let lastFinishedJob = "";
 let timer;
 let busy = false;
@@ -798,8 +799,9 @@ function bulkChanges() {
   };
 }
 
-function edit(ids) {
+function edit(ids, fromSelection = false) {
   editing = ids;
+  editingSelection = fromSelection;
   updateEditNavigation();
   const item =
     ids.length === 1 ? page.items.find((i) => i.id === ids[0]) ?? selected.get(ids[0]) : null;
@@ -1453,14 +1455,21 @@ $("select-page").onchange = (e) => {
   saveSelection();
   selectionState();
 };
+function deselectItems(ids) {
+  // Preserve other items the user selected while the request was in flight.
+  for (const id of ids) {
+    selected.delete(id);
+    const check = $("select-item-" + id);
+    if (check) check.checked = false;
+  }
+  if (editor.open && editing.length === 1) $("edit-select").checked = selected.has(editing[0]);
+  saveSelection();
+  selectionState();
+}
 async function reviewSelection(operation) {
   const ids = [...selected.keys()];
   await api("review", { ids, action: operation });
-  for (const id of ids) {
-    if (operation !== "ready") selected.delete(id);
-    else if (selected.has(id)) selected.set(id, { ...selected.get(id), ready: true, approvalRevoked: false });
-  }
-  saveSelection();
+  deselectItems(ids);
   message("");
   await load();
 }
@@ -1475,11 +1484,13 @@ $("mark-duplicates").onclick = () => action(async () => {
 $("ready-selection").onclick = () => action(() => reviewSelection("ready"));
 $("trash-selection").onclick = () => action(() =>
   reviewSelection([...selected.values()].some((item) => item.trashed) ? "restore" : "trash"));
-$("labels").onclick = () => edit([...selected.keys()]);
+$("labels").onclick = () => edit([...selected.keys()], true);
 $("migrate").onclick = () =>
   action(async () => {
     message("Starting migration…");
-    await api("migrate", { ids: [...selected.keys()] });
+    const ids = [...selected.keys()];
+    await api("migrate", { ids });
+    deselectItems(ids);
     message("");
     await status();
   });
@@ -1591,7 +1602,7 @@ function updateTagList() {
     const tag = button.value;
     const mixed = mixedTags.has(tag) && !removedMixedTags.has(tag) && !selected.has(tag);
     button.setAttribute("aria-pressed", mixed ? "mixed" : String(selected.has(tag)));
-    button.title = mixed ? "On some items. Click to remove from those items." : "";
+    button.title = mixed ? "On some items. Click to add to all selected items." : "";
   }
   // Keep existing buttons mounted while typing or toggling a tag.
   for (const button of Array.from(list.children)) {
@@ -1604,16 +1615,14 @@ function updateTagList() {
     button.value = value;
     showState(button);
     button.onclick = () => {
-      if (mixedTags.has(value)) {
-        removedMixedTags.add(value);
-        if (button.getAttribute("aria-pressed") === "mixed") {
-          updateTagList();
-          return;
-        }
-      }
       const entries = enteredTags();
       const remaining = entries.filter((tag) => tag.toLowerCase() !== value);
-      if (remaining.length === entries.length) remaining.push(value);
+      if (remaining.length === entries.length) {
+        remaining.push(value);
+        removedMixedTags.delete(value);
+      } else if (mixedTags.has(value)) {
+        removedMixedTags.add(value);
+      }
       tags.value = remaining.length ? remaining.join(", ") + ", " : "";
       updateTagList();
     };
@@ -1742,8 +1751,9 @@ async function updateEditor(path, data, step = 0) {
   editForm.inert = true;
   try {
     const result = await api(path, data);
-    // Keep selections on other pages current for the next bulk edit.
-    if (path === "edit") {
+    if (path === "edit" && editingSelection) {
+      deselectItems(data.ids);
+    } else if (path === "edit") {
       for (const item of result.items || []) {
         if (selected.has(item.id)) selected.set(item.id, item);
       }

@@ -746,6 +746,13 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(chip("family").getAttribute("aria-pressed"), "true");
     for (const tag of ["beach", "snow"])
       assert.equal(chip(tag).getAttribute("aria-pressed"), "mixed");
+    typeTags("x".repeat(81));
+    save.click();
+    await until(() => $("item-error").textContent.includes("80 bytes"), "rejected bulk edit");
+    assert.equal($("selected").textContent, "2 selected");
+    discard.click();
+    assert($("select-page").checked, "discard leaves selection intact");
+    $("labels").click();
     typeTags("family, beach");
     assert.equal(chip("beach").getAttribute("aria-pressed"), "true");
     typeTags("family, summer");
@@ -756,23 +763,39 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       return result.items.map(item => item.tags.join(",")).sort();
     };
     assert.deepEqual(await savedTags(), ["beach,family,summer", "family,snow,summer"]);
+    function assertDeselected() {
+      assert.equal($("selected").textContent, "0 selected");
+      assert(!$("select-page").checked);
+      assert(!$("cards").querySelector(".select-item:checked"));
+      assert($("labels").disabled);
+      assert(!Object.keys(window.sessionStorage).some(key => key.startsWith("selection:")));
+    }
+    assertDeselected();
+    $("select-page").click();
     $("labels").click();
     chip("beach").click();
+    assert.equal(chip("beach").getAttribute("aria-pressed"), "true");
+    assert.equal(tags.value, "family, summer, beach, ");
+    chip("beach").click();
     assert.equal(chip("beach").getAttribute("aria-pressed"), "false");
-    assert.equal(tags.value, "family, summer");
+    assert.equal(tags.value, "family, summer, ");
+    typeTags("family, summer");
     $("close-editor").click();
     assert($("unsaved").open, "removing only a mixed tag is an edit");
     $("keep-editing").click();
-    chip("snow").click();
     chip("snow").click();
     assert.equal(chip("snow").getAttribute("aria-pressed"), "true");
     assert(tags.value.includes("snow"));
     chip("family").click();
     await saveLabels();
     assert.deepEqual(await savedTags(), ["snow,summer", "snow,summer"]);
-    $("cards").querySelector(".media-name").click();
+    assertDeselected();
+    $("cards").querySelector(".select-item").click();
+    $("labels").click();
     category.value = "Home";
     await saveLabels();
+    assertDeselected();
+    $("select-page").click();
     $("labels").click();
     assert.equal(category.value, "");
     assert.match(category.placeholder, /Multiple/);

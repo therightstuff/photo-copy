@@ -23,6 +23,7 @@ async function afterRender(predicate, message) {
 async function test() {
   let savedEdit;
   let review;
+  let migration;
   const linked = new Set();
   const itemID = (index) => String(index).padStart(64, "0");
   window.fetch = async (input, options) => {
@@ -30,6 +31,10 @@ async function test() {
     if (url.pathname === "/api/selection") {
       const { ids } = JSON.parse(options.body);
       return { ok: true, json: async () => ids.map(id => ({ ...catalogPage.items[0], id })) };
+    }
+    if (url.pathname === "/api/migrate") {
+      migration = JSON.parse(options.body);
+      return { ok: true, json: async () => ({}) };
     }
     if (url.pathname === "/api/review") {
       review = JSON.parse(options.body);
@@ -79,6 +84,14 @@ async function test() {
   $("clear-filters").click();
   assert.equal(window.sessionStorage.getItem(selectionKey), null);
   await afterRender(() => $("selected").textContent === "0 selected", "cleared selection");
+  $("cards").querySelector(".select-item").click();
+  await window.load(40);
+  $("cards").querySelector(".select-item").click();
+  $("ready-selection").click();
+  await afterRender(() => $("selected").textContent === "0 selected", "ready clears both pages");
+  assert.deepEqual(review, { ids: [itemID(0), itemID(40)], action: "ready" });
+  assert.equal(window.sessionStorage.getItem(selectionKey), null);
+  await window.load(0);
   const duplicates = $("mark-duplicates");
   for (const action of ["mark-duplicates", "unlink-duplicates"]) {
     const checks = $("cards").querySelectorAll(".select-item");
@@ -91,6 +104,17 @@ async function test() {
     await afterRender(() => duplicates.disabled, "four-item duplicate selection cleared");
     assert.deepEqual(review, { ids: [0, 1, 2, 3].map(itemID), action });
   }
+  $("refresh").dataset.cloud = "yes";
+  const migrationChecks = $("cards").querySelectorAll(".select-item");
+  migrationChecks[0].click();
+  $("migrate").click();
+  migrationChecks[1].click();
+  await afterRender(() => $("selected").textContent === "1 selected", "migration clears only submitted items");
+  assert.deepEqual(migration.ids, [itemID(0)]);
+  assert(!migrationChecks[0].checked && migrationChecks[1].checked);
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(selectionKey)), [itemID(1)]);
+  migrationChecks[1].click();
+  $("refresh").dataset.cloud = "";
   assert.equal($("filters").elements.after.min, "1998-01-01");
   assert.equal($("filters").elements.before.max, "2024-12-31");
   function assertPagination(label, previousDisabled, nextDisabled) {
