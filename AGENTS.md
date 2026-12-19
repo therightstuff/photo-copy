@@ -15,9 +15,16 @@ binary built by `scripts/verify.sh` does not satisfy this requirement. If a
 host build or verification fails, resolve it or report the blocker before
 claiming completion.
 
-## Always commit changes
+## Keep changes and commits within the requested project scope
 
-After any loop of work, always commit the changes. This allows usage of roborev to review the changes.
+For reviews, analysis, and lessons for personal skills, return the results in
+chat by default. Only write those results into this repository when the user
+explicitly requests that destination. A review alone requires no commit.
+
+After each loop of requested project changes, commit only the changes you
+made for that task so roborev can review them. Preserve unrelated working
+tree and staged changes, including changes left by a soft reset. If the user
+asks to leave work uncommitted, respect that request.
 
 ## Troubleshoot and hand over across environments
 
