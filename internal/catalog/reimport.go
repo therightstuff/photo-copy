@@ -38,9 +38,10 @@ const (
 	importRecovery recoveryMode = iota
 	legacyRepair
 	repairJPEGs
+	googleDates
 )
 
-func (a *App) recoverMissing(sourceID string) error {
+func (a *App) updatePhotoDates(sourceID string, mode recoveryMode) error {
 	return a.startCatalogJob("Update photo dates", func(ctx context.Context) error {
 		source, err := a.selectedSource()
 		if err != nil {
@@ -49,7 +50,7 @@ func (a *App) recoverMissing(sourceID string) error {
 		if source.ID != sourceID {
 			return fmt.Errorf("selected source changed")
 		}
-		return a.recoverDates(ctx, source, "", nil, repairJPEGs)
+		return a.recoverDates(ctx, source, "", nil, mode)
 	})
 }
 
@@ -89,7 +90,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			if mode == repairJPEGs && (!matches || !isJPEG(path)) {
 				return nil
 			}
-			if unverified {
+			if unverified && mode != googleDates {
 				file, err := a.root.Open(path)
 				if err != nil {
 					return err
@@ -101,10 +102,13 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			}
 			items[item.ID] = item
 			sizes[uint64(item.Size)] = true
-			fromFileTime[item.ID] = matches
+			// Catalog-only corrections leave the original file time intact.
+			fromFileTime[item.ID] = matches || (mode == googleDates && item.GoogleCorrection != nil && item.GoogleCorrection.Equal(item.Date))
 			if isJPEG(path) {
 				if fingerprint := a.importedJPEGFingerprint(ctx, item.ID, path); fingerprint != "" {
-					verifiedJPEGs[item.ID] = path
+					if mode != googleDates {
+						verifiedJPEGs[item.ID] = path
+					}
 					for _, itemPath := range item.Paths {
 						if relative, ok := strings.CutPrefix(filepath.ToSlash(itemPath), sourcePrefix); ok {
 							jpegPaths[relative] = reimportJPEGPath{id: item.ID, fingerprint: fingerprint}
@@ -128,6 +132,10 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	if len(items) > 0 {
 		a.setPhase("Checking capture dates")
 		err := google.ScanTakeoutDates(ctx, source.Path, log, a.progress, func(f *zip.File, relativePath string, date google.TakeoutDate) error {
+			// The explicit Google update only applies matched sidecars.
+			if mode == googleDates && date.Source != google.TakeoutSidecarDate {
+				return nil
+			}
 			// ZIP times must never undo an embedded video, filename or upload date.
 			if date.Source == google.TakeoutZIPDate && mode != legacyRepair {
 				return nil
@@ -219,14 +227,19 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			return nil
 		}
 		item.Date = date.Time
+		if mode == googleDates {
+			item.GoogleCorrection = &date.Time
+		}
 		if staged != nil {
 			staged[id] = item
 		}
 		item.Dirty = true
 		item.Edited = true
 		item.Revision = revision()
-		if mode == repairJPEGs {
+		if mode == googleDates || mode == repairJPEGs {
 			item.Warnings = slices.DeleteFunc(item.Warnings, unverifiedDate)
+		}
+		if mode == repairJPEGs {
 			if err := a.saveRecoveredJPEG(ctx, sourcePrefix, item); err != nil {
 				return err
 			}

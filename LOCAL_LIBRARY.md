@@ -140,6 +140,15 @@ not a multiuser or LAN server. Local processes can access the app.
    returns to all sources and hides Trash. The import summary counts extracted
    files separately from unique items. Files with identical bytes share a
    catalog entry even if they have different names or album paths.
+   To apply Google Photos dates to an existing library, select the source
+   containing the ZIPs exported after your edits. Choose **Use Google Photos dates**.
+   This checks the whole source, regardless of browse filters. It changes only
+   matching catalog records, including shared copies. It preserves dates edited
+   in Photo Copy and skips conflicting matches. Media files stay unchanged.
+   Choose **Status → Dates updated from Google Photos** to see corrections
+   from this action. Set **From** and **Through** to the same day to narrow
+   results. Use **All except trash** to include photos already dated correctly.
+
    Choose **Status → Duplicates only (content)** to review local photos and
    videos with matching encoded media, even when names or metadata differ.
    Import calculates duplicate hashes and saves them in the workspace's
@@ -698,16 +707,19 @@ local source records. Preserve your workspace and original exports.
 The web importer reuses the existing Takeout importer, including JPEG/MP4 metadata
 embedding, album/year deduplication by filename and size, and its 10 GB per-file
 limit. Imported media is a derivative of Takeout; retain the complete ZIPs,
-including sidecars and unsupported formats. Photos use JPEG EXIF `DateTimeOriginal` first, then a
-camera filename such as `IMG_20120501_121314.jpg`, then Google's
-`photoTakenTime`. Camera times without an offset are interpreted as UTC.
+including sidecars and unsupported formats. Photos prefer Google's
+`photoTakenTime` over JPEG EXIF `DateTimeOriginal` and camera filenames
+such as `IMG_20120501_121314.jpg`. The importer cannot distinguish manual
+Google edits from other capture dates in this field. Camera times without an offset are interpreted as UTC.
 MP4/MOV files prefer Google's timestamp, then movie creation time, then the
 filename. Google creation time and ZIP modification time are last resorts
 and trigger an import warning.
 
-Google may record an upload as the capture time. For JPEGs named `[UNSET]`
-(including numbered copies) or with capture and creation times within one
-second, the app looks for stronger dates on matching copies. It checks exact
+Google may record an upload as the capture time. If the capture and creation
+times are within one second, or a JPEG named `[UNSET]` (including numbered
+copies) lacks a creation time, the importer prefers EXIF and camera filenames.
+For JPEGs it also looks for stronger dates on matching copies. The catalog-only
+Google update skips these suspected upload timestamps. Import checks exact
 decoded pixels across the source and compares detailed resized images in
 corresponding albums. Resized matching is an estimate. Conflicting dates of
 the same strength are skipped. Without a stronger match the Google timestamp

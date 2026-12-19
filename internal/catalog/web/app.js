@@ -999,7 +999,7 @@ async function status() {
     : s.library + " · Offline organization";
   $("refresh").dataset.cloud = s.cloud ? "yes" : "";
   $("refresh").disabled = busy || !s.cloud;
-  $("import-selected").disabled = busy || !savedSources.active;
+  $("google-dates").disabled = $("import-selected").disabled = busy || !savedSources.active;
   $("save-source").disabled = busy;
   $("takeout-source").disabled = busy;
   if (busy) {
@@ -1164,6 +1164,13 @@ async function startImport(plan, mode) {
     $("combine-import").disabled = $("confirm-import").disabled = false;
   }
 }
+$("google-dates").onclick = () =>
+  action(async () => {
+    const sourceId = savedSources.active;
+    if (!window.confirm("Update matching catalog dates from the selected Takeout export? Google Photos dates will override camera dates, including for shared copies. Dates you edited here and media files will stay unchanged.")) return;
+    await api("recover-missing", { sourceId, googleOnly: true });
+    await status();
+  });
 $("import-selected").onclick = () =>
   action(async () => {
     if (requestingImport || importDialog.open) return;

@@ -329,7 +329,7 @@ Flickr and Google Takeout downloads preserve original dates and embed metadata.
 - Title, description, and tags embedded as XMP (Dublin Core) into JPEG and MP4/MOV files. HTML in descriptions is stripped to plain text.
 
 **Google Takeout downloads:**
-- Photo file times prefer JPEG EXIF `DateTimeOriginal`, then a camera filename timestamp, then Google's `photoTakenTime`. MP4/MOV files use the sidecar date, falling back to the movie header and filename. Google creation time and ZIP entry time are last resorts. The web importer also compares JPEG copies to recover capture dates when Google appears to have recorded an upload time.
+- Photo file times prefer Google's `photoTakenTime` over JPEG EXIF `DateTimeOriginal` and camera filenames, except for likely upload times. In an existing web workspace, select the export and choose **Use Google Photos dates** to update matching catalog dates. MP4/MOV files use the sidecar date, falling back to the movie header and filename. Google creation time and ZIP entry time are last resorts. The web importer also compares JPEG copies to recover capture dates when Google appears to have recorded an upload time.
 - Title and description from JSON sidecars embedded as XMP into JPEG and MP4/MOV files.
 
 `--no-metadata` leaves downloaded files unmodified during Flickr and Google Takeout downloads — skips XMP embedding, container timestamp updates, and filesystem timestamp restoration.

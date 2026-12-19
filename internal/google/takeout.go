@@ -461,6 +461,10 @@ func filenameDate(path string) time.Time {
 }
 
 func takeoutFileDate(root *os.Root, path, originalName string, meta takeoutMeta, zipDate time.Time, result *transfer.Result, warn bool) time.Time {
+	candidate := photoOrFilenameDate(originalName, meta)
+	if candidate.Source == TakeoutSidecarDate {
+		return candidate.Time
+	}
 	if isTakeoutJPEG(path) || meta.PhotoTakenTime.IsZero() && isMovie(path) {
 		file, err := root.Open(path)
 		if err == nil {
@@ -479,8 +483,8 @@ func takeoutFileDate(root *os.Root, path, originalName string, meta takeoutMeta,
 			return date
 		}
 	}
-	if date := photoOrFilenameDate(originalName, meta); !date.Time.IsZero() {
-		return date.Time
+	if !candidate.Time.IsZero() {
+		return candidate.Time
 	}
 	if warn {
 		result.Warnings = append(result.Warnings, transfer.ValidationWarning{File: path, Message: UnverifiedDate})
@@ -497,17 +501,17 @@ func isMovie(name string) bool {
 }
 
 func photoOrFilenameDate(name string, meta takeoutMeta) TakeoutDate {
+	// Google Photos date edits live in the sidecar, even when the original
+	// camera date is still present. Keep likely batch uploads as fallbacks.
+	nearUpload := !meta.CreationTime.IsZero() && meta.CreationTime.Sub(meta.PhotoTakenTime).Abs() <= time.Second
+	placeholder := meta.CreationTime.IsZero() && placeholderName.MatchString(filepath.Base(name))
+	if !meta.PhotoTakenTime.IsZero() && (isMovie(name) || !nearUpload && !placeholder) {
+		return TakeoutDate{Time: meta.PhotoTakenTime, Source: TakeoutSidecarDate}
+	}
 	if date := filenameDate(name); !date.IsZero() && !isMovie(name) {
 		return TakeoutDate{Time: date, Source: TakeoutFilenameDate}
 	}
-	source := TakeoutSidecarDate
-	// Imported albums often report the batch upload as photoTakenTime.
-	// Retain it when no better evidence exists for this image.
-	nearUpload := !meta.CreationTime.IsZero() && meta.CreationTime.Sub(meta.PhotoTakenTime).Abs() <= time.Second
-	if isTakeoutJPEG(name) && (placeholderName.MatchString(filepath.Base(name)) || nearUpload) {
-		source = TakeoutUploadDate
-	}
-	return TakeoutDate{Time: meta.PhotoTakenTime, Source: source}
+	return TakeoutDate{Time: meta.PhotoTakenTime, Source: TakeoutUploadDate}
 }
 
 var placeholderName = regexp.MustCompile(`(?i)^\[UNSET\](?:\(\d+\))?\.jpe?g$`)

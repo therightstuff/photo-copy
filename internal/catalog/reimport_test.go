@@ -229,7 +229,7 @@ func TestHTTPImportUsesJPEGCaptureDateBeforeZIPDate(t *testing.T) {
 	waitJob(t, a)
 	got := listSortedItems(t, a, "")
 	if len(got) != 2 || got[1].Name != "original.jpg" || !got[1].Date.Equal(time.Date(2011, 3, 4, 12, 0, 0, 0, time.UTC)) ||
-		!got[0].Date.Equal(time.Date(2011, 4, 5, 12, 0, 0, 0, time.UTC)) {
+		!got[0].Date.Equal(time.Unix(1600000000, 0)) {
 		t.Fatalf("unexpected Capture/EXIF ordering: %+v", got)
 	}
 }
@@ -489,6 +489,78 @@ func TestHTTPReimportChecksRewrittenCopyAlongsideExactMatch(t *testing.T) {
 		}
 		if !item.Date.Equal(stamp) {
 			t.Errorf("%s: date = %s, want %s", item.Paths[0], item.Date, stamp)
+		}
+	}
+}
+
+func TestHTTPGooglePhotoDateOverridesCameraDates(t *testing.T) {
+	const host = "127.0.0.1:8787"
+	const day = "?after=1980-12-08&before=1980-12-08"
+	const sidecar = `{"photoTakenTime":{"timestamp":"345124800"},"creationTime":{"timestamp":"1600000000"}}`
+	const name = "IMG_20150506_070809.jpg"
+	a := openTest(t, nil)
+	dir := takeoutFixture(t, map[string]string{
+		name:                                 string(jpegWithCaptureDate(t, "2011:04:05 12:00:00")),
+		name + ".supplemental-metadata.json": sidecar,
+		"manual.jpg":                         string(jpegWithCaptureDate(t, "2013:04:05 12:00:00")),
+		"manual.jpg.json":                    sidecar,
+		"IMG_20070203_040506.png":            "scan",
+		"IMG_20070203_040506.png.json":       sidecar,
+	})
+	settings, err := a.ConfigureSource("Scans", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(route, body string) {
+		t.Helper()
+		w := request(a.Handler(host), "POST", "/api/"+route, host, "http://"+host, "", body)
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Body)
+		}
+		waitJob(t, a)
+		if job := a.jobState(); job.Error != "" {
+			t.Fatal(job.Error)
+		}
+	}
+	source := `{"sourceId":"` + settings.Active + `"`
+	post("import", source+`,"mode":"clean"}`)
+	items := listSortedItems(t, a, day)
+	if len(items) != 3 {
+		t.Fatalf("expected three December 8 photos, got %+v", items)
+	}
+	old := time.Date(2011, 4, 5, 12, 0, 0, 0, time.UTC)
+	for _, item := range items {
+		switch item.Name {
+		case "manual.jpg":
+			if err := a.edit(metadataEdit{IDs: []string{item.ID}, Date: &old}); err != nil {
+				t.Fatal(err)
+			}
+		case name:
+			// Simulate an older import that chose EXIF over the sidecar.
+			item.Date = old
+			if err := a.root.Chtimes(item.Paths[0], old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.store.Put(item); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, count := range []string{"1", "0"} {
+		post("recover-missing", source+`,"googleOnly":true}`)
+		if !strings.HasPrefix(a.jobState().Detail, count+" dates corrected") {
+			t.Fatal(a.jobState())
+		}
+		got := listSortedItems(t, a, day+"&status=google-dates")
+		if len(got) != 1 || got[0].Name != name || !got[0].Date.Equal(time.Unix(345124800, 0)) {
+			t.Fatalf("unexpected corrections: %+v", got)
+		}
+		info, err := a.root.Stat(got[0].Paths[0])
+		if err != nil || !info.ModTime().Equal(old) {
+			t.Fatalf("media changed: %v %v", info, err)
+		}
+		if len(listSortedItems(t, a, day)) != 2 {
+			t.Fatal("manual date overwritten")
 		}
 	}
 }

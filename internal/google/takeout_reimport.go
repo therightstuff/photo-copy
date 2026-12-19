@@ -18,12 +18,12 @@ const (
 	TakeoutZIPDate TakeoutDateSource = iota + 1
 	// TakeoutUploadDate is a possible upload time in the capture field.
 	TakeoutUploadDate
-	// TakeoutSidecarDate is the capture time Google recorded in the sidecar.
-	TakeoutSidecarDate
 	// TakeoutFilenameDate is a camera timestamp in the original filename.
 	TakeoutFilenameDate
 	// TakeoutEXIFDate is the JPEG's original capture time.
 	TakeoutEXIFDate
+	// TakeoutSidecarDate is the capture time Google recorded in the sidecar.
+	TakeoutSidecarDate
 )
 
 // TakeoutDate pairs a recovered timestamp with its source.
@@ -96,6 +96,19 @@ func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logg
 }
 
 func reimportDate(f *zip.File, entry *mediaEntry, sidecars map[zipEntry][]byte) (TakeoutDate, error) {
+	var meta takeoutMeta
+	missingSidecar := false
+	if entry.jsonEntry != nil {
+		data := sidecars[*entry.jsonEntry]
+		missingSidecar = data == nil
+		if parsed, err := parseTakeoutJSON(data); err == nil {
+			meta = *parsed
+		}
+	}
+	candidate := photoOrFilenameDate(entry.basename, meta)
+	if candidate.Source == TakeoutSidecarDate {
+		return candidate, nil
+	}
 	if isTakeoutJPEG(f.Name) {
 		reader, err := f.Open()
 		if err != nil {
@@ -109,18 +122,11 @@ func reimportDate(f *zip.File, entry *mediaEntry, sidecars map[zipEntry][]byte) 
 			return TakeoutDate{Time: date, Source: TakeoutEXIFDate}, nil
 		}
 	}
-	var meta takeoutMeta
-	if entry.jsonEntry != nil {
-		data := sidecars[*entry.jsonEntry]
-		if data == nil && filenameDate(entry.basename).IsZero() {
-			return TakeoutDate{}, nil
-		}
-		if parsed, err := parseTakeoutJSON(data); err == nil {
-			meta = *parsed
-		}
+	if !candidate.Time.IsZero() {
+		return candidate, nil
 	}
-	if date := photoOrFilenameDate(entry.basename, meta); !date.Time.IsZero() {
-		return date, nil
+	if missingSidecar {
+		return TakeoutDate{}, nil
 	}
 	if !entry.skip && f.ModifiedDate != 0 {
 		return TakeoutDate{Time: f.Modified, Source: TakeoutZIPDate}, nil

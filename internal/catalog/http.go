@@ -81,10 +81,15 @@ func (a *App) Handler(host string) http.Handler {
 	})
 	mux.HandleFunc("POST /api/recover-missing", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			SourceID string `json:"sourceId"`
+			SourceID   string `json:"sourceId"`
+			GoogleOnly bool   `json:"googleOnly"`
 		}
 		if decode(w, r, &body) {
-			accepted(w, a.recoverMissing(body.SourceID))
+			mode := repairJPEGs
+			if body.GoogleOnly {
+				mode = googleDates
+			}
+			accepted(w, a.updatePhotoDates(body.SourceID, mode))
 		}
 	})
 	mux.HandleFunc("POST /api/reimport", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.ReimportSource()) })
@@ -343,6 +348,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 			}
 		case "dirty":
 			if !i.Dirty {
+				return nil
+			}
+		case "google-dates":
+			if i.DateEdited || i.GoogleCorrection == nil || !i.GoogleCorrection.Equal(i.Date) {
 				return nil
 			}
 		case "warnings":

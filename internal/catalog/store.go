@@ -39,12 +39,14 @@ type Item struct {
 	Warnings      []string `json:"warnings,omitempty"`
 	Paths         []string `json:"paths"`
 	CloudRevision string   `json:"cloudRevision"`
-	DateEdited    bool     `json:"dateEdited,omitempty"`
-	Edited        bool     `json:"edited"`
-	Conflict      bool     `json:"conflict"`
-	Migrated      bool     `json:"migrated"`
-	Dirty         bool     `json:"dirty"`
-	Error         string   `json:"error"`
+	// GoogleCorrection records the last date applied by the catalog-only Google update.
+	GoogleCorrection *time.Time `json:"googleCorrection,omitempty"`
+	DateEdited       bool       `json:"dateEdited,omitempty"`
+	Edited           bool       `json:"edited"`
+	Conflict         bool       `json:"conflict"`
+	Migrated         bool       `json:"migrated"`
+	Dirty            bool       `json:"dirty"`
+	Error            string     `json:"error"`
 }
 
 // Store is an exclusively locked, transactional local catalog.

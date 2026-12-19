@@ -217,7 +217,7 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
         $("filters").elements.status.options,
         (option) => option.value,
       ),
-      ["", "duplicates", "unreviewed", "ready", "trash", "pending", "migrated", "dirty", "error", "warnings"],
+      ["", "duplicates", "unreviewed", "ready", "trash", "pending", "migrated", "dirty", "error", "google-dates", "warnings"],
     );
     $("poll").value = "0";
     $("poll").dispatchEvent(new window.Event("change"));
@@ -620,6 +620,16 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     );
     assert.equal($("migrate").disabled, true, "offline mode cannot upload");
 
+    const previousConfirm = window.confirm;
+    window.confirm = text => text.includes("Google Photos dates");
+    $("google-dates").click();
+    await until(async () => {
+      const { job } = await (await window.fetch("/api/status")).json();
+      return job.kind === "Update photo dates" && !job.running;
+    }, "Google Photos date update");
+    window.confirm = previousConfirm;
+    await window.eval("status()");
+    assert.match($("job").textContent, /0 dates corrected/);
     const personalSource = $("takeout-source").value;
     execFileSync("python3", [
       "-c",
