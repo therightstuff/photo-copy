@@ -885,12 +885,46 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.match($("snapshot-feedback").textContent, /90 days/);
     $("snapshot-retain").value = "120";
 
+    const snapshotFetch = window.fetch;
+    let current = null;
+    let applied;
+    window.fetch = async (input, options) => {
+      if (input !== "/api/storage/snapshot") return snapshotFetch(input, options);
+      const body = JSON.parse(options.body);
+      if (body.review) {
+        return Response.json({ current, revision: "checked", id: current ? "plan" : "" });
+      }
+      applied = body;
+      return Response.json({ identifier: "plan", message: "Schedule updated" });
+    };
     submit("monthly-snapshot");
-    assert.equal($("snapshot-confirm").open, true);
+    await until(() => $("snapshot-confirm").open, "new schedule review");
+    assert.equal($("snapshot-apply").textContent, "Create monthly plan");
     assert.match($("snapshot-review").textContent, /cold storage after 30 days/);
     assert.match($("snapshot-review").textContent, /AWSBackupDefaultServiceRole/);
     assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/backup/pricing/");
     $("snapshot-cancel").click();
+    current = { day: 12, retain: 120, vault: "Default", coldAfter: 30,
+      role: "arn:aws:iam::123456789012:role/service-role/AWSBackupDefaultServiceRole" };
+    submit("monthly-snapshot");
+    await until(() => $("snapshot-confirm").open, "existing schedule review");
+    assert.match($("snapshot-review").textContent, /Day 12 at 05:00 UTC/);
+    assert.equal($("snapshot-review").querySelectorAll(".changed").length, 1);
+    assert.match($("snapshot-review").querySelector(".changed").textContent, /Day 1 at/);
+    assert.equal($("snapshot-apply").textContent, "Apply changes");
+    assert.equal(applied, undefined);
+    $("snapshot-apply").click();
+    await until(() => $("snapshot-feedback").textContent.includes("Schedule updated"), "apply schedule");
+    assert.equal(applied.revision, "checked");
+    assert.equal(applied.confirmed, true);
+    assert.equal(applied.day, 1);
+    current.day = 1;
+    submit("monthly-snapshot");
+    await until(() => $("snapshot-confirm").open, "unchanged schedule");
+    assert.match($("snapshot-review").textContent, /No changes needed/);
+    assert($("snapshot-apply").hidden);
+    $("snapshot-cancel").click();
+    window.fetch = snapshotFetch;
     $("snapshot-name").value = "test-snapshot";
     submit("manual-snapshot");
     assert.equal($("snapshot-pricing").href, "https://aws.amazon.com/dynamodb/pricing/");

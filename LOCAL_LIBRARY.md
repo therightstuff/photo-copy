@@ -352,7 +352,7 @@ backups, cold storage and restores.
   accept the timestamped name at review. Check availability in DynamoDB before
   relying on it. It incurs storage charges until deleted there. If a request
   times out, check for an existing backup before submitting another.
-- **Monthly snapshots** creates an AWS Backup plan for the
+- **Monthly snapshots** creates or updates an AWS Backup plan for the
   connected table. Select a day from 1 to 28 so it occurs every month. The
   scheduled start is 05:00 UTC. Expiration is measured in days from creation,
   defaulting to 365. Optional cold storage requires
@@ -391,12 +391,19 @@ supplements normal catalog validation access. Replace the placeholders and
 restrict role passing to the designated service role. The plan permissions
 cover plans in the specified account and region, so use a trusted setup role.
 
-Review and confirm the proposed settings. AWS runs the schedule even when
-photo-copy is closed. Verify job success, edit retention and manage existing
-assignments in AWS Backup. If a plan was created without an assignment, check
-its rules and retry with the same settings. The app uses one stable plan
-identifier per table and stops if the returned rules differ or assignments
-already exist.
+Choose **Review schedule** to compare the current Photo Copy plan with your
+proposed settings. Review reads AWS Backup without changing it. Choose
+**Create monthly plan** for a new schedule or **Apply changes** to update
+the existing plan. Matching schedules need no action. Changing the role
+creates a replacement table assignment before removing the old one.
+If setup stopped before assigning the table, review again to finish setup.
+
+Existing setup roles may need the updated snapshot policy. Review requires
+`backup:ListBackupPlans` and `backup:GetBackupSelection` in addition to the
+plan and assignment reads. Updates require `backup:UpdateBackupPlan` and
+role replacements also require `backup:DeleteBackupSelection`. AWS runs the
+schedule even when photo-copy is closed. Check job success, other schedules
+and plans with custom rules or multiple assignments in AWS Backup.
 
 ### Connect a workspace
 

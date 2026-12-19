@@ -1170,3 +1170,24 @@ button.copy-button:hover, button.icon-button:hover, button.copy-button.copied {
   #gallery-values { grid-template-columns: 1fr; }
 }
 #role-confirm { overflow-wrap: anywhere; }
+
+#snapshot-review table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 0.9rem;
+}
+#snapshot-review :is(th, td) {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+}
+#snapshot-review th:first-child {
+  width: 24%;
+}
+#snapshot-review .changed {
+  background: #e5f2ec;
+  color: var(--accent);
+}

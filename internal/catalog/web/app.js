@@ -1761,6 +1761,8 @@ function reviewSnapshot(settings, description, action, pricing) {
   snapshotProposal = { ...snapshotTarget, ...settings };
   $("snapshot-review").textContent = `Table ${snapshotProposal.table} in ${snapshotProposal.region}. ${description}`;
   if (settings.name) $("snapshot-review").append(node("br"), "Snapshot name ", copyValue("snapshot name", settings.name));
+  $("snapshot-apply").hidden = !action;
+  $("snapshot-cancel").textContent = action ? "Cancel" : "Close";
   $("snapshot-apply").textContent = action;
   $("snapshot-pricing").href = pricing;
   $("snapshot-feedback").textContent = "";
@@ -1888,12 +1890,59 @@ $("monthly-snapshot").onsubmit = async (event) => {
   }
   const vault = $("snapshot-vault").value.trim();
   const role = backupRole.arn;
-  reviewSnapshot({ kind: "monthly", day, retain, coldAfter, vault, role },
-    `Schedule monthly backups on day ${day} at 05:00 UTC in vault ${vault} using ${backupRole.name}. ` +
-    (coldAfter ? `Move to cold storage after ${coldAfter} days. ` : "") +
-    `Expire each snapshot after ${retain} days. This schedule runs even when photo-copy is closed.`,
-    "Create monthly plan", "https://aws.amazon.com/backup/pricing/");
+  const proposal = { ...snapshotTarget, kind: "monthly", day, retain, coldAfter, vault, role };
+  $("review-monthly").disabled = true;
+  $("snapshot-feedback").textContent = "Checking AWS Backup…";
+  try {
+    const review = await api("storage/snapshot", { ...proposal, review: true });
+    if (!$("monthly-settings").open || snapshotDialog.open) {
+      $("snapshot-feedback").textContent = "";
+      return;
+    }
+    showSchedule(proposal, review);
+  } catch (error) {
+    $("snapshot-feedback").textContent = error.message;
+  } finally {
+    $("review-monthly").disabled = false;
+  }
 };
+function showSchedule(proposal, { current, revision, id }) {
+  const fields = [
+    ["day", "Monthly start", day => `Day ${day} at 05:00 UTC`],
+    ["retain", "Retention", days => `${days} days`],
+    ["coldAfter", "Storage", days => days ? `Move to cold storage after ${days} days` : "Warm only"],
+    ["vault", "Backup vault", (value, side) => copyValue(side + " vault", value)],
+    ["role", "Role ARN", (value, side) => value ? copyValue(side + " role ARN", value) : "Table not assigned"],
+  ];
+  const changes = current && fields.filter(([key]) => current[key] !== proposal[key]);
+  const action = !current ? "Create monthly plan" : changes.length ? "Apply changes" : "";
+  const summary = !current ? "No Photo Copy schedule exists for this table." :
+    !changes.length ? "The schedule already matches. No changes needed." :
+    changes.length === 1 ? "1 setting will change." : `${changes.length} settings will change.`;
+  reviewSnapshot({ ...proposal, revision }, summary, action, "https://aws.amazon.com/backup/pricing/");
+  const review = $("snapshot-review");
+  if (id) review.append(node("br"), "Plan ID ", copyValue("Plan ID", id));
+  const table = node("table");
+  const header = node("tr");
+  header.append(node("th", "Setting"), node("th", "Current"), node("th", "Proposed"));
+  table.append(header);
+  for (const [key, label, format] of fields) {
+    const row = node("tr");
+    const before = node("td");
+    const after = node("td");
+    before.append(current ? format(current[key], "current") : "—");
+    after.append(format(proposal[key], "proposed"));
+    if (current && current[key] !== proposal[key]) {
+      after.className = "changed";
+      after.prepend(node("strong", "Changed"), node("br"));
+    }
+    row.append(node("th", label), before, after);
+    table.append(row);
+  }
+  review.append(table);
+  if (current && !current.role) review.append("Applying assigns this table to the existing plan.");
+  if (current?.role && current.role !== proposal.role) review.append("Applying replaces the table assignment with one using the proposed role.");
+}
 $("snapshot-apply").onclick = async () => {
   const request = snapshotProposal;
   snapshotProposal = null;

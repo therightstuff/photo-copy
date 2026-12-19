@@ -10,7 +10,7 @@
     {
       "Sid": "ReadRegionalBackupPreferences",
       "Effect": "Allow",
-      "Action": "backup:DescribeRegionSettings",
+      "Action": ["backup:DescribeRegionSettings", "backup:ListBackupPlans"],
       "Resource": "*",
       "Condition": {"StringEquals": {"aws:RequestedRegion": "YOUR-REGION"}}
     },
@@ -26,6 +26,9 @@
       "Action": [
         "backup:CreateBackupPlan",
         "backup:GetBackupPlan",
+        "backup:UpdateBackupPlan",
+        "backup:GetBackupSelection",
+        "backup:DeleteBackupSelection",
         "backup:ListBackupSelections",
         "backup:CreateBackupSelection"
       ],

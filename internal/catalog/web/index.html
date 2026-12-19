@@ -216,7 +216,7 @@
                 </details>
                 <details id="monthly-settings">
                   <summary>Monthly snapshots</summary>
-                  <p class="note">AWS Backup runs this schedule even when photo-copy is closed. Check AWS Backup for existing plans first.</p>
+                  <p class="note">AWS Backup runs this schedule even when photo-copy is closed. Review compares this table’s Photo Copy plan. Check AWS Backup for other schedules.</p>
                   <form id="monthly-snapshot">
                     <div class="storage-grid">
                       <label>Day of month (1–28, 05:00 UTC)<input type="number" min="1" max="28" value="1" id="snapshot-day" required /></label>
@@ -284,7 +284,7 @@
           <h2 id="snapshot-title">Review catalog backup</h2>
           <button type="button" class="secondary dialog-close" aria-label="Close">×</button>
         </div>
-        <p id="snapshot-review"></p>
+        <div id="snapshot-review"></div>
         <p>Storage and restore charges apply. See
           <a id="snapshot-pricing" target="_blank" rel="noopener noreferrer">pricing</a>.</p>
         <div class="dialog-actions">
