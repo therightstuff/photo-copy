@@ -152,7 +152,10 @@ async function test() {
   $("cards").querySelector(".media-name").click();
   const select = $("edit-select");
   assert(!select.checked);
+  select.focus();
+  assert.equal(window.document.activeElement, select);
   select.click();
+  assert.notEqual(window.document.activeElement, select);
   assert($("cards").querySelector(".select-item").checked);
   assert.equal($("selected").textContent, "1 selected");
   assert(!$("labels").disabled);
@@ -163,7 +166,10 @@ async function test() {
   await afterRender(() => $("edit-title").textContent === "synthetic-40.png", "next page");
   assert(select.checked);
   $("media-title").value = "Draft";
+  select.focus();
+  assert.equal(window.document.activeElement, select);
   select.click();
+  assert.notEqual(window.document.activeElement, select);
   assert(!$("cards").querySelector(".select-item").checked);
   assert.equal($("selected").textContent, "0 selected");
   assert($("labels").disabled);

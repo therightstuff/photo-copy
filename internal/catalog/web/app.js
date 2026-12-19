@@ -768,6 +768,7 @@ function edit(ids) {
   check.onchange = item ? () => {
     const current = page.items.find((i) => i.id === item.id) ?? item;
     setItemSelection(current, check);
+    check.blur();
   } : null;
   $("date-field").hidden = true;
   $("media-date").required = false;
