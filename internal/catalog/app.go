@@ -495,6 +495,9 @@ func (a *App) Migrate(ids []string) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			a.jobMu.Lock()
+			a.job.MigratingID = id
+			a.jobMu.Unlock()
 			batch.Begin(names[n])
 			item, err := a.store.Get(id)
 			if err != nil {

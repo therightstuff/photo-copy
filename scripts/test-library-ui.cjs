@@ -718,6 +718,50 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
         $("cards").querySelectorAll(".media-name").length === 2,
       "second account media",
     );
+    // The active file can advance even when the items response is unchanged.
+    const migrationStatus = await (await originalFetch("/api/status")).json();
+    const migrationIds = [...$("cards").querySelectorAll(".select-item")].map(
+      (input) => input.id.slice("select-item-".length));
+    const cardFor = (id) => $("select-item-" + id).closest(".card");
+    const [first, second] = migrationIds;
+    const job = { id: "live-migration", kind: "Migrate selection", running: true, total: 2, done: 0, migratingId: first };
+    window.fetch = (input, options) => input === "/api/status"
+      ? Promise.resolve({ ok: true, json: async () => ({ ...migrationStatus, job: { ...job } }) })
+      : originalFetch(input, options);
+    try {
+      cardFor(first).querySelector(".select-item").click();
+      cardFor(first).querySelector(".media-name").click();
+      $("media-title").value = "Draft";
+      await window.eval("status()");
+      assert.equal($("selected").textContent, "0 selected");
+      assert($("edit-select").disabled && $("media-title").disabled);
+      assert(!$("edit-migrating").hidden && !$("close-editor").disabled);
+      assert.equal(cardFor(first).querySelector(".badge.migrating").textContent, "migrating");
+      assert([...cardFor(first).querySelectorAll("button, input")].every((el) => el.disabled));
+      assert(!cardFor(second).querySelector(".select-item").disabled);
+      job.migratingId = second;
+      await window.eval("status()");
+      assert.equal($("media-title").value, "Draft");
+      assert(!$("edit-select").disabled && $("edit-migrating").hidden);
+      $("discard-editor").click();
+      assert(!cardFor(first).classList.contains("migrating"));
+      assert(cardFor(second).classList.contains("migrating"));
+      cardFor(second).querySelector(".media-name").click();
+      assert(!$("editor").open);
+      $("select-page").click();
+      assert.equal($("selected").textContent, "1 selected");
+      assert(cardFor(first).querySelector(".select-item").checked);
+      assert(!cardFor(second).querySelector(".select-item").checked);
+      $("select-page").click();
+      await window.eval("load()");
+      assert(cardFor(second).querySelector(".select-item").disabled);
+      job.running = false;
+      await window.eval("status()");
+      assert(!$("cards").querySelector(".migrating"));
+      assert(!cardFor(second).querySelector(".select-item").disabled);
+    } finally {
+      window.fetch = originalFetch;
+    }
     const pair = $("mark-duplicates");
     assert(pair.disabled);
     const checks = $("cards").querySelectorAll(".select-item");

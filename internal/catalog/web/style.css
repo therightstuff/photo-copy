@@ -228,6 +228,21 @@ button:disabled {
 .card > .card-top:first-child > .check {
   flex-wrap: wrap;
 }
+.card.migrating {
+  background: #f2f3f3;
+  border-color: #c4c9ca;
+}
+.card.migrating > :not(:first-child),
+#edit-form:has(#edit-migrating:not([hidden])) > :not(.section-head) {
+  filter: grayscale(1);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.badge.migrating {
+  background: #ff982f;
+  color: #482100;
+  font-weight: 700;
+}
 .badge.migrated {
   background: #e3f0e9;
   color: #1d6550;

@@ -19,6 +19,7 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	MigratingID  string           `json:"migratingId,omitempty"`
 	FileProgress string           `json:"fileProgress,omitempty"`
 	LastProgress int64            `json:"lastProgress,omitempty"`
 	Phase        string           `json:"phase,omitempty"`
@@ -165,6 +166,7 @@ func (a *App) startLocked(kind string, fn func(context.Context) error) error {
 		a.jobMu.Lock()
 		defer a.jobMu.Unlock()
 		a.job.Running = false
+		a.job.MigratingID = ""
 		a.job.FileProgress = ""
 		a.job.Phase = ""
 		a.job.Cancelled = cancelled

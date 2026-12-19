@@ -382,7 +382,7 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 	var status struct{ Job Job }
 	read("/api/status", &status)
 	const live = `[catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0`
-	if !status.Job.Running || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.FileProgress != live {
+	if !status.Job.Running || status.Job.MigratingID != ids[2] || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.FileProgress != live {
 		t.Fatalf("live job: %+v", status.Job)
 	}
 	var text string
@@ -397,7 +397,7 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 	status.Job = Job{}
 	read("/api/status", &status)
 	const totals = "warnings=0 errors=1 successes=2 failures=1 skipped=0"
-	if status.Job.FileProgress != "" || status.Job.Error == "" || status.Job.Cancelled || !strings.Contains(status.Job.Detail, totals) || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
+	if status.Job.MigratingID != "" || status.Job.FileProgress != "" || status.Job.Error == "" || status.Job.Cancelled || !strings.Contains(status.Job.Detail, totals) || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
 		t.Fatalf("final: %+v\n%s", status.Job, text)
 	}
 }

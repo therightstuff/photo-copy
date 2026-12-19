@@ -655,6 +655,9 @@ multipart lifecycle removes abandoned upload parts after a crash.
 
 1. Configure storage through startup or the web interface, then import and categorize your export.
 2. Select one or more items and choose **Migrate selection**. You can optionally filter by **Ready for migration** first.
+   The current item turns grey and shows an orange **migrating** label. Its controls
+   are disabled and **Select page** skips it until migration advances. The gallery
+   checks migration status every two seconds when progress updates are set to Manual.
    The app cannot undo a migration. Moving items to Trash leaves cloud copies intact. Uploads use **STANDARD**
    storage regardless of the legacy CLI's Deep Archive default.
 3. Each item is content-addressed using SHA-256. The app rehashes its local source,

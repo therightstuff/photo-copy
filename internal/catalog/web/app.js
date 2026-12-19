@@ -7,6 +7,7 @@ let editingSelection = false;
 let lastFinishedJob = "";
 let timer;
 let busy = false;
+let migratingId;
 let sourceSignature = "";
 let loadSequence = 0;
 let sorts = [{ field: "timestamp", direction: "desc" }];
@@ -135,13 +136,20 @@ async function restoreSelection(workspace) {
   try {
     const items = await api("selection", { ids, trashed });
     if (sequence !== loadSequence) return;
-    for (const item of items) selected.set(item.id, item);
+    for (const item of items) if (item.id !== migratingId) selected.set(item.id, item);
     saveSelection();
   } catch (error) {
     message("Could not restore selection: " + error.message, true);
   }
 }
+function selectableItems() {
+  return page.items.filter((item) => item.id !== migratingId);
+}
 function setItemSelection(item, check) {
+  if (item.id === migratingId) {
+    check.checked = false;
+    return;
+  }
   if (check.checked && selected.size >= 640 && !selected.has(item.id)) {
     check.checked = false;
     const warning = "Select up to 640 items at a time.";
@@ -175,8 +183,9 @@ function selectionState() {
     ? "Remove duplicate links" : changeLabels[duplicates.dataset.action];
   $("labels").disabled = busy || !selected.size;
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || restore;
-  $("select-page").checked =
-    page.items.length > 0 && page.items.every((i) => selected.has(i.id));
+  const selectable = selectableItems();
+  $("select-page").disabled = !selectable.length;
+  $("select-page").checked = selectable.length > 0 && selectable.every((i) => selected.has(i.id));
 }
 let viewKey;
 let scale = 1;
@@ -480,6 +489,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return card;
   });
   $("cards").replaceChildren(...cards);
+  updateMigratingCard(migratingId, true);
   const target = anchor && cards[page.items.findIndex((item) => item.id === anchor)];
   $("cards").scrollTop = target ? target.offsetTop - cards[0].offsetTop : scrollTop;
   if (!cards.length)
@@ -871,6 +881,7 @@ function edit(ids, fromSelection = false) {
   $("keep-local").hidden = !item?.conflict;
   $("use-cloud").hidden = $("keep-local").hidden;
   originalValues = editorValues();
+  updateMigratingEditor();
   if (!editor.open) editor.showModal();
   editor.scrollTop = 0;
 }
@@ -1065,12 +1076,53 @@ $("activity-history").onclick = async () => {
 };
 
 
+// A status poll can advance migration without changing the gallery data.
+function updateMigratingCard(id, locked) {
+  if (!id) return;
+  const card = $("select-item-" + id)?.closest(".card");
+  if (!card) return;
+  card.classList.toggle("migrating", locked);
+  const badge = card.querySelector(".badge");
+  badge.hidden = locked;
+  if (locked) badge.after(node("span", "migrating", "badge migrating"));
+  else card.querySelector(".badge.migrating")?.remove();
+  for (const control of card.querySelectorAll("input, button")) {
+    control.disabled = locked || (busy && control.matches(".review input"));
+  }
+  if (locked) suspendMedia(card);
+}
+function suspendMedia(container) {
+  const fullscreen = document.fullscreenElement;
+  if (fullscreen && container.contains(fullscreen)) document.exitFullscreen().catch(() => {});
+  for (const video of container.querySelectorAll("video")) if (!video.paused) video.pause();
+  for (const menu of container.querySelectorAll(".media-menu")) menu.hidePopover?.();
+}
+function updateMigratingEditor() {
+  const locked = editing.includes(migratingId);
+  if (!locked && $("edit-migrating").hidden) return;
+  $("edit-migrating").hidden = !locked;
+  $("save-unsaved").disabled = locked;
+  for (const section of editForm.querySelectorAll(":scope > :not(.section-head)")) {
+    section.inert = locked;
+    for (const control of section.querySelectorAll("input, textarea, button")) control.disabled = locked;
+  }
+  if (locked) suspendMedia(editForm);
+}
+
 let statusRequest = 0;
 async function status() {
   const request = ++statusRequest;
   const s = await api("status");
   if (request !== statusRequest) return;
   busy = s.job.running === true;
+  const active = busy ? s.job.migratingId : undefined;
+  if (active !== migratingId) {
+    updateMigratingCard(migratingId, false);
+    migratingId = active;
+    if (active && selected.has(active)) deselectItems([active]);
+    updateMigratingCard(active, true);
+    if (editor.open) updateMigratingEditor();
+  }
   renderActivity(s.job);
   if (busy && !Number($("poll").value) && timer == null) schedule();
   showDuplicate(s.job.duplicate);
@@ -1133,7 +1185,8 @@ async function status() {
 function schedule() {
   clearTimeout(timer);
   timer = null;
-  const delay = Number($("poll").value) || (busy && currentJob.kind === "Import Takeout" ? 2000 : 0);
+  const needsUpdates = busy && ["Import Takeout", "Migrate selection"].includes(currentJob.kind);
+  const delay = Number($("poll").value) || (needsUpdates ? 2000 : 0);
   if (delay)
     timer = setTimeout(async () => {
       await action(status);
@@ -1456,17 +1509,18 @@ window.addEventListener("resize", () => {
   if (viewKey && page.limit !== pageSize(scale)) action(() => load());
 });
 $("select-page").onchange = (e) => {
-  if (e.target.checked && selected.size + page.items.filter((i) => !selected.has(i.id)).length > 640) {
+  const selectable = selectableItems();
+  if (e.target.checked && selected.size + selectable.filter((i) => !selected.has(i.id)).length > 640) {
     e.target.checked = false;
     message("Select up to 640 items at a time.", true);
     return;
   }
-  for (const i of page.items) {
+  for (const i of selectable) {
     if (e.target.checked) selected.set(i.id, i);
     else selected.delete(i.id);
   }
   for (const input of $("cards").querySelectorAll(".select-item"))
-    input.checked = e.target.checked;
+    input.checked = !input.disabled && e.target.checked;
   saveSelection();
   selectionState();
 };
@@ -1761,7 +1815,7 @@ labelCombobox(category, () => page.categories, () => category.value.trim(), (val
 tags.addEventListener("input", updateTagList);
 labelCombobox(tags, () => page.tags, () => currentTag().text, completeTag);
 async function updateEditor(path, data, step = 0) {
-  if (editForm.inert) return;
+  if (editForm.inert || editing.includes(migratingId)) return;
   $("item-error").textContent = "";
   editForm.inert = true;
   try {
