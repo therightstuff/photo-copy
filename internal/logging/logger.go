@@ -7,8 +7,10 @@ import (
 )
 
 type Logger struct {
-	debug  bool
-	writer io.Writer
+	// OnProgress receives the same live file status as the log.
+	OnProgress func(line string, done, total int)
+	debug      bool
+	writer     io.Writer
 }
 
 func New(debug bool, writer io.Writer) *Logger {

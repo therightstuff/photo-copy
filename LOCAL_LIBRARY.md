@@ -795,10 +795,19 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 
 **Activity** shows the current phase below the header. Choose **Dismiss for now** to
 temporarily hide a running job and **Show activity** to bring it back. The
-result returns automatically when work finishes. Takeout shows the number of
-files processed once scanning establishes the total. Applying capture dates
-has a separate count of matches checked. Its log reports corrections as it
-works. If progress pauses for ten seconds, the banner shows how long it has
+result returns automatically when work finishes. During migration you can
+see which file is in progress and what has finished so far. For example,
+
+    [catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0
+
+Here the third file is still in progress. Migration counts a success after
+saving the local checkpoint. Counts restart for each phase. Warnings and
+errors count diagnostics, while successes, failures and skips count files.
+During discovery the total can be unknown until the scan finishes. Activity
+history includes these per-file entries, so large jobs create longer logs
+and filenames can appear in shared logs.
+
+If progress pauses for ten seconds, the banner shows how long it has
 been since the last update. The final summary separates
 extracted, skipped and failed files. The extraction summary counts provisional warnings. The log announces indexing,
 date matching, workspace updates and cleanup as each phase starts. Only the

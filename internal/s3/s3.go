@@ -214,6 +214,7 @@ func (c *Client) runRcloneWithProgress(ctx context.Context, rclonePath string, a
 	}
 
 	estimator := c.newEstimator()
+	batch := c.log.Batch("[s3] rclone", total)
 	copied := 0
 	var lastError string
 	var nonGlacierErrors int
@@ -227,6 +228,7 @@ func (c *Client) runRcloneWithProgress(ctx context.Context, rclonePath string, a
 			// Not JSON — pass through as-is
 			c.log.Debug("rclone: %s", line)
 			nonGlacierErrors++
+			batch.Errors++
 			if lastError == "" {
 				lastError = line // preserve first non-JSON line for error reporting
 			}
@@ -236,8 +238,19 @@ func (c *Client) runRcloneWithProgress(ctx context.Context, rclonePath string, a
 		if entry.Level == "error" || entry.Level == "warning" {
 			if isGlacierError(entry.Msg) {
 				glacierPending++
+				batch.Skipped++
+				batch.Report(filepath.Base(entry.Object), "restore pending")
 				c.log.Debug("glacier restore pending: %s", entry.Object)
 				continue
+			}
+			if entry.Level == "warning" {
+				batch.Warnings++
+			} else {
+				batch.Errors++
+			}
+			// rclone may retry this object. A diagnostic is not a final file failure.
+			if entry.Object != "" {
+				batch.Pending(filepath.Base(entry.Object), entry.Level)
 			}
 			c.log.Error("rclone: %s", entry.Msg)
 			lastError = entry.Msg
@@ -265,6 +278,8 @@ func (c *Client) runRcloneWithProgress(ctx context.Context, rclonePath string, a
 			result.RecordSuccess(0)
 		}
 		filename := filepath.Base(entry.Object)
+		batch.Succeeded++
+		batch.Report(filename, verb)
 		if total > 0 {
 			remaining := total - copied
 			c.log.Info("[%d/%d] %s%s %s", copied, total, estimator.Estimate(remaining), verb, filename)

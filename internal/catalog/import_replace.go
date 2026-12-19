@@ -187,10 +187,12 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 	a.job.Detail += fmt.Sprintf(" · Unverified dates: %d", unresolved)
 	a.jobMu.Unlock()
 	applied := 0
+	moving := log.Batch("[catalog] Moving workspace entries", len(moves))
 	for _, move := range moves {
 		if err = ctx.Err(); err != nil {
 			break
 		}
+		moving.Begin(filepath.Base(move.to))
 		if err = a.root.MkdirAll(filepath.Dir(move.to), 0700); err != nil {
 			break
 		}
@@ -201,15 +203,20 @@ func (a *App) replaceImport(ctx context.Context, source TakeoutSource, mode stri
 		if err = a.root.Rename(move.from, move.to); err != nil {
 			break
 		}
+		moving.End(nil)
 		applied++
 	}
 	if err == nil {
+		a.setPhase("Saving workspace catalog")
 		err = a.store.replaceSourceItems(ctx, source.ID, items, mode, removed)
+	} else if ctx.Err() == nil {
+		moving.End(err)
 	}
 	if err != nil {
+		rollback := log.Batch("[catalog] Restoring workspace entries", applied)
 		for i := applied - 1; i >= 0; i-- {
 			move := moves[i]
-			if e := a.root.Rename(move.to, move.from); e != nil {
+			if e := rollback.Run(filepath.Base(move.from), func() error { return a.root.Rename(move.to, move.from) }); e != nil {
 				discard = false
 				err = errors.Join(err, fmt.Errorf("restore failed; backup retained in %s: %w", stage, e))
 			}
@@ -231,7 +238,8 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 		byPath[key] = append(byPath[key], source.Name+" / "+key+" — "+warning.Message)
 	}
 	items := make(map[string]Item)
-	err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+	batch := a.activityLogger().Batch("[catalog] Indexing", len(extracted))
+	err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) (fileErr error) {
 		if err != nil {
 			return err
 		}
@@ -241,6 +249,8 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 		if !entry.Type().IsRegular() || !media.IsSupportedFile(path) {
 			return nil
 		}
+		batch.Begin(path)
+		defer func() { batch.End(fileErr) }()
 		fresh, ok := extracted[path]
 		if !ok {
 			return fmt.Errorf("missing extraction hash for %q", path)
@@ -251,6 +261,7 @@ func (a *App) stageSourceItems(ctx context.Context, root *os.Root, source Takeou
 			item.Paths = nil
 		}
 		item.Paths = append(item.Paths, filepath.ToSlash(filepath.Join("sources", source.ID, path)))
+		batch.Warnings += len(byPath[path])
 		item.Warnings = append(item.Warnings, byPath[path]...)
 		items[fresh.ID] = item
 		return nil

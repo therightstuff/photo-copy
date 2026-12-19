@@ -294,6 +294,9 @@ func TestCancellationSerializesOperationsAndCheckpoints(t *testing.T) {
 	}
 	a.cancel()
 	waitJob(t, a)
+	if job := a.jobState(); !job.Cancelled || job.Done != 0 || !strings.Contains(job.Detail, "errors=0 successes=0 failures=0") {
+		t.Fatalf("cancelled migration: %+v", job)
+	}
 	i = onlyItem(t, a)
 	if i.Migrated || i.Error == "" || len(c.records) != 0 {
 		t.Fatalf("cancel state: %+v", i)

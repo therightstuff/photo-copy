@@ -19,6 +19,7 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	FileProgress string           `json:"fileProgress,omitempty"`
 	LastProgress int64            `json:"lastProgress,omitempty"`
 	Phase        string           `json:"phase,omitempty"`
 	Duplicate    *duplicatePrompt `json:"duplicate,omitempty"`
@@ -103,11 +104,26 @@ func (a *App) flushLog() {
 }
 
 func (a *App) activityLogger() *logging.Logger {
-	return logging.New(false, io.MultiWriter(activityWriter{a}, os.Stderr))
+	log := logging.New(false, io.MultiWriter(activityWriter{a}, os.Stderr))
+	log.OnProgress = func(line string, done, total int) {
+		a.jobMu.Lock()
+		a.job.FileProgress = line
+		a.job.Done, a.job.Total = done, total
+		a.job.LastProgress = time.Now().Unix()
+		a.jobMu.Unlock()
+	}
+	return log
+}
+
+func (a *App) batchSummary(batch *logging.Batch) {
+	a.jobMu.Lock()
+	a.job.Detail = fmt.Sprintf("%d/%d processed · %s", batch.Done(), batch.Total, batch.Counts())
+	a.jobMu.Unlock()
 }
 
 func (a *App) setPhase(phase string) {
 	a.jobMu.Lock()
+	a.job.FileProgress = ""
 	a.job.Phase = phase
 	a.job.Done, a.job.Total = 0, 0
 	a.job.LastProgress = time.Now().Unix()
@@ -149,6 +165,7 @@ func (a *App) startLocked(kind string, fn func(context.Context) error) error {
 		a.jobMu.Lock()
 		defer a.jobMu.Unlock()
 		a.job.Running = false
+		a.job.FileProgress = ""
 		a.job.Phase = ""
 		a.job.Cancelled = cancelled
 		if err != nil {

@@ -104,6 +104,7 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 	byPath := map[string][]string{}
 	byHash := map[string][]string{}
 	occupied := map[string]bool{}
+	checking := a.activityLogger().Batch("[catalog] Checking existing media", 0)
 	err := fs.WalkDir(a.root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -120,7 +121,9 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 		if !d.Type().IsRegular() || !media.IsSupportedFile(path) {
 			return nil
 		}
+		checking.Begin(filepath.Base(path))
 		existing, err := a.catalogFile(ctx, a.root, path)
+		checking.End(err)
 		if err != nil {
 			return err
 		}
@@ -133,6 +136,7 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 	if err != nil {
 		return nil, nil, err
 	}
+	checking.CompleteStream()
 	incoming := map[string]string{}
 	var paths []string
 	for id, item := range items {
@@ -158,10 +162,12 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 	// The map holds proposed destinations until every decision is final.
 	pending := map[string]string{}
 	var moves []importMove
+	planning := a.activityLogger().Batch("[catalog] Planning combined import", len(paths))
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		planning.Begin(sourceRelativePath(path))
 		id := incoming[path]
 		dest := path
 		if requested := collisions[path]; requested != "" {
@@ -191,6 +197,7 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 			}
 			choice, err := a.askDuplicate(ctx, path, old, renamed)
 			if err != nil {
+				planning.End(err)
 				return nil, nil, err
 			}
 			if choice == "rename" {
@@ -208,6 +215,7 @@ func (a *App) combineMoves(ctx context.Context, stage string, items map[string]I
 		pending[dest] = path
 		byPath[albumPath(dest)] = append(byPath[albumPath(dest)], dest)
 		byHash[id] = append(byHash[id], dest)
+		planning.End(nil)
 	}
 	var destinations []string
 	for dest := range pending {

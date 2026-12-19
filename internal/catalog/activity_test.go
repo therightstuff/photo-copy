@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,6 +43,8 @@ func TestImportActivityPreservesMediaWithMetadataWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{
+		"Extracting media [1/2] processing",
+		"warnings=3 errors=0 successes=2 failures=0 skipped=0",
 		"setting JPEG XMP metadata for photo.jpg:",
 		"missing SOI marker",
 		"setting MP4 metadata for video.mp4: processing MP4: EOF",
@@ -306,5 +309,95 @@ func TestHTTPImportLiveIndexingLog(t *testing.T) {
 				t.Fatalf("unexpected terminal outcome: %s", final)
 			}
 		})
+	}
+}
+
+type pausedMigration struct {
+	*fakeCloud
+	waiting chan struct{}
+	resume  chan struct{}
+}
+
+func (c *pausedMigration) Ensure(ctx context.Context, asset Asset, file *os.File) error {
+	switch asset.Name {
+	case "timeout.png":
+		return context.DeadlineExceeded
+	case "last.png":
+		close(c.waiting)
+		select {
+		case <-c.resume:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return c.fakeCloud.Ensure(ctx, asset, file)
+}
+
+func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
+	c := &pausedMigration{fakeCloud: newFake(), waiting: make(chan struct{}), resume: make(chan struct{})}
+	app := openTest(t, c)
+	names := []string{"first.png", "timeout.png", "last.png"}
+	var ids []string
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(app.root.Name(), name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		item, err := app.catalogFile(t.Context(), app.root, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.Paths = []string{name}
+		if err := app.store.Put(item); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, item.ID)
+	}
+	const host = "127.0.0.1:8787"
+	handler := app.Handler(host)
+	body, err := json.Marshal(map[string][]string{"ids": ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := request(handler, "POST", "/api/migrate", host, "http://"+host, "", string(body))
+	if resp.Code != http.StatusAccepted {
+		t.Fatal(resp.Body.String())
+	}
+	read := func(path string, out any) {
+		t.Helper()
+		w := request(handler, "GET", path, host, "", "", "")
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished := make(chan struct{})
+	go func() {
+		app.wg.Wait()
+		close(finished)
+	}()
+	select {
+	case <-c.waiting:
+	case <-finished:
+		t.Fatalf("migration exited early: %+v", app.jobState())
+	}
+	var status struct{ Job Job }
+	read("/api/status", &status)
+	const live = `[catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0`
+	if !status.Job.Running || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.FileProgress != live {
+		t.Fatalf("live job: %+v", status.Job)
+	}
+	var text string
+	path := "/api/activity/" + status.Job.ID + "/1"
+	read(path, &text)
+	if !strings.Contains(text, live) || strings.Contains(text, `succeeded "last.png"`) {
+		t.Fatalf("live activity: %s", text)
+	}
+	close(c.resume)
+	waitJob(t, app)
+	read(path, &text)
+	status.Job = Job{}
+	read("/api/status", &status)
+	const totals = "warnings=0 errors=1 successes=2 failures=1 skipped=0"
+	if status.Job.FileProgress != "" || status.Job.Error == "" || status.Job.Cancelled || !strings.Contains(status.Job.Detail, totals) || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
+		t.Fatalf("final: %+v\n%s", status.Job, text)
 	}
 }

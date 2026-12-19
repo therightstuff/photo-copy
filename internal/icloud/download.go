@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, date
 	}
 
 	estimator := transfer.NewEstimator()
+	batch := c.log.Batch("[icloud] Download", 0)
 	downloaded := 0
 	total := 0
 	scanner := bufio.NewScanner(stderr)
@@ -46,6 +48,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, date
 		if total == 0 {
 			if n := parsePhotoCount(line); n > 0 {
 				total = n
+				batch.Total = n
 				c.log.Info("found %d photos in iCloud library", total)
 			}
 		}
@@ -54,6 +57,9 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, date
 		if filename, reason := parseDownloadError(line); reason != "" {
 			c.log.Error("icloudpd: %s", line)
 			result.RecordError(filename, reason)
+			batch.Failed++
+			batch.Errors++
+			batch.Report(filepath.Base(filename), "failed")
 			continue
 		}
 
@@ -61,6 +67,8 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, date
 			downloaded++
 			estimator.Tick()
 			result.RecordSuccess(0)
+			batch.Succeeded++
+			batch.Report(filepath.Base(filename), "reported by icloudpd")
 			if total > 0 {
 				remaining := total - downloaded
 				c.log.Info("[%d/%d] %sdownloaded %s", downloaded, total, estimator.Estimate(remaining), filename)
@@ -72,6 +80,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, date
 
 		if isSkipLine(line) {
 			result.RecordSkip(1)
+			batch.Skipped++
 			c.log.Debug("icloudpd: %s", line)
 			continue
 		}

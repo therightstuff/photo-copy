@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/briandeitte/photo-copy/internal/logging"
 	"github.com/briandeitte/photo-copy/internal/media"
 )
 
@@ -168,7 +169,8 @@ func (a *App) ImportTakeout(dir string) error {
 
 func (a *App) discover(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, a.store.flushPayloads()) }()
-	return fs.WalkDir(a.root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) error {
+	batch := a.activityLogger().Batch("[catalog] Registering media", 0)
+	err = fs.WalkDir(a.root.FS(), ".", func(path string, d fs.DirEntry, walkErr error) (fileErr error) {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -181,6 +183,8 @@ func (a *App) discover(ctx context.Context) (err error) {
 		if d.IsDir() || !d.Type().IsRegular() || !media.IsSupportedFile(path) {
 			return nil
 		}
+		batch.Begin(filepath.Base(path))
+		defer func() { batch.End(fileErr) }()
 		fresh, err := a.catalogFile(ctx, a.root, path)
 		if err != nil {
 			return err
@@ -202,6 +206,10 @@ func (a *App) discover(ctx context.Context) (err error) {
 		}
 		return a.store.Put(item)
 	})
+	if err == nil {
+		batch.CompleteStream()
+	}
+	return err
 }
 
 func (a *App) catalogFile(ctx context.Context, root *os.Root, path string) (Item, error) {
@@ -451,8 +459,9 @@ func (a *App) Migrate(ids []string) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
-	// Validate the entire batch under the same gate as edits and uploads.
-	for _, id := range ids {
+	// Keep the validated names so progress is visible even during the store read.
+	names := make([]string, len(ids))
+	for n, id := range ids {
 		item, err := a.store.Get(id)
 		if err != nil {
 			a.gate.Unlock()
@@ -462,10 +471,15 @@ func (a *App) Migrate(ids []string) error {
 			a.gate.Unlock()
 			return fmt.Errorf("restore trashed items before migrating")
 		}
+		names[n] = item.Name
 	}
 	a.changes.clear()
 	return a.startLocked("Migrate selection", func(ctx context.Context) error {
+		log := a.activityLogger()
+		batch := log.Batch("[catalog] Migration", len(ids))
 		if c, ok := a.cloudClient().(*AWSCloud); ok {
+			a.setPhase(fmt.Sprintf("Validating cloud catalog before migration [0/%d] · %s", len(ids), batch.Counts()))
+			a.progress(0, len(ids))
 			if c.version == 2 {
 				if err := c.ValidateCatalog(ctx); err != nil {
 					return err
@@ -474,36 +488,61 @@ func (a *App) Migrate(ids []string) error {
 				return err
 			}
 		}
-		failed := 0
+		a.setPhase("Migrating selected files")
 		a.progress(0, len(ids))
+		defer a.batchSummary(batch)
 		for n, id := range ids {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			batch.Begin(names[n])
 			item, err := a.store.Get(id)
 			if err != nil {
+				batch.End(err)
 				return err
 			}
-			err = a.migrateOne(ctx, &item)
+			err = a.migrateOne(ctx, &item, batch)
+			item.Error = ""
 			if err != nil {
 				item.Error = err.Error()
-				a.activityLogger().Error("[catalog] Migration failed for %s: %v", item.Name, err)
-				failed++
-			} else {
-				item.Error = ""
+				if ctx.Err() == nil {
+					log.Error("[catalog] Migration failed for %q: %v", item.Name, err)
+				}
 			}
-			if e := a.store.Put(item); e != nil {
-				return e
+			if err := a.checkpointFile(ctx, item, err, batch); err != nil {
+				return err
 			}
-			a.progress(n+1, len(ids))
 		}
-		if failed > 0 {
-			return fmt.Errorf("%d items failed; their errors are shown in the catalog. Retry the selection after fixing them", failed)
+		if batch.Failed > 0 {
+			return fmt.Errorf("%d items failed; their errors are shown in the catalog. Retry the selection after fixing them", batch.Failed)
 		}
 		return nil
 	})
 }
-func (a *App) migrateOne(ctx context.Context, item *Item) error {
+
+// Only count a file after its local checkpoint is durable. An individual
+// request timeout is a failure unless the whole job has been cancelled.
+func (a *App) checkpointFile(ctx context.Context, item Item, fileErr error, batch *logging.Batch) error {
+	if err := a.store.Put(item); err != nil {
+		if fileErr != nil {
+			batch.Errors++
+		}
+		batch.Fail()
+		return err
+	}
+	if fileErr != nil && ctx.Err() != nil {
+		batch.End(ctx.Err())
+		return ctx.Err()
+	}
+	if fileErr != nil {
+		batch.Fail()
+	} else {
+		batch.End(nil)
+	}
+	return nil
+}
+
+func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch) error {
 	if item.Size <= 0 {
 		return fmt.Errorf("empty media cannot be migrated")
 	}
@@ -543,10 +582,12 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 		_ = candidate.Close()
 	}
 
+	batch.Step("ensuring and verifying cloud object")
 	if err := a.cloudClient().Ensure(ctx, item.Asset, f); err != nil {
 		item.Migrated = false
 		return err
 	}
+	batch.Step("saving catalog metadata")
 	// This is intentionally after S3 verification. A failed catalog write is retryable.
 	var err error
 	if v2 {
@@ -564,11 +605,13 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 			if len(outstanding(row)) == 0 {
 				return
 			}
+			batch.Step("generating previews")
 			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil); previewErr != nil {
 				a.jobMu.Lock()
 				a.job.Warnings++
+				batch.Warnings++
 				a.jobMu.Unlock()
-				a.activityLogger().Warn("[catalog] Gallery previews incomplete for %s: %v. Run Backfill gallery previews to retry.", item.Name, previewErr)
+				a.activityLogger().Warn("[catalog] Gallery previews incomplete for %q: %v. Run Backfill gallery previews to retry.", item.Name, previewErr)
 			}
 		})
 	} else {
@@ -594,6 +637,7 @@ func (a *App) Refresh() error {
 		return fmt.Errorf("cloud is not configured")
 	}
 	return a.startCatalogJob("Refresh cloud", func(ctx context.Context) error {
+		a.setPhase("Reading cloud catalog")
 		remote := map[string]Asset{}
 		if err := a.cloudClient().List(ctx, func(asset Asset) error {
 			if !a.validAsset(asset) {
@@ -614,29 +658,37 @@ func (a *App) Refresh() error {
 		}); err != nil {
 			return err
 		}
+		reconcile := a.activityLogger().Batch("[catalog] Reconciling local records", len(local))
 		for _, item := range local {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			reconcile.Begin(item.Name)
 			if _, ok := remote[item.ID]; !ok {
 				item.Migrated = false
 				item.CloudRevision = ""
 				item.Dirty = true
 				if err := a.store.Put(item); err != nil {
+					reconcile.End(err)
 					return err
 				}
 			}
+			reconcile.End(nil)
 		}
-		done, failed := 0, 0
+		a.setPhase("Verifying cloud files")
+		batch := a.activityLogger().Batch("[catalog] Cloud verification", len(remote))
+		defer a.batchSummary(batch)
 		a.progress(0, len(remote))
 		for id, asset := range remote {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			batch.Begin(asset.Name)
 			item, err := a.store.Get(id)
 			if errors.Is(err, os.ErrNotExist) {
 				item = Item{Asset: asset}
 			} else if err != nil {
+				batch.End(err)
 				return err
 			}
 			if item.Dirty && item.Edited && item.CloudRevision != asset.Revision && item.Revision != asset.Revision {
@@ -656,22 +708,22 @@ func (a *App) Refresh() error {
 				item.Error = ""
 			}
 			// Full byte verification also detects an object replaced outside this application.
-			if err = a.cloudClient().Verify(ctx, asset); err != nil {
+			err = a.cloudClient().Verify(ctx, asset)
+			if err != nil {
 				item.Migrated = false
 				item.Error = "Cloud object verification failed: " + err.Error()
-				a.activityLogger().Error("[catalog] Verification failed for %s: %v", item.Name, err)
-				failed++
+				if ctx.Err() == nil {
+					a.activityLogger().Error("[catalog] Verification failed for %q: %v", item.Name, err)
+				}
 			} else {
 				item.Migrated = true
 			}
-			if err = a.store.Put(item); err != nil {
+			if err := a.checkpointFile(ctx, item, err, batch); err != nil {
 				return err
 			}
-			done++
-			a.progress(done, len(remote))
 		}
-		if failed > 0 {
-			return fmt.Errorf("%d cloud objects could not be verified; see item errors", failed)
+		if batch.Failed > 0 {
+			return fmt.Errorf("%d cloud objects could not be verified; see item errors", batch.Failed)
 		}
 		return nil
 	})

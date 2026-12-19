@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,7 +136,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 	log.Debug("found %d zip files", len(zipFiles))
 
 	// Phase 1: scan all zips to build the index.
-	index, err := scanZips(ctx, zipFiles)
+	index, err := scanZips(ctx, log, zipFiles)
 	if err != nil {
 		return result, fmt.Errorf("scanning takeout zips: %w", err)
 	}
@@ -151,7 +152,17 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 	}
 
 	result.Expected = len(toExtract)
+	batch := log.Batch("[google-takeout] Extracting media", result.Expected)
 	reportProgress := func() {
+		batch.Warnings = len(result.Warnings)
+		switch {
+		case result.Failed > batch.Failed:
+			batch.Fail()
+		case result.Skipped > batch.Skipped:
+			batch.Skip()
+		case result.Succeeded > batch.Succeeded:
+			batch.End(nil)
+		}
 		if cfg.progress != nil {
 			cfg.progress(result.Succeeded+result.Skipped+result.Failed, result.Expected)
 		}
@@ -181,6 +192,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				if err := ctx.Err(); err != nil {
 					return result, err
 				}
+				batch.Begin(entry.extractionPath())
 				result.RecordError(entry.basename, "opening zip: "+err.Error())
 				reportProgress()
 			}
@@ -209,6 +221,7 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 				return result, err
 			}
 
+			batch.Begin(me.extractionPath())
 			f, ok := zipLookup[me.entryName]
 			if !ok {
 				result.RecordError(me.basename, "entry not found in zip")
@@ -355,12 +368,13 @@ func ImportTakeout(ctx context.Context, takeoutDir, outputDir string, log *loggi
 			}
 			log.Info("[%d/%d] %sextracted %s%s", processed, result.Expected, estimator.Estimate(result.Expected-processed), displayPath, detail)
 
-			reportProgress()
 			if cfg.extractedFile != nil {
 				if err := cfg.extractedFile(root, destPath); err != nil {
+					batch.End(err)
 					return result, errors.Join(err, r.Close())
 				}
 			}
+			reportProgress()
 			if cfg.afterExtract != nil {
 				cfg.afterExtract()
 			}
@@ -538,6 +552,30 @@ func setTakeoutFileTime(log *logging.Logger, root *os.Root, path string, date ti
 func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*mediaEntry, currentZipPath string, zipLookup map[string]*zip.File) map[zipEntry][]byte {
 	jsonData := make(map[zipEntry][]byte)
 
+	total := 0
+	for _, entry := range entries {
+		if entry.jsonEntry != nil {
+			total++
+		}
+	}
+	batch := log.Batch("[google-takeout] Reading sidecars for "+strconv.Quote(filepath.Base(currentZipPath)), total)
+	read := func(ref zipEntry, file *zip.File) {
+		batch.Begin(filepath.Base(ref.entryName))
+		if file == nil {
+			log.Warn("missing JSON sidecar %q", ref.entryName)
+		} else if data := readZipEntry(ctx, log, file, ref.entryName); data != nil {
+			jsonData[ref] = data
+			batch.End(nil)
+			return
+		}
+		if ctx.Err() != nil {
+			batch.End(ctx.Err())
+			return
+		}
+		batch.Warnings++
+		batch.Skip()
+	}
+
 	// Separate sidecars into local (same zip, already open) and external.
 	externalByZip := make(map[string][]zipEntry)
 
@@ -550,14 +588,7 @@ func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*medi
 		}
 		if me.jsonEntry.zipPath == currentZipPath {
 			// Sidecar is in the current zip — read directly from the open reader.
-			jf, ok := zipLookup[me.jsonEntry.entryName]
-			if !ok {
-				continue
-			}
-			data := readZipEntry(ctx, log, jf, me.jsonEntry.entryName)
-			if data != nil {
-				jsonData[*me.jsonEntry] = data
-			}
+			read(*me.jsonEntry, zipLookup[me.jsonEntry.entryName])
 		} else {
 			// Sidecar is in a different zip part.
 			externalByZip[me.jsonEntry.zipPath] = append(
@@ -574,7 +605,15 @@ func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*medi
 		}
 		r, err := zip.OpenReader(zp)
 		if err != nil {
-			log.Warn("opening zip for sidecars %s: %v", zp, err)
+			log.Warn("opening zip for sidecars %q: %v", zp, err)
+			batch.Warnings++
+			for _, ref := range refs {
+				if ctx.Err() != nil {
+					return jsonData
+				}
+				batch.Begin(filepath.Base(ref.entryName))
+				batch.Skip()
+			}
 			continue
 		}
 		lookup := make(map[string]*zip.File, len(r.File))
@@ -585,14 +624,7 @@ func readGroupSidecars(ctx context.Context, log *logging.Logger, entries []*medi
 			if ctx.Err() != nil {
 				break
 			}
-			jf, ok := lookup[ref.entryName]
-			if !ok {
-				continue
-			}
-			data := readZipEntry(ctx, log, jf, ref.entryName)
-			if data != nil {
-				jsonData[ref] = data
-			}
+			read(ref, lookup[ref.entryName])
 		}
 		_ = r.Close()
 	}

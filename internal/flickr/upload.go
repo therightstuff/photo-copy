@@ -101,6 +101,7 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 	c.log.Info("found %d media files to upload", len(files))
 	estimator := transfer.NewEstimator()
 
+	batch := c.log.Batch("[flickr] Upload", len(files))
 	consecutiveFailures := 0
 	for i, relPath := range files {
 		select {
@@ -110,8 +111,15 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 		default:
 		}
 
+		batch.Begin(relPath)
 		fullPath := filepath.Join(inputDir, relPath)
 		if err := c.uploadFile(ctx, fullPath); err != nil {
+			if ctx.Err() != nil {
+				batch.End(ctx.Err())
+				result.Finish()
+				return result, ctx.Err()
+			}
+			batch.Fail()
 			result.RecordError(relPath, err.Error())
 			estimator.Tick()
 			remaining := len(files) - (i + 1)
@@ -128,6 +136,7 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 		consecutiveFailures = 0
 		info, statErr := os.Stat(fullPath)
 		if statErr != nil {
+			batch.Errors++
 			c.log.Error("stat after upload for %s: %v", relPath, statErr)
 			result.RecordSuccess(0)
 		} else {
@@ -139,6 +148,7 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 		if fileDate := mediadate.ResolveDate(fullPath); !fileDate.IsZero() {
 			dateStr = fmt.Sprintf(" (%s)", fileDate.Format("2006-01-02"))
 		}
+		batch.End(nil)
 		c.log.Info("[%d/%d] %suploaded %s%s", i+1, len(files), estimator.Estimate(remaining), relPath, dateStr)
 	}
 

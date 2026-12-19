@@ -39,20 +39,17 @@ func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, prog
 	if err != nil {
 		return err
 	}
-	index, err := scanZips(ctx, paths)
+	index, err := scanZips(ctx, log, paths)
 	if err != nil {
 		return err
 	}
-	done := 0
-	progress(done, len(index.media))
+	batch := log.Batch("[google-takeout] Checking archive dates", len(index.media))
+	progress(0, batch.Total)
 	for _, group := range groupTakeoutEntries(index.media) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := scanTakeoutDateGroup(ctx, group, log, visit, func() {
-			done++
-			progress(done, len(index.media))
-		})
+		err := scanTakeoutDateGroup(ctx, group, log, visit, batch, progress)
 		if err != nil {
 			return fmt.Errorf("checking dates in %s: %w", group.zipPath, err)
 		}
@@ -60,7 +57,7 @@ func ScanTakeoutDates(ctx context.Context, dir string, log *logging.Logger, prog
 	return ctx.Err()
 }
 
-func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, string, TakeoutDate) error, advance func()) error {
+func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logger, visit func(*zip.File, string, TakeoutDate) error, batch *logging.Batch, progress func(int, int)) error {
 	r, err := zip.OpenReader(group.zipPath)
 	if err != nil {
 		return err
@@ -75,22 +72,24 @@ func scanTakeoutDateGroup(ctx context.Context, group zipGroup, log *logging.Logg
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		batch.Begin(entry.extractionPath())
 		f := files[entry.entryName]
 		if f == nil {
-			return fmt.Errorf("entry %q has disappeared from the ZIP", entry.entryName)
+			err := fmt.Errorf("entry %q has disappeared from the ZIP", entry.entryName)
+			batch.End(err)
+			return err
 		}
 		date, err := reimportDate(f, entry, sidecars)
+		// Year-folder copies skipped during extraction can still have capture
+		// metadata, but their ZIP modification time is not evidence of capture.
+		if err == nil && !date.Time.IsZero() {
+			err = visit(f, entry.extractionPath(), date)
+		}
+		batch.End(err)
 		if err != nil {
 			return err
 		}
-		// Year-folder copies skipped during extraction can still have capture
-		// metadata, but their ZIP modification time is not evidence of capture.
-		if !date.Time.IsZero() {
-			if err := visit(f, entry.extractionPath(), date); err != nil {
-				return err
-			}
-		}
-		advance()
+		progress(batch.Done(), batch.Total)
 	}
 	return nil
 }

@@ -138,34 +138,34 @@ func (a *App) BackfillPreviews() error {
 			log.Error("[catalog] Gallery validation failed: %v", err)
 			return err
 		}
-		done, failed, skipped := 0, 0, 0
+		batch := log.Batch("[catalog] Gallery previews", 0)
 		progress.step("Scanning gallery for missing or retryable previews")
 		err := c.listRecords(ctx, func(asset Asset, row record) error {
 			if !a.validAsset(asset) || asset.Size == 0 {
 				return errors.New("invalid gallery asset")
 			}
 			widths := outstanding(row)
-			progress.item = done + skipped + failed + 1
+			batch.Begin(asset.Name)
+			progress.item = batch.Done() + 1
 			progress.name = asset.Name
 			if len(widths) == 0 {
-				skipped++
-				if skipped == 1 || skipped%100 == 0 {
-					progress.step("No previews to retry · %d skipped so far", skipped)
-				}
+				batch.Skip()
+				progress.step("No previews to retry · %d skipped so far", batch.Skipped)
 				return nil
 			}
 			progress.step("Preparing %s px", strings.Join(widths, " and "))
-			if err := a.backfillOne(ctx, c, asset, row, progress); err != nil {
+			err := a.backfillOne(ctx, c, asset, row, progress)
+			if err != nil {
 				if ctx.Err() != nil {
+					batch.End(ctx.Err())
 					return ctx.Err()
 				}
+				batch.Fail()
 				log.Error("[catalog] Item %d %q · Preview failed: %s", progress.item, asset.Name, strings.ReplaceAll(err.Error(), "\n", " | "))
-				failed++
 			} else {
-				done++
-				progress.step("Previews ready · %d completed, %d skipped, %d incomplete", done, skipped, failed)
+				batch.End(nil)
+				progress.step("Previews ready · %d completed, %d skipped, %d incomplete", batch.Succeeded, batch.Skipped, batch.Failed)
 			}
-			a.progress(done+failed, 0)
 			return ctx.Err()
 		})
 		if err != nil {
@@ -174,14 +174,15 @@ func (a *App) BackfillPreviews() error {
 			}
 			return err
 		}
-		a.progress(done+failed, done+failed)
-		summary := fmt.Sprintf("%d completed, %d skipped, %d incomplete", done, skipped, failed)
+		batch.CompleteStream()
+		a.progress(batch.Done(), batch.Total)
+		summary := fmt.Sprintf("%d completed, %d skipped, %d incomplete", batch.Succeeded, batch.Skipped, batch.Failed)
 		a.jobMu.Lock()
 		a.job.Detail = summary
 		a.jobMu.Unlock()
 		log.Info("[catalog] Gallery previews: %s", summary)
-		if failed > 0 {
-			return fmt.Errorf("%d items have incomplete previews. Check Activity and retry backfill", failed)
+		if batch.Failed > 0 {
+			return fmt.Errorf("%d items have incomplete previews. Check Activity and retry backfill", batch.Failed)
 		}
 		return ctx.Err()
 	})

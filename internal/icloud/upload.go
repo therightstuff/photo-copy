@@ -98,6 +98,8 @@ func (c *Client) runImportBatch(ctx context.Context, osxphotosPath string, files
 		return fmt.Errorf("starting osxphotos: %w", err)
 	}
 
+	progress := c.log.Batch("[icloud] Import", total)
+	progress.Succeeded, progress.Failed, progress.Errors = result.Succeeded, result.Failed, len(result.Errors)
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), 1024*1024)
 
@@ -110,12 +112,17 @@ func (c *Client) runImportBatch(ctx context.Context, osxphotosPath string, files
 			remaining := total - *imported
 			c.log.Info("[%d/%d] %suploaded %s", *imported, total, estimator.Estimate(remaining), filename)
 			result.RecordSuccess(0)
+			progress.Succeeded++
+			progress.Report(filepath.Base(filename), "imported")
 			continue
 		}
 
 		if filename, reason := parseImportError(line); reason != "" {
 			c.log.Error("osxphotos: %s", line)
 			result.RecordError(filename, reason)
+			progress.Errors++
+			progress.Failed++
+			progress.Report(filepath.Base(filename), "failed")
 			continue
 		}
 

@@ -133,7 +133,13 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 	c.log.Info("uploading %d files (%d already uploaded)", len(toUpload), len(uploaded))
 	estimator := transfer.NewEstimator()
 
+	batch := c.log.Batch("[google-photos] Upload", len(toUpload))
 	for i, relPath := range toUpload {
+		if err := ctx.Err(); err != nil {
+			result.Finish()
+			return result, err
+		}
+		batch.Begin(relPath)
 		filename := filepath.Base(relPath)
 		fullPath := filepath.Join(inputDir, relPath)
 		dateStr := ""
@@ -145,6 +151,12 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 
 		uploadToken, err := c.uploadBytes(ctx, fullPath, filename)
 		if err != nil {
+			if ctx.Err() != nil {
+				batch.End(ctx.Err())
+				result.Finish()
+				return result, ctx.Err()
+			}
+			batch.Fail()
 			if errors.Is(err, errTokenExpired) {
 				result.Finish()
 				return result, err
@@ -157,6 +169,12 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 
 		c.log.Debug("got upload token for %s, creating media item", relPath)
 		if err := c.createMediaItem(ctx, uploadToken, filename); err != nil {
+			if ctx.Err() != nil {
+				batch.End(ctx.Err())
+				result.Finish()
+				return result, ctx.Err()
+			}
+			batch.Fail()
 			if errors.Is(err, errTokenExpired) {
 				result.Finish()
 				return result, err
@@ -168,6 +186,7 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 		}
 
 		if err := appendUploadLog(logPath, relPath); err != nil {
+			batch.Errors++
 			c.log.Error("failed to update upload log: %v", err)
 		}
 
@@ -177,6 +196,7 @@ func (c *Client) Upload(ctx context.Context, inputDir string, limit int, dateRan
 		} else {
 			result.RecordSuccess(0)
 		}
+		batch.End(nil)
 		c.log.Debug("successfully uploaded %s", relPath)
 		estimator.Tick()
 	}

@@ -24,18 +24,18 @@ import (
 // photosResponse represents the Flickr getPhotos API response.
 type photosResponse struct {
 	Photos struct {
-		Page    int `json:"page"`
-		Pages   int `json:"pages"`
-		Total   int `json:"total"`
-		Photo   []struct {
-			ID          string             `json:"id"`
-			Secret      string             `json:"secret"`
-			Server      string             `json:"server"`
-			Title       string             `json:"title"`
-			DateTaken   string             `json:"datetaken"`
-			DateUpload  string             `json:"dateupload"`
-			Description flickrDescription  `json:"description"`
-			Tags        string             `json:"tags"`
+		Page  int `json:"page"`
+		Pages int `json:"pages"`
+		Total int `json:"total"`
+		Photo []struct {
+			ID          string            `json:"id"`
+			Secret      string            `json:"secret"`
+			Server      string            `json:"server"`
+			Title       string            `json:"title"`
+			DateTaken   string            `json:"datetaken"`
+			DateUpload  string            `json:"dateupload"`
+			Description flickrDescription `json:"description"`
+			Tags        string            `json:"tags"`
 		} `json:"photo"`
 	} `json:"photos"`
 	Stat    string `json:"stat"`
@@ -79,6 +79,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 	c.log.Debug("loaded transfer log with %d entries", len(transferred))
 	estimator := transfer.NewEstimator()
 
+	batch := c.log.Batch("[flickr] Download", 0)
 	page := 1
 	for {
 		select {
@@ -116,13 +117,20 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 
 		if page == 1 {
 			result.Expected = photosResp.Photos.Total
+			batch.Total = result.Expected
 			c.log.Info("found %d photos/videos on Flickr", result.Expected)
 		}
 
 		pageSkipped := 0
 		pageDateFiltered := 0
 		for _, photo := range photosResp.Photos.Photo {
+			if err := ctx.Err(); err != nil {
+				result.Finish()
+				return result, err
+			}
+			batch.Begin(photo.ID)
 			if transferred[photo.ID] {
+				batch.Skip()
 				result.RecordSkip(1)
 				pageSkipped++
 				c.log.Debug("skipping already downloaded: %s", photo.ID)
@@ -137,6 +145,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 				if photoDate.IsZero() {
 					c.log.Info("including %s despite date range filter: no date available", photo.ID)
 				} else if !dateRange.Contains(photoDate) {
+					batch.Skip()
 					result.RecordSkip(1)
 					pageDateFiltered++
 					c.log.Debug("skipping %s: date %s outside range", photo.ID, photoDate.Format("2006-01-02"))
@@ -146,6 +155,12 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 
 			candidates, err := c.getOriginalURLs(ctx, photo.ID)
 			if err != nil {
+				if ctx.Err() != nil {
+					batch.End(ctx.Err())
+					result.Finish()
+					return result, ctx.Err()
+				}
+				batch.Fail()
 				result.RecordError(photo.ID, err.Error())
 				estimator.Tick()
 				processed := result.Succeeded + result.Skipped + result.Failed
@@ -158,6 +173,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 
 			origResult := candidates[0]
 			if origResult.Label != "Original" && origResult.Label != "Video Original" {
+				batch.Warnings++
 				c.log.Info("warning: original not available for %s, using %s", photo.ID, origResult.Label)
 			}
 
@@ -165,11 +181,13 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 			filename := fmt.Sprintf("%s_%s%s", photo.ID, photo.Secret, ext)
 
 			// Try downloading with fallback to alternative sizes on 404.
+			batch.Step("downloading")
 			downloadErr := c.downloadFile(ctx, origResult.URL, filepath.Join(outputDir, filename))
 			var httpErr *HTTPStatusError
 			if downloadErr != nil && len(candidates) > 1 && errors.As(downloadErr, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
 				for i := 1; i < len(candidates); i++ {
 					alt := candidates[i]
+					batch.Warnings++
 					c.log.Info("download 404 for %s (%s), trying fallback: %s", photo.ID, origResult.Label, alt.Label)
 					ext = extensionFromURL(alt.URL, defaultExtForLabel(alt.Label))
 					filename = fmt.Sprintf("%s_%s%s", photo.ID, photo.Secret, ext)
@@ -180,6 +198,12 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 				}
 			}
 			if downloadErr != nil {
+				if ctx.Err() != nil {
+					batch.End(ctx.Err())
+					result.Finish()
+					return result, ctx.Err()
+				}
+				batch.Fail()
 				result.RecordError(filename, downloadErr.Error())
 				estimator.Tick()
 				processed := result.Succeeded + result.Skipped + result.Failed
@@ -191,11 +215,13 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 			}
 
 			if err := appendTransferLog(logPath, photo.ID); err != nil {
+				batch.Errors++
 				c.log.Error("updating transfer log for %s: %v", filename, err)
 			}
 
 			info, statErr := os.Stat(filepath.Join(outputDir, filename))
 			if statErr != nil {
+				batch.Errors++
 				c.log.Error("stat after download for %s: %v", filename, statErr)
 				result.RecordSuccess(0)
 			} else {
@@ -211,6 +237,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 				if !photoDate.IsZero() {
 					if ext == ".mp4" || ext == ".mov" {
 						if err := mp4meta.SetCreationTime(filePath, photoDate); err != nil {
+							batch.Errors++
 							c.log.Error("setting MP4 metadata for %s: %v", filename, err)
 						}
 					}
@@ -224,10 +251,12 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 					switch ext {
 					case ".jpg", ".jpeg":
 						if err := jpegmeta.SetMetadata(filePath, meta); err != nil {
+							batch.Errors++
 							c.log.Error("setting JPEG XMP metadata for %s: %v", filename, err)
 						}
 					case ".mp4", ".mov":
 						if err := mp4meta.SetXMPMetadata(filePath, meta); err != nil {
+							batch.Errors++
 							c.log.Error("setting MP4 XMP metadata for %s: %v", filename, err)
 						}
 					}
@@ -237,6 +266,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 				// SetCreationTime and SetXMPMetadata resets mtime.
 				if !photoDate.IsZero() {
 					if err := os.Chtimes(filePath, photoDate, photoDate); err != nil {
+						batch.Errors++
 						c.log.Error("setting file time for %s: %v", filename, err)
 					}
 				} else {
@@ -255,6 +285,7 @@ func (c *Client) Download(ctx context.Context, outputDir string, limit int, noMe
 			case !photoDate.IsZero():
 				detail = fmt.Sprintf(" (%s)", photoDate.Format("2006-01-02"))
 			}
+			batch.End(nil)
 			c.log.Info("[%d/%d] %sdownloaded %s%s", processed, result.Expected, estimator.Estimate(estimateRemaining(limit, result)), filename, detail)
 
 			if limitReached(limit, result) {

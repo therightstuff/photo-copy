@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/briandeitte/photo-copy/internal/logging"
 	"github.com/briandeitte/photo-copy/internal/media"
 )
 
@@ -242,7 +243,8 @@ type folderContents struct {
 // JSON sidecars are matched to media across all zip files, not just within the
 // same zip. Google Takeout splits large exports into multiple zip parts, and a
 // folder's media and JSON sidecar may end up in different parts.
-func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
+func scanZips(ctx context.Context, log *logging.Logger, zipPaths []string) (*scanIndex, error) {
+	batch := log.Batch("[google-takeout] Scanning archives", len(zipPaths))
 	// Collect all entries across all zips, grouped by folder name.
 	// The same folder can appear in multiple zip parts.
 	allFolders := make(map[string]*folderContents)
@@ -251,7 +253,7 @@ func scanZips(ctx context.Context, zipPaths []string) (*scanIndex, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := scanOneZip(zipPath, allFolders); err != nil {
+		if err := batch.Run(filepath.Base(zipPath), func() error { return scanOneZip(zipPath, allFolders) }); err != nil {
 			return nil, err
 		}
 	}

@@ -272,6 +272,11 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert.match($("job").textContent, /running · Applying capture dates.*17\/42 matches checked.*No progress reported/);
       assert.equal($("progress").value, 17);
       assert.equal($("progress").max, 42);
+      const fileProgress = '[catalog] Applying capture dates [18/42] processing "photo.png" · warnings=2 errors=1 successes=15 failures=1 skipped=1';
+      simulatedJob.fileProgress = fileProgress;
+      await window.eval("status()");
+      assert($("job").textContent.includes(fileProgress));
+      assert.equal($("progress").value, 17, "current item is still pending");
       $("activity-dismiss").click();
       assert($("activity").hidden);
       simulatedJob = {...simulatedJob, running:false, phase:"", detail:"12 dates corrected"};

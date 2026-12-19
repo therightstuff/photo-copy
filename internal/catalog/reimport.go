@@ -58,15 +58,21 @@ func (a *App) updatePhotoDates(sourceID string, mode recoveryMode) error {
 // Standalone legacy repairs remain catalog-only.
 func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage string, staged map[string]Item, mode recoveryMode) error {
 	a.setPhase("Preparing date matches")
-	each := a.store.Each
-	if staged != nil {
-		each = func(fn func(Item) error) error {
-			for _, item := range staged {
-				if err := fn(item); err != nil {
-					return err
-				}
+	// Activity pages write to the store. Release the read transaction
+	// before processing files so a page flush cannot block on this reader.
+	candidates := staged
+	if staged == nil {
+		candidates = make(map[string]Item)
+		if err := a.store.Each(func(item Item) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if sourceMatches(item, source.ID) {
+				candidates[item.ID] = item
 			}
 			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	items := make(map[string]Item)
@@ -77,7 +83,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	verifiedJPEGs := make(map[string]string)
 	jpegPaths := make(map[string]reimportJPEGPath)
 	sourcePrefix := "sources/" + source.ID + "/"
-	if err := each(func(item Item) error {
+	prepare := func(item Item) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -123,10 +129,24 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 			}
 		}
 		return nil
-	}); err != nil {
-		return err
 	}
 	log := a.activityLogger()
+	preparing := log.Batch("[catalog] Preparing date matches", len(candidates))
+	for _, item := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		preparing.Begin(item.Name)
+		err := prepare(item)
+		if _, ok := items[item.ID]; !ok && err == nil {
+			preparing.Skip()
+		} else {
+			preparing.End(err)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	dates := make(map[string]google.TakeoutDate)
 	ambiguous := make(map[string]bool)
 	if len(items) > 0 {
@@ -193,8 +213,7 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 	total := len(dates)
 	a.progress(0, total)
 	log.Info("[catalog] Checking %d date matches and saving corrections", total)
-	lastLog := time.Now()
-	done := 0
+	applying := log.Batch("[catalog] Applying capture dates", total)
 	apply := func(id string, date google.TakeoutDate) error {
 		item := items[id]
 		if ambiguous[id] && staged != nil {
@@ -251,15 +270,23 @@ func (a *App) recoverDates(ctx context.Context, source TakeoutSource, stage stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := apply(id, date); err != nil {
+		applying.Begin(items[id].Name)
+		before := len(changes)
+		err := apply(id, date)
+		if ambiguous[id] {
+			applying.Warnings++
+		}
+		if err == nil && len(changes) == before {
+			applying.Skip()
+		} else {
+			applying.End(err)
+		}
+		if err != nil {
 			return err
 		}
-		done++
-		a.progress(done, total)
-		if done == 1 || done == total || done%500 == 0 || time.Since(lastLog) >= 10*time.Second {
-			log.Info("[catalog] Applying capture dates: %d/%d matches checked, corrections: %d", done, total, len(changes))
-			lastLog = time.Now()
-		}
+	}
+	if total > 0 {
+		log.Info("[catalog] Applying capture dates: %d/%d matches checked, corrections: %d", applying.Done(), total, len(changes))
 	}
 	if err := ctx.Err(); err != nil {
 		return err

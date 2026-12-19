@@ -26,15 +26,19 @@ func copyAlbum(path, sourceRoot string) string {
 func (a *App) matchUploadCopies(ctx context.Context, sourceRoot string, paths map[string]string, dates map[string]google.TakeoutDate, ambiguous map[string]bool) error {
 	pixels := make(jpegmeta.PixelIndex)
 	resized := make(jpegmeta.ResizedIndex)
+	index := a.activityLogger().Batch("[catalog] Indexing photo copies", len(paths))
 	for id, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		index.Begin(filepath.Base(path))
 		if dates[id].Source > google.TakeoutUploadDate {
+			index.Skip()
 			continue
 		}
 		f, err := a.root.Open(path)
 		if err != nil {
+			index.End(err)
 			return err
 		}
 		// The archive pass already checked undated copies for exact pixels.
@@ -42,12 +46,16 @@ func (a *App) matchUploadCopies(ctx context.Context, sourceRoot string, paths ma
 			pixels.Add(ctx, f, id)
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return errors.Join(err, f.Close())
+			err = errors.Join(err, f.Close())
+			index.End(err)
+			return err
 		}
 		resized.Add(ctx, copyAlbum(path, sourceRoot), id, f)
 		if err := f.Close(); err != nil {
+			index.End(err)
 			return err
 		}
+		index.End(ctx.Err())
 	}
 	if len(pixels) == 0 && len(resized) == 0 {
 		return ctx.Err()
@@ -55,16 +63,20 @@ func (a *App) matchUploadCopies(ctx context.Context, sourceRoot string, paths ma
 	// Collect matches separately so inferred dates never become evidence.
 	matches := make(map[string]google.TakeoutDate)
 	conflicts := make(map[string]bool)
+	match := a.activityLogger().Batch("[catalog] Comparing photo copies", len(paths))
 	for id, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		match.Begin(filepath.Base(path))
 		date := dates[id]
 		if date.Source <= google.TakeoutUploadDate || ambiguous[id] {
+			match.Skip()
 			continue
 		}
 		f, err := a.root.Open(path)
 		if err != nil {
+			match.End(err)
 			return err
 		}
 		var ids []string
@@ -72,15 +84,19 @@ func (a *App) matchUploadCopies(ctx context.Context, sourceRoot string, paths ma
 			ids = pixels.Match(ctx, f)
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return errors.Join(err, f.Close())
+			err = errors.Join(err, f.Close())
+			match.End(err)
+			return err
 		}
 		ids = append(ids, resized.Match(ctx, copyAlbum(path, sourceRoot), f)...)
 		if err := f.Close(); err != nil {
+			match.End(err)
 			return err
 		}
 		for _, target := range ids {
 			recordDate(matches, conflicts, target, date)
 		}
+		match.End(ctx.Err())
 	}
 	for id, date := range matches {
 		dates[id] = date

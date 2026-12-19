@@ -882,7 +882,8 @@ function jobSummary(job) {
   else if (job.warnings) outcome = "finished with warnings";
   const parts = [job.kind + " " + outcome];
   if (job.detail) parts.push(job.detail);
-  if (job.total && (job.running || !job.detail)) {
+  if (job.running && job.fileProgress) parts.push(job.fileProgress);
+  else if (job.total && (job.running || !job.detail)) {
     const unit = job.phase === "Applying capture dates" ? " matches checked" : "";
     parts.push(job.done + "/" + job.total + unit);
   }
