@@ -557,6 +557,19 @@
       </div>
       <div id="history-list"></div>
     </dialog>
+    <dialog id="resume-migration" aria-labelledby="resume-title">
+      <div class="section-head">
+        <h2 id="resume-title">Resume unfinished migration?</h2>
+        <button type="button" class="secondary dialog-close" aria-label="Close" title="Close">×</button>
+      </div>
+      <p id="resume-destination"></p>
+      <p class="note">Only unfinished items will be retried. Existing uploads will be verified and reused.</p>
+      <div id="resume-batches"></div>
+      <p id="resume-error" class="error" role="alert"></p>
+      <div class="inline dialog-actions">
+        <button type="button" class="secondary" id="resume-later">Not now</button>
+      </div>
+    </dialog>
     <dialog id="restart-confirm" aria-labelledby="restart-title">
       <div class="section-head">
         <h2 id="restart-title">Restart Photo Copy?</h2>

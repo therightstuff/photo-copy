@@ -1151,6 +1151,42 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     fallback.click();
     await until(() => $("credential-status").textContent.includes("Ctrl+C"), "manual copy feedback");
     assert.equal(window.getSelection().toString(), "123456789012");
+    // The storage fixture cannot verify uploaded media. Leave one real failed
+    // checkpoint alongside an unrelated item and reopen the embedded UI.
+    const retryItem = allMedia.items[0];
+    const start = await window.fetch("/api/migrate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [retryItem.id] }),
+    });
+    assert.equal(start.status, 202);
+    const currentJob = async () => (await (await window.fetch("/api/status")).json()).job;
+    await until(async () => !(await currentJob()).running, "failed upload checkpoint");
+    const failed = await currentJob();
+    assert(failed.error);
+    const reopened = await JSDOM.fromURL(window.location.href, domOptions);
+    try {
+      const doc = reopened.window.document;
+      const dialog = doc.getElementById("resume-migration");
+      await until(() => dialog.open, "resume prompt at startup");
+      assert.match(dialog.querySelector("summary").textContent, /^1 item remaining/);
+      assert.equal(dialog.querySelector("li").textContent, retryItem.name);
+      assert(dialog.textContent.includes(settings.bucket));
+      doc.getElementById("resume-later").click();
+      assert(!dialog.open);
+      await reopened.window.eval("status()");
+      assert(!dialog.open, "ordinary polls must not reopen the prompt");
+      doc.getElementById("check-credentials").click();
+      await until(() => dialog.open, "resume prompt after credential check");
+      assert.equal((await currentJob()).id, failed.id, "offering resume must not start an upload");
+      const resume = dialog.querySelector("#resume-batches button");
+      resume.click();
+      assert(resume.disabled);
+      await until(async () => !dialog.open && (await currentJob()).id !== failed.id, "resume with one click");
+      await until(async () => !(await currentJob()).running, "resumed migration finished");
+      assert.equal((await currentJob()).total, 1, "unrelated items stay out of the retry");
+    } finally {
+      reopened.window.close();
+    }
     assert.deepEqual(errors, [], "client-side errors");
     console.log(
       "UI DOM integration passed: web workspace setup, library workflows, live Takeout source switching, storage review/cancel/confirmation, default-profile creation, saved settings, and live cloud connection.",

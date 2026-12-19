@@ -147,9 +147,23 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("GET /api/migrations/pending", func(w http.ResponseWriter, r *http.Request) {
+		if a.cloudClient() == nil || !a.gate.TryLock() {
+			writeJSON(w, []resumeBatch{})
+			return
+		}
+		batches, err := a.store.pendingMigrations(r.Context())
+		a.gate.Unlock()
+		if err != nil {
+			http.Error(w, "Cannot read unfinished migrations", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, batches)
+	})
 	mux.HandleFunc("POST /api/migrate", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			IDs []string `json:"ids"`
+			Resume string   `json:"resume"`
+			IDs    []string `json:"ids"`
 		}
 		if !decode(w, r, &body) || !selection(w, body.IDs) {
 			return
@@ -160,7 +174,7 @@ func (a *App) Handler(host string) http.Handler {
 				return
 			}
 		}
-		accepted(w, a.Migrate(body.IDs))
+		accepted(w, a.migrate(body.IDs, body.Resume))
 	})
 	mux.HandleFunc("POST /api/resolve", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

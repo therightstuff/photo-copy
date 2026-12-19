@@ -282,8 +282,8 @@ source's extracted copy. No manual database migration is required.
 The private workspace contains `catalog.db` and `media/`. Back up the workspace
 with the app stopped. Do not modify extracted media or the database behind the
 app. Only one app process can open a workspace. Retrying a web import stages a new extraction. A canceled batch keeps
-completed per-item checkpoints; after restarting, select pending/error items and
-retry. Batches are not automatically resumed or uploaded on startup.
+completed per-item checkpoints and the unfinished queue. On restart, choose
+**Resume migration** to retry. Startup never starts uploads automatically.
 
 Use a different workspace for a different cloud destination. You can start offline
 and later launch the same workspace with cloud flags, retaining labels. Keep its
@@ -734,18 +734,21 @@ local source records. Preserve your workspace and original exports.
 
 ### Resume an interrupted migration
 
-1. Reopen the same workspace and check the connected destination. If credentials
-   expired, renew them on the host and use **Storage setup → Check AWS credentials**
-   to confirm the account. Wait for any running job to finish.
-2. Review **Needs attention** for failures, **Not migrated** for unfinished new
-   uploads, and **Unsynced changes** for edits to previously migrated items.
-   The workspace saves per-item checkpoints. The exact unfinished selection
-   does not survive an app restart, so these filters can include unrelated items.
-3. Select only the intended items and choose **Migrate selection**. The app
-   verifies and reuses matching S3 objects. If it reports a catalog conflict,
-   use **Refresh & verify cloud** and resolve the metadata before retrying.
-   This refresh reads every referenced object and can incur cloud costs.
-4. If only gallery previews are incomplete, use **Backfill gallery previews**.
+Reload the same workspace or choose **Storage setup → Check AWS credentials**
+after renewing expired credentials on the host. When the workspace is idle,
+**Resume unfinished migration?** lists the destination and remaining count for
+each interrupted batch. Expand the count to review filenames. Choose **Resume
+migration** to retry that batch in its original order, or **Not now** to
+leave it for later. Reloading while a migration runs shows its live progress.
+
+The workspace records the queue before starting uploads. Each successful
+checkpoint removes that item. Failed and unattempted files remain eligible.
+If you edit an item's metadata, trash it, or encounter a metadata conflict,
+review it separately and select it again when ready. A clean import clears
+the queue. Earlier versions did not save the exact selection. For those
+batches, review **Needs attention**, **Not migrated** and **Unsynced changes**
+and retry only the intended files. For incomplete previews alone, choose
+**Backfill gallery previews**.
 
 ## Preservation, cost, and limits
 
@@ -866,7 +869,7 @@ the [troubleshooting guide](TROUBLESHOOTING.md).
 
 Choose **Restart app** and confirm to stop active work, close the workspace, and
 relaunch the same executable on the same local port. The browser reconnects and
-reloads automatically. Completed checkpoints and labels are retained; retry
-pending or interrupted work after restart. Keep the launching terminal open.
+reloads automatically. Completed checkpoints and labels are retained. Choose **Resume migration**
+for unfinished uploads after restart. Keep the launching terminal open.
 If relaunch fails, the browser reports that it could not reconnect; check the
 terminal and start the executable again.

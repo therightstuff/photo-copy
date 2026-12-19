@@ -273,7 +273,7 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 	prefix := "sources/" + sourceID + "/"
 	return s.db.Update(func(tx *bolt.Tx) error {
 		if mode == "clean" {
-			for _, name := range []string{"items", "pending-warnings", "vocabulary"} {
+			for _, name := range []string{"items", "pending-warnings", "vocabulary", migrationBucket} {
 				if err := tx.DeleteBucket([]byte(name)); err != nil {
 					return err
 				}
@@ -338,6 +338,9 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 			return err
 		}
 		for _, key := range obsolete {
+			if err := tx.Bucket([]byte(migrationBucket)).Delete(key); err != nil {
+				return err
+			}
 			if err := items.Delete(key); err != nil {
 				return err
 			}
@@ -351,6 +354,9 @@ func (s *Store) replaceSourceItems(ctx context.Context, sourceID string, fresh m
 			}
 			data, err := json.Marshal(item)
 			if err != nil {
+				return err
+			}
+			if err := checkpointUpload(tx, item, false); err != nil {
 				return err
 			}
 			if err := items.Put([]byte(item.ID), data); err != nil {

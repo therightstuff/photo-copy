@@ -418,6 +418,37 @@ button.dialog-close {
   justify-content: flex-end;
   margin-top: 16px;
 }
+#resume-destination {
+  overflow-wrap: anywhere;
+}
+#resume-batches > section {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#resume-batches details {
+  flex: 1 1 230px;
+  overflow-wrap: anywhere;
+}
+#resume-batches summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#resume-batches summary span {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
+#resume-batches ul {
+  max-height: 24vh;
+  overflow: auto;
+  padding-left: 22px;
+}
 #history .section-head {
   position: sticky;
   top: -26px;

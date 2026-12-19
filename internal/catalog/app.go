@@ -453,25 +453,20 @@ func (a *App) review(ids []string, action string) error {
 
 // Migrate uploads only selected items and saves their metadata after verification.
 func (a *App) Migrate(ids []string) error {
+	return a.migrate(ids, "")
+}
+
+func (a *App) migrate(ids []string, resume string) error {
 	if a.cloudClient() == nil {
 		return fmt.Errorf("cloud is not configured; restart with --bucket, --table and --region")
 	}
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
-	// Keep the validated names so progress is visible even during the store read.
-	names := make([]string, len(ids))
-	for n, id := range ids {
-		item, err := a.store.Get(id)
-		if err != nil {
-			a.gate.Unlock()
-			return err
-		}
-		if item.Trashed {
-			a.gate.Unlock()
-			return fmt.Errorf("restore trashed items before migrating")
-		}
-		names[n] = item.Name
+	names, err := a.store.queueMigration(a.ctx, ids, resume)
+	if err != nil {
+		a.gate.Unlock()
+		return fmt.Errorf("saving migration queue: %w", err)
 	}
 	a.changes.clear()
 	ids = slices.Clone(ids)
@@ -528,7 +523,7 @@ func (a *App) Migrate(ids []string) error {
 // Only count a file after its local checkpoint is durable. An individual
 // request timeout is a failure unless the whole job has been cancelled.
 func (a *App) checkpointFile(ctx context.Context, item Item, fileErr error, batch *logging.Batch) error {
-	if err := a.store.Put(item); err != nil {
+	if err := a.store.putMany([]Item{item}, fileErr != nil); err != nil {
 		if fileErr != nil {
 			batch.Errors++
 		}

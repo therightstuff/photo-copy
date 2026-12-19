@@ -1228,6 +1228,7 @@ async function status() {
   const s = await api("status");
   if (request !== statusRequest) return;
   busy = s.job.running === true;
+  if (busy && resumeDialog.open) resumeDialog.close();
   const pending = busy ? s.job.migratingIds : null;
   if (pending || migratingIds.size) setMigratingItems(pending || []);
   renderActivity(s.job);
@@ -1994,12 +1995,59 @@ for (const [button, keepLocal] of [
 ])
   $(button).onclick = () =>
     action(() => updateEditor("resolve", { id: editing[0], keepLocal }));
+const resumeDialog = $("resume-migration");
+bindDismissal(resumeDialog);
+$("resume-later").onclick = () => resumeDialog.close();
+
+async function offerMigrationResume() {
+  if (!snapshotTarget || resumeDialog.open) return;
+  const batches = await api("migrations/pending");
+  if (!batches.length || resumeDialog.open) return;
+  $("resume-destination").textContent = $("destination").textContent;
+  $("resume-error").textContent = "";
+  const list = $("resume-batches");
+  list.replaceChildren();
+  for (const batch of batches) {
+    const row = node("section");
+    const details = node("details");
+    const count = batch.items.length;
+    const names = node("ul");
+    names.append(...batch.items.map(item => node("li", item.name)));
+    const summary = node("summary", count + (count === 1 ? " item remaining" : " items remaining"));
+    const started = new Date(batch.started).toLocaleString();
+    summary.append(node("span", "Started " + started, "muted"));
+    details.append(summary, names);
+    const button = node("button", "Resume migration");
+    if (batches.length > 1) button.setAttribute("aria-label", "Resume migration started " + started);
+    button.type = "button";
+    button.onclick = async () => {
+      const ids = batch.items.map(item => item.id);
+      for (const control of list.querySelectorAll("button")) control.disabled = true;
+      $("resume-error").textContent = "";
+      try {
+        await api("migrate", { ids, resume: batch.id });
+      } catch (error) {
+        $("resume-error").textContent = error.message;
+        for (const control of list.querySelectorAll("button")) control.disabled = false;
+        return;
+      }
+      resumeDialog.close();
+      setMigratingItems(ids);
+      await action(status);
+    };
+    row.append(details, button);
+    list.append(row);
+  }
+  resumeDialog.showModal();
+}
+
 $("poll").onchange = schedule;
 action(async () => {
   try {
     await status();
     await action(loadStorage);
     await load();
+    if (!busy) await action(offerMigrationResume);
   } catch (error) {
     galleryStatus("Could not open library");
     throw error;
@@ -2032,6 +2080,7 @@ $("check-credentials").onclick = async () => {
     status.replaceChildren(`Valid ${result.profile} · AWS account `, copyValue("AWS account ID", result.account),
       node("br"), "Resource permissions are checked separately.");
     status.className = "verified";
+    await action(offerMigrationResume);
   } catch (error) {
     if (request !== credentialRequest) return;
     status.textContent = error.message;
