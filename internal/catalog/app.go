@@ -415,9 +415,9 @@ func (a *App) Migrate(ids []string) error {
 			a.gate.Unlock()
 			return err
 		}
-		if item.Trashed || !item.Ready {
+		if item.Trashed {
 			a.gate.Unlock()
-			return fmt.Errorf("restore trashed items and mark all selected media ready before migrating")
+			return fmt.Errorf("restore trashed items before migrating")
 		}
 	}
 	a.changes.clear()
@@ -537,6 +537,8 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 	}
 	item.CloudRevision = item.Revision
 	item.Migrated = true
+	item.Ready = true
+	item.ApprovalRevoked = false
 	item.Dirty = false
 	item.Edited = false
 	item.Conflict = false

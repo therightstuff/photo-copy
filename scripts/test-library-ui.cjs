@@ -313,6 +313,13 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     }
     await window.eval("load()");
     assert.equal(approval().checked, false);
+    const selectItem = $("cards").querySelector(".select-item");
+    $("refresh").dataset.cloud = "yes";
+    selectItem.click();
+    assert.equal($("migrate").disabled, false, "can migrate an unchecked item directly");
+    selectItem.click();
+    assert.equal($("migrate").disabled, true, "migration requires a selection");
+    $("refresh").dataset.cloud = "";
     $("job-details").open = true;
     await until(() => $("job-log").textContent.includes("parsing JSON sidecar"), "expand log");
     assert.match($("job-log").textContent, /Extraction completed with warnings[^\n]*\n\[catalog\] Indexing media/);

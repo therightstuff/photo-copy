@@ -386,6 +386,36 @@ func TestHTTPRotateMedia(t *testing.T) {
 	}
 }
 
+func TestHTTPMigrateWithoutReady(t *testing.T) {
+	for _, state := range []string{"new", "unchecked"} {
+		t.Run(state, func(t *testing.T) {
+			a := openTest(t, newFake())
+			i := source(t, a)
+			host := "127.0.0.1:8787"
+			h := a.Handler(host)
+			if state == "unchecked" {
+				for _, action := range []string{"ready", "unreviewed"} {
+					w := request(h, "POST", "/api/review", host, "http://"+host, "secret", `{"id":"`+i.ID+`","action":"`+action+`"}`)
+					if w.Code != 200 {
+						t.Fatalf("%s: %s", action, w.Body.String())
+					}
+				}
+			}
+			if onlyItem(t, a).Ready {
+				t.Fatal("expected unreviewed item")
+			}
+			w := request(h, "POST", "/api/migrate", host, "http://"+host, "secret", `{"ids":["`+i.ID+`"]}`)
+			if w.Code != 202 {
+				t.Fatalf("migrate: %d %s", w.Code, w.Body.String())
+			}
+			waitJob(t, a)
+			if got := onlyItem(t, a); !got.Migrated || got.ApprovalRevoked {
+				t.Fatalf("migration: %+v", got)
+			}
+		})
+	}
+}
+
 func TestHTTPReviewTrashAndRestore(t *testing.T) {
 	cloud := newFake()
 	a := openTest(t, cloud)
@@ -413,7 +443,6 @@ func TestHTTPReviewTrashAndRestore(t *testing.T) {
 	}
 	batch := `{"ids":["` + i.ID + `"]}`
 	check("unreviewed", 1)
-	post("migrate", batch, 409)
 	review("trash")
 	review("restore")
 	check("unreviewed", 1)
@@ -423,7 +452,6 @@ func TestHTTPReviewTrashAndRestore(t *testing.T) {
 	check("unreviewed", 1)
 	post("edit", `{"ids":["`+i.ID+`"],"title":"Keep me"}`, 200)
 	check("unreviewed", 1)
-	post("migrate", batch, 409)
 	review("ready")
 	check("ready", 1)
 	review("trash")

@@ -199,7 +199,7 @@ not a multiuser or LAN server. Local processes can access the app.
    Select up to 640 items across pages and choose **Mark ready for migration**
    or **Trash selection**. In the Trash filter, use **Restore selection**.
    Each action can be undone as a batch.
-   Every selected item must be ready or already migrated to start a migration.
+   Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
    Open **⋮** on a card or at the bottom left of its editor. **Rotate left**
    and **Rotate right** turn photos and videos 90° per click. The catalog
    saves the rotation immediately and syncs it as metadata on migration.
@@ -643,7 +643,8 @@ multipart lifecycle removes abandoned upload parts after a crash.
 ## Migrate and reconcile
 
 1. Configure storage through startup or the web interface, then import and categorize your export.
-2. Filter by **Ready for migration**, select a small batch and choose **Migrate selection**. Uploads use **STANDARD**
+2. Select one or more items and choose **Migrate selection**. You can optionally filter by **Ready for migration** first.
+   The app cannot undo a migration. Moving items to Trash leaves cloud copies intact. Uploads use **STANDARD**
    storage regardless of the legacy CLI's Deep Archive default.
 3. Each item is content-addressed using SHA-256. The app rehashes its local source,
    conditionally creates an S3 object, reads the remote object back, checks hash

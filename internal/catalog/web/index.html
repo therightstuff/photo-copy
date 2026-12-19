@@ -505,8 +505,9 @@
           ><button id="mark-duplicates" class="secondary" disabled>Mark as duplicates</button
           ><button id="trash-selection" class="secondary" disabled>Trash selection</button
           ><button id="ready-selection" class="secondary" disabled>Mark ready for migration</button
-          ><button id="migrate" disabled>Migrate selection</button>
+          ><button id="migrate" aria-describedby="migration-note" disabled>Migrate selection</button>
         </div>
+        <p class="note" id="migration-note">Migration includes unreviewed items. You can’t undo a migration in this app.</p>
         <div id="gallery">
           <nav class="pagination" aria-label="Pagination before media">
             <button id="first-top" class="secondary">First</button>

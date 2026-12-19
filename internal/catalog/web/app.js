@@ -125,7 +125,7 @@ function selectionState() {
   duplicates.textContent = linked && selection.length > 2
     ? "Remove duplicate links" : changeLabels[duplicates.dataset.action];
   $("labels").disabled = busy || !selected.size;
-  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || selection.some((i) => !i.ready || i.trashed);
+  $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || restore;
   $("select-page").checked =
     page.items.length > 0 && page.items.every((i) => selected.has(i.id));
 }
