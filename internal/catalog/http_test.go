@@ -845,7 +845,7 @@ func TestHTTPManualDuplicateLinks(t *testing.T) {
 		}
 	}
 	review("mark-duplicates", 409, ids[0])
-	review("mark-duplicates", 409, ids[:3]...)
+	review("unlink-duplicates", 409, ids[0])
 	review("mark-duplicates", 400, ids[0], ids[0])
 	review("mark-duplicates", 409, ids[2], strings.Repeat("f", 64))
 	check(ids[:2]...)
@@ -873,5 +873,22 @@ func TestHTTPManualDuplicateLinks(t *testing.T) {
 	check(ids...)
 	review("unlink-duplicates", 200, ids[2], ids[3])
 	review("unlink-duplicates", 200, ids[1], ids[2])
+	check(ids[:2]...)
+
+	review("mark-duplicates", 200, ids...)
+	check(ids...)
+	for _, item := range listSortedItems(t, a, "?status=duplicates") {
+		if len(item.ManualDuplicates) != 3 || slices.Contains(item.ManualDuplicates, item.ID) {
+			t.Fatalf("wrong links for %s: %v", item.ID, item.ManualDuplicates)
+		}
+	}
+	review("trash", 200, ids[0])
+	check(ids[1:]...)
+	review("unlink-duplicates", 409, ids...)
+	check(ids[1:]...)
+	review("restore", 200, ids[0])
+	review("unlink-duplicates", 200, ids[1:]...)
+	check(ids...)
+	review("unlink-duplicates", 200, ids...)
 	check(ids[:2]...)
 }

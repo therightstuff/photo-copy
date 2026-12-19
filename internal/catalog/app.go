@@ -330,12 +330,18 @@ func (a *App) review(ids []string, action string) error {
 		return fmt.Errorf("another operation is running")
 	}
 	defer a.gate.Unlock()
-	pair := action == "mark-duplicates" || action == "unlink-duplicates"
-	if pair && (len(ids) != 2 || ids[0] == ids[1]) {
-		return fmt.Errorf("select exactly two different items")
+	var selected map[string]bool
+	if action == "mark-duplicates" || action == "unlink-duplicates" {
+		selected = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			selected[id] = true
+		}
+		if len(selected) < 2 || len(selected) != len(ids) {
+			return fmt.Errorf("select at least two distinct items")
+		}
 	}
 	var before, after []Item
-	for i, id := range ids {
+	for _, id := range ids {
 		item, err := a.store.Get(id)
 		if err != nil {
 			return err
@@ -344,16 +350,23 @@ func (a *App) review(ids []string, action string) error {
 		switch action {
 		case "mark-duplicates", "unlink-duplicates":
 			if item.Trashed {
-				return fmt.Errorf("restore both items before changing duplicate links")
+				return fmt.Errorf("restore trashed items before changing duplicate links")
 			}
-			peer := ids[1-i]
 			links := slices.Clone(item.ManualDuplicates)
 			if action == "mark-duplicates" {
-				if !slices.Contains(links, peer) {
-					links = append(links, peer)
+				// Link every pair so filtering or trashing one member leaves
+				// the remaining duplicates connected.
+				known := make(map[string]bool, len(links))
+				for _, peer := range links {
+					known[peer] = true
+				}
+				for _, peer := range ids {
+					if peer != id && !known[peer] {
+						links = append(links, peer)
+					}
 				}
 			} else {
-				links = slices.DeleteFunc(links, func(id string) bool { return id == peer })
+				links = slices.DeleteFunc(links, func(peer string) bool { return selected[peer] })
 			}
 			item.ManualDuplicates = links
 		case "rotate-left", "rotate-right":

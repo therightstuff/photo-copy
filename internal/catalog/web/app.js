@@ -115,11 +115,15 @@ function selectionState() {
   $("trash-selection").textContent = restore ? "Restore selection" : "Trash selection";
   $("trash-selection").disabled = busy || !selected.size;
   $("ready-selection").disabled = busy || restore || !selection.some((item) => !item.ready);
-  const pair = $("mark-duplicates");
-  pair.disabled = busy || restore || selection.length !== 2;
-  const linked = selection.length === 2 && selection.some((item, i) => item.manualDuplicates?.includes(selection[1 - i].id));
-  pair.dataset.action = linked ? "unlink-duplicates" : "mark-duplicates";
-  pair.textContent = changeLabels[pair.dataset.action];
+  const duplicates = $("mark-duplicates");
+  duplicates.disabled = busy || restore || selection.length < 2;
+  const linked = selection.length >= 2 && selection.every((item) => {
+    const peers = new Set(item.manualDuplicates);
+    return selection.every((other) => item.id === other.id || peers.has(other.id));
+  });
+  duplicates.dataset.action = linked ? "unlink-duplicates" : "mark-duplicates";
+  duplicates.textContent = linked && selection.length > 2
+    ? "Remove duplicate links" : changeLabels[duplicates.dataset.action];
   $("labels").disabled = busy || !selected.size;
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || selection.some((i) => !i.ready || i.trashed);
   $("select-page").checked =
@@ -1373,10 +1377,11 @@ async function reviewSelection(operation) {
 }
 $("mark-duplicates").onclick = () => action(async () => {
   const operation = $("mark-duplicates").dataset.action;
+  const count = selected.size;
   await reviewSelection(operation);
   message(operation === "mark-duplicates"
-    ? "Linked both items. Review them under Status → Duplicates only."
-    : "Manual link removed. Matching content still groups automatically.");
+    ? `Linked ${count} items. Review them under Status → Duplicates only.`
+    : `Manual ${count === 2 ? "link" : "links"} removed. Matching content still groups automatically.`);
 });
 $("ready-selection").onclick = () => action(() => reviewSelection("ready"));
 $("trash-selection").onclick = () => action(() =>

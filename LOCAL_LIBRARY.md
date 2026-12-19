@@ -146,10 +146,11 @@ not a multiuser or LAN server. Local processes can access the app.
    dates identified during import or a previous Google date update. Set
    **From** and **Through** to the same day to narrow the results.
 
-   Select exactly two cards, even across pages, and choose **Mark as duplicates**
-   to link them in this workspace. Both files and their individual metadata
-   remain intact. Select the same pair and choose **Remove duplicate link**
-   to undo the association. Automatic content matches still apply.
+   Select 2 to 640 cards, even across pages, and choose **Mark as duplicates**
+   to link them in this workspace. All files and their metadata remain intact.
+   Select the group again and choose **Remove duplicate links** to remove
+   manual links within the selection. For two items, choose **Remove duplicate link**.
+   Links to unselected items and automatic content matches still apply.
    Choose **Status → Duplicates only** to see linked groups alongside photos
    and videos with matching encoded media. Links can join existing groups.
    Import calculates duplicate hashes and saves them in the workspace's

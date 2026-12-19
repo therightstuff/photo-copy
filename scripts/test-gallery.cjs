@@ -22,8 +22,18 @@ async function afterRender(predicate, message) {
 
 async function test() {
   let savedEdit;
+  let review;
+  const linked = new Set();
   window.fetch = async (input, options) => {
     const url = new URL(input, window.location.href);
+    if (url.pathname === "/api/review") {
+      review = JSON.parse(options.body);
+      for (const id of review.ids) {
+        if (review.action === "mark-duplicates") linked.add(id);
+        else linked.delete(id);
+      }
+      return { ok: true, json: async () => ({}) };
+    }
     if (url.pathname === "/api/edit") {
       savedEdit = JSON.parse(options.body);
       return { ok: true, json: async () => ({}) };
@@ -41,6 +51,8 @@ async function test() {
         items: Array.from({ length: Math.min(limit, 81 - offset) }, (_, index) => ({
           ...catalogPage.items[0],
           id: String(offset + index),
+          manualDuplicates: linked.has(String(offset + index))
+            ? [...linked].filter(id => id !== String(offset + index)) : undefined,
           name: `synthetic-${offset + index}.png`,
         })),
       }),
@@ -49,6 +61,18 @@ async function test() {
   window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, load, pageSize });");
   window.restoreView("test");
   await window.load(0);
+  const duplicates = $("mark-duplicates");
+  for (const action of ["mark-duplicates", "unlink-duplicates"]) {
+    const checks = $("cards").querySelectorAll(".select-item");
+    checks[0].click();
+    assert(duplicates.disabled);
+    for (const index of [1, 2, 3]) checks[index].click();
+    assert(!duplicates.disabled);
+    assert.equal(duplicates.textContent, action === "mark-duplicates" ? "Mark as duplicates" : "Remove duplicate links");
+    duplicates.click();
+    await afterRender(() => duplicates.disabled, "four-item duplicate selection cleared");
+    assert.deepEqual(review, { ids: ["0", "1", "2", "3"], action });
+  }
   assert.equal($("filters").elements.after.min, "1998-01-01");
   assert.equal($("filters").elements.before.max, "2024-12-31");
   function assertPagination(label, previousDisabled, nextDisabled) {

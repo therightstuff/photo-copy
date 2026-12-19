@@ -686,7 +686,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(pair.textContent, "Mark as duplicates");
     assert(!pair.disabled);
     pair.click();
-    await until(() => $("message").textContent.includes("Linked both items"), "mark duplicates");
+    await until(() => $("message").textContent.includes("Linked 2 items"), "mark duplicates");
     const linked = await (await window.fetch("/api/items?status=duplicates")).json();
     assert.equal(linked.matched, 2);
     for (const check of $("cards").querySelectorAll(".select-item")) check.click();
