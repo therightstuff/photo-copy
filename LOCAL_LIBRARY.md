@@ -203,6 +203,11 @@ not a multiuser or LAN server. Local processes can access the app.
    and workspace. Changing filters, sort order or Takeout source clears it.
    Selection actions deselect the affected items when the changes are saved
    or the migration starts. Canceling or a rejected request keeps the selection.
+   When a selection action removes items from the current results, the gallery
+   returns to the page where you started selecting. During migration, each
+   update that removes more items returns to that starting position or the
+   last available page if the results have shrunk past it. Updates with no
+   removals leave your current page alone.
    **Select item** in the editor updates the selection immediately, even if
    you discard your edits. In fullscreen, the checkbox at the bottom follows
    the displayed photo or video as you navigate with the arrows.

@@ -111,14 +111,30 @@ document.addEventListener("keydown", (event) => {
 });
 let selectionKey;
 let restoringSelection;
+let selectionOffset = 0;
+let selectionReturn;
+
+function selectItem(item, offset = page.offset) {
+  if (!selected.size) selectionOffset = offset;
+  selected.set(item.id, item);
+}
+function selectionOrigin() {
+  return { offset: selectionOffset, matched: page.matched, view: filterQuery().toString() };
+}
 function saveSelection() {
   if (!selectionKey) return;
   try {
-    if (selected.size) sessionStorage.setItem(selectionKey, JSON.stringify([...selected.keys()]));
-    else sessionStorage.removeItem(selectionKey);
+    if (selected.size) {
+      sessionStorage.setItem(selectionKey, JSON.stringify([...selected.keys()]));
+      sessionStorage.setItem(selectionKey + ":offset", String(selectionOffset));
+    } else {
+      sessionStorage.removeItem(selectionKey);
+      sessionStorage.removeItem(selectionKey + ":offset");
+    }
   } catch { /* Selection still works when browser storage is unavailable. */ }
 }
 function clearSelection() {
+  selectionReturn = null;
   selected.clear();
   saveSelection();
 }
@@ -127,6 +143,8 @@ async function restoreSelection(workspace) {
   let ids;
   try {
     ids = JSON.parse(sessionStorage.getItem(selectionKey));
+    const offset = Number(sessionStorage.getItem(selectionKey + ":offset") ?? page.offset);
+    selectionOffset = Number.isSafeInteger(offset) && offset >= 0 ? offset : page.offset;
   } catch { return; }
   if (!Array.isArray(ids) || !ids.length || ids.length > 640 ||
       !ids.every((id) => typeof id === "string" && /^[0-9a-f]{64}$/.test(id)) ||
@@ -145,7 +163,7 @@ async function restoreSelection(workspace) {
 function selectableItems() {
   return page.items.filter((item) => item.id !== migratingId);
 }
-function setItemSelection(item, check) {
+function setItemSelection(item, check, offset = page.offset) {
   if (item.id === migratingId) {
     check.checked = false;
     return;
@@ -158,7 +176,7 @@ function setItemSelection(item, check) {
     else message(warning, true);
     return;
   }
-  if (check.checked) selected.set(item.id, item);
+  if (check.checked) selectItem(item, offset);
   else selected.delete(item.id);
   const cardCheck = $("select-item-" + item.id);
   if (cardCheck) cardCheck.checked = check.checked;
@@ -223,11 +241,15 @@ function showRange(suffix, start) {
     ? `–${Math.min(start + page.limit - 1, page.matched)} of ${page.matched}`
     : "0 results";
 }
-function itemsQuery(offset, limit) {
+function filterQuery() {
   const query = new URLSearchParams(new FormData($("filters")));
+  for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
+  return query;
+}
+function itemsQuery(offset, limit) {
+  const query = filterQuery();
   query.set("offset", offset);
   query.set("limit", limit);
-  for (const sort of sorts) query.append("sort", sort.field + ":" + sort.direction);
   return query;
 }
 function galleryStatus(text) {
@@ -327,15 +349,29 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return load(0, zoom);
   }
   if (result.cleanImport && !page.cleanImport) clearSelection();
+  const lastOffset = Math.max(0, result.matched - result.limit);
+  let targetOffset = Math.min(offset, lastOffset);
+  // Compare successive results so each migration removal can move the
+  // gallery back, while unchanged polls leave manual navigation alone.
+  if (selectionReturn) {
+    const origin = selectionReturn;
+    const sameView = origin.view === filterQuery().toString();
+    const removed = sameView && result.matched < origin.matched;
+    origin.matched = result.matched;
+    if (!sameView || !busy) selectionReturn = null;
+    if (removed) targetOffset = Math.min(origin.offset, lastOffset);
+  }
+  if (targetOffset !== offset) {
+    // Keep the scroll position when the last page slides back one item at a time.
+    const sliding = offset > lastOffset && targetOffset === lastOffset;
+    return load(targetOffset, zoom, anchor, false, sliding && preserveScroll);
+  }
   // Leave playing videos and focused controls alone between changes.
   if (live && JSON.stringify(page) === JSON.stringify(result)) {
     for (const suffix of ["", "-top"]) showRange(suffix, offset + 1);
     for (const control of $("cards").querySelectorAll(".review input")) control.disabled = busy;
     return;
   }
-  const lastOffset = Math.max(0, result.matched - result.limit);
-  // Removing an item can shift the last page backward during a refresh.
-  if (offset > lastOffset) return load(lastOffset, zoom, anchor, false, preserveScroll);
   const scrollTop = preserveScroll ? $("cards").scrollTop : 0;
   if (!replaying) $("change-feedback").textContent = "";
   // A rotation changes only catalog metadata. Keep decoded photos on the
@@ -656,15 +692,15 @@ function fullscreenNavigation(frame, item, thumbnail) {
   text.setAttribute("aria-live", "polite");
   label.append(check, text);
   frame.append(label);
-  function showSelection(current) {
+  function showSelection(current, offset) {
     check.value = current.id;
     check.onchange = () => {
-      setItemSelection(current, check);
+      setItemSelection(current, check, offset);
       check.blur();
     };
     syncFullscreenSelection();
   }
-  showSelection(item);
+  showSelection(item, page.offset);
   let results = page;
   let index = results.items.findIndex((i) => i.id === item.id);
   if (index < 0) return () => label.remove();
@@ -688,7 +724,7 @@ function fullscreenNavigation(frame, item, thumbnail) {
         index = target - results.offset;
         const next = results.items[index];
         frame.firstElementChild.replaceWith(previewMedia(next));
-        showSelection(next);
+        showSelection(next, results.offset);
         frame.dataset.rotation = next.rotation || 0;
         frame.querySelector(".fullscreen-toggle").setAttribute("aria-label", "Exit fullscreen · " + next.title);
       } catch (error) {
@@ -1565,7 +1601,7 @@ $("select-page").onchange = (e) => {
     return;
   }
   for (const i of selectable) {
-    if (e.target.checked) selected.set(i.id, i);
+    if (e.target.checked) selectItem(i);
     else selected.delete(i.id);
   }
   for (const input of $("cards").querySelectorAll(".select-item"))
@@ -1586,7 +1622,9 @@ function deselectItems(ids) {
 }
 async function reviewSelection(operation) {
   const ids = [...selected.keys()];
+  const origin = selectionOrigin();
   await api("review", { ids, action: operation });
+  selectionReturn = origin;
   deselectItems(ids);
   message("");
   await load();
@@ -1607,7 +1645,9 @@ $("migrate").onclick = () =>
   action(async () => {
     message("Starting migration…");
     const ids = [...selected.keys()];
+    const origin = selectionOrigin();
     await api("migrate", { ids });
+    selectionReturn = origin;
     deselectItems(ids);
     message("");
     await status();
@@ -1868,8 +1908,10 @@ async function updateEditor(path, data, step = 0) {
   $("item-error").textContent = "";
   editForm.inert = true;
   try {
+    const origin = path === "edit" && editingSelection ? selectionOrigin() : null;
     const result = await api(path, data);
-    if (path === "edit" && editingSelection) {
+    if (origin) {
+      selectionReturn = origin;
       deselectItems(data.ids);
     } else if (path === "edit") {
       for (const item of result.items || []) {

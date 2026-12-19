@@ -93,6 +93,7 @@ async function test() {
     await page.waitForSelector(`:fullscreen img[src="/api/media/${nextId}"]`);
     await page.check("#fullscreen-select");
     assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("selection:test"))), [nextId]);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("selection:test:offset")), nextId);
     assert.equal(await page.locator(".select-item:checked").count(), 0);
     await page.uncheck("#fullscreen-select");
     await page.click(":fullscreen .fullscreen-toggle");

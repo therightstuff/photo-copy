@@ -24,10 +24,19 @@ async function test() {
   let savedEdit;
   let review;
   let migration;
+  let job;
+  const ready = new Set();
+  const migrated = new Set();
   const linked = new Set();
   const itemID = (index) => String(index).padStart(64, "0");
   window.fetch = async (input, options) => {
     const url = new URL(input, window.location.href);
+    if (url.pathname === "/api/status" && job) {
+      return { ok: true, json: async () => ({ job, cloud: true }) };
+    }
+    if (url.pathname === "/api/sources") {
+      return { ok: true, json: async () => ({ sources: [], active: "" }) };
+    }
     if (url.pathname === "/api/selection") {
       const { ids } = JSON.parse(options.body);
       return { ok: true, json: async () => ids.map(id => ({ ...catalogPage.items[0], id })) };
@@ -39,6 +48,7 @@ async function test() {
     if (url.pathname === "/api/review") {
       review = JSON.parse(options.body);
       for (const id of review.ids) {
+        if (review.action === "ready") ready.add(id);
         if (review.action === "mark-duplicates") linked.add(id);
         else linked.delete(id);
       }
@@ -49,6 +59,10 @@ async function test() {
       return { ok: true, json: async () => ({}) };
     }
     if (url.pathname !== "/api/items") return new Promise(() => {});
+    const status = url.searchParams.get("status");
+    const indices = Array.from({ length: 81 }, (_, i) => i).filter(i =>
+      (status !== "unreviewed" || !ready.has(itemID(i))) &&
+      (status !== "pending" || !migrated.has(itemID(i))));
     const limit = Number(url.searchParams.get("limit"));
     const offset = Number(url.searchParams.get("offset") || 0);
     return {
@@ -57,18 +71,18 @@ async function test() {
         ...catalogPage,
         offset,
         limit,
-        matched: 81,
-        items: Array.from({ length: Math.min(limit, 81 - offset) }, (_, index) => ({
+        matched: indices.length,
+        items: indices.slice(offset, offset + limit).map(index => ({
           ...catalogPage.items[0],
-          id: itemID(offset + index),
-          manualDuplicates: linked.has(itemID(offset + index))
-            ? [...linked].filter(id => id !== itemID(offset + index)) : undefined,
-          name: `synthetic-${offset + index}.png`,
+          id: itemID(index),
+          manualDuplicates: linked.has(itemID(index))
+            ? [...linked].filter(id => id !== itemID(index)) : undefined,
+          name: `synthetic-${index}.png`,
         })),
       }),
     };
   };
-  window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, restoreSelection, load, pageSize });");
+  window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, restoreSelection, load, pageSize, pollStatus: status });");
   window.restoreView("test");
   const selectionKey = "selection:workspace";
   window.sessionStorage.setItem(selectionKey, JSON.stringify([itemID(0), itemID(40)]));
@@ -90,6 +104,7 @@ async function test() {
   $("ready-selection").click();
   await afterRender(() => $("selected").textContent === "0 selected", "ready clears both pages");
   assert.deepEqual(review, { ids: [itemID(0), itemID(40)], action: "ready" });
+  assert.equal($("start").value, "41", "stay put when the items still match");
   assert.equal(window.sessionStorage.getItem(selectionKey), null);
   await window.load(0);
   const duplicates = $("mark-duplicates");
@@ -114,6 +129,49 @@ async function test() {
   assert(!migrationChecks[0].checked && migrationChecks[1].checked);
   assert.deepEqual(JSON.parse(window.sessionStorage.getItem(selectionKey)), [itemID(1)]);
   migrationChecks[1].click();
+  const filter = $("filters").elements.status;
+  filter.value = "unreviewed";
+  await window.load(12);
+  $("cards").querySelector(".select-item").click();
+  await window.load(35);
+  $("cards").querySelector(".select-item").click();
+  $("ready-selection").click();
+  await afterRender(() => $("start").value === "13", "return to the first selection's exact offset");
+  assert.equal($("page-top").textContent, "–52 of 77");
+  assert.equal(window.sessionStorage.getItem(selectionKey + ":offset"), null);
+
+  // Migration starts before the first item leaves the pending filter.
+  filter.value = "pending";
+  await window.load(8);
+  $("select-page").click();
+  await window.load(40);
+  job = { id: "migration", kind: "Migrate selection", running: true, done: 0, total: 40 };
+  $("migrate").click();
+  await afterRender(() => $("selected").textContent === "0 selected", "migration accepted");
+  assert.equal($("start").value, "41");
+  migrated.add(migration.ids[0]);
+  await window.pollStatus();
+  assert.equal($("start").value, "9", "return on the first removal during migration");
+  await window.load(20);
+  await window.pollStatus();
+  assert.equal($("start").value, "21", "unchanged polls respect manual navigation");
+  migrated.add(migration.ids[1]);
+  await window.pollStatus();
+  assert.equal($("start").value, "9", "each new removal can return to the selection start");
+  for (const id of migration.ids.slice(2, 34)) migrated.add(id);
+  await window.pollStatus();
+  assertPagination("8–47 of 47", false, true);
+  $("cards").scrollTop = 125;
+  migrated.add(migration.ids[34]);
+  await window.pollStatus();
+  assertPagination("7–46 of 46", false, true);
+  assert.equal($("cards").scrollTop, 125, "sliding the final page keeps the scroll position");
+  job = { ...job, running: false };
+  for (const id of migration.ids) migrated.add(id);
+  await window.pollStatus();
+  assertPagination("2–41 of 41", false, true);
+  filter.value = "";
+  await window.load(0);
   $("refresh").dataset.cloud = "";
   assert.equal($("filters").elements.after.min, "1998-01-01");
   assert.equal($("filters").elements.before.max, "2024-12-31");
