@@ -150,11 +150,24 @@ async function test() {
   $("cards").style.removeProperty("--columns");
   $("editor").showModal = () => { $("editor").open = true; };
   $("cards").querySelector(".media-name").click();
+  const select = $("edit-select");
+  assert(!select.checked);
+  select.click();
+  assert($("cards").querySelector(".select-item").checked);
+  assert.equal($("selected").textContent, "1 selected");
+  assert(!$("labels").disabled);
   $("edit-previous").click();
   await afterRender(() => $("edit-title").textContent === "synthetic-39.png", "previous page");
+  assert(!select.checked);
   $("edit-next").click();
   await afterRender(() => $("edit-title").textContent === "synthetic-40.png", "next page");
+  assert(select.checked);
   $("media-title").value = "Draft";
+  select.click();
+  assert(!$("cards").querySelector(".select-item").checked);
+  assert.equal($("selected").textContent, "0 selected");
+  assert($("labels").disabled);
+  assert.equal($("media-title").value, "Draft");
   $("unsaved").showModal = () => { $("unsaved").open = true; };
   $("unsaved").close = () => { $("unsaved").open = false; };
   $("edit-next").click();
@@ -177,5 +190,12 @@ async function test() {
   await window.load(41);
   $("cards").querySelectorAll(".media-name")[39].click();
   assert($("edit-next").disabled);
+  const checks = $("cards").querySelectorAll(".select-item");
+  checks[0].click();
+  $("labels").click();
+  assert(select.checked);
+  checks[1].click();
+  $("labels").click();
+  assert(select.closest("[hidden]"), "bulk editor hides item selection");
 }
 test().finally(() => window.close());

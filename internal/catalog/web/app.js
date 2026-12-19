@@ -107,6 +107,20 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   $(event.shiftKey ? "redo" : "undo").click();
 });
+function setItemSelection(item, check) {
+  if (check.checked && selected.size >= 640 && !selected.has(item.id)) {
+    check.checked = false;
+    const warning = "Select up to 640 items at a time.";
+    if (check === $("edit-select")) $("selection-error").textContent = warning;
+    else message(warning, true);
+    return;
+  }
+  if (check.checked) selected.set(item.id, item);
+  else selected.delete(item.id);
+  const cardCheck = $("select-item-" + item.id);
+  if (cardCheck) cardCheck.checked = check.checked;
+  selectionState();
+}
 function selectionState() {
   updateHistoryButtons();
   $("selected").textContent = selected.size + " selected";
@@ -325,16 +339,8 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     check.type = "checkbox";
     check.checked = selected.has(item.id);
     check.setAttribute("aria-label", "Select " + item.title);
-    check.addEventListener("change", () => {
-      if (check.checked && selected.size >= 640) {
-        check.checked = false;
-        message("Select up to 640 items at a time.", true);
-        return;
-      }
-      if (check.checked) selected.set(item.id, item);
-      else selected.delete(item.id);
-      selectionState();
-    });
+    check.id = "select-item-" + item.id;
+    check.addEventListener("change", () => setItemSelection(item, check));
     label.append(
       check,
       node(
@@ -756,6 +762,13 @@ function edit(ids) {
   const frame = fullscreen && $("preview").contains(fullscreen) ? fullscreen : undefined;
   if (!frame) $("preview").replaceChildren();
   $("preview-metadata").hidden = !item;
+  $("selection-error").textContent = "";
+  const check = $("edit-select");
+  check.checked = !!item && selected.has(item.id);
+  check.onchange = item ? () => {
+    const current = page.items.find((i) => i.id === item.id) ?? item;
+    setItemSelection(current, check);
+  } : null;
   $("date-field").hidden = true;
   $("media-date").required = false;
   $("edit-date").setAttribute("aria-expanded", "false");

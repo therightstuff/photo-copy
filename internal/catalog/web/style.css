@@ -542,6 +542,12 @@ dialog::backdrop {
   text-align: center;
   color: #526365;
 }
+#preview-metadata .check {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 12px;
+  cursor: pointer;
+}
 #preview-metadata .date-edit {
   padding: 2px 7px;
   font-size: 0.9rem;
