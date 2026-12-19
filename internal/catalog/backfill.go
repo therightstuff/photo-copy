@@ -11,13 +11,55 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"strings"
+	"time"
 
 	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// Backfill runs on one job goroutine. Migration shares the preview pipeline
+// without opting into its per-step activity log.
+type previewProgress struct {
+	app  *App
+	item int
+	name string
+}
+
+func (p *previewProgress) step(format string, args ...any) {
+	if p == nil {
+		return
+	}
+	message := fmt.Sprintf(format, args...)
+	if p.item > 0 {
+		message = fmt.Sprintf("Item %d %q · %s", p.item, p.name, message)
+	}
+	p.app.jobMu.Lock()
+	p.app.job.Phase = message
+	p.app.job.LastProgress = time.Now().Unix()
+	p.app.jobMu.Unlock()
+	p.app.activityLogger().Info("[catalog] %s", message)
+}
+
+type previewReader struct {
+	io.Reader
+	progress    *previewProgress
+	read, total int64
+}
+
+func (r *previewReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	before := r.read
+	r.read += int64(n)
+	const interval = 64 << 20
+	if r.read < r.total && before/interval != r.read/interval {
+		r.progress.step("Downloading from S3 · %d of %d MiB", r.read>>20, ((r.total-1)>>20)+1)
+	}
+	return n, err
+}
+
 // Remote originals and video inputs use a private, seekable copy. Never pass
 // a workspace path to a subprocess outside the pinned root.
-func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File) error {
+func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File, progress *previewProgress) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -27,13 +69,14 @@ func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset
 	video := isVideo(asset.Name)
 	if video {
 		if _, err := hostTool("ffmpeg"); err != nil {
-			return c.renderPreviews(ctx, row, asset, nil, errPosterTool)
+			return c.renderPreviews(ctx, row, asset, nil, errPosterTool, progress)
 		}
 	} else if asset.Size > 64<<20 {
-		return c.renderPreviews(ctx, row, asset, nil, errors.New("image exceeds 64 MiB preview limit"))
+		return c.renderPreviews(ctx, row, asset, nil, errors.New("image exceeds 64 MiB preview limit"), progress)
 	}
 	var source io.Reader
 	if local == nil {
+		progress.step("Downloading and verifying original from S3 (%d bytes)", asset.Size)
 		remote, err := c.Read(ctx, asset, "")
 		if err != nil {
 			return err
@@ -43,7 +86,11 @@ func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset
 			return errors.New("remote preview source size mismatch")
 		}
 		source = remote.Body
+		if progress != nil && asset.Size > 64<<20 {
+			source = &previewReader{Reader: source, progress: progress, total: asset.Size}
+		}
 	} else {
+		progress.step("Reading verified local original (%d bytes)", asset.Size)
 		source = io.NewSectionReader(local, 0, asset.Size)
 	}
 	// Decode only the snapshot that was hashed, even if the original changes during upload.
@@ -68,11 +115,13 @@ func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset
 		return errors.New("preview source failed verification")
 	}
 	if video {
+		progress.step("Extracting video poster with FFmpeg")
 		img, err := videoPoster(ctx, tmp)
-		return c.renderPreviews(ctx, row, asset, img, err)
+		return c.renderPreviews(ctx, row, asset, img, err, progress)
 	}
+	progress.step("Decoding image")
 	img, err := decodePreview(buf.Bytes(), asset.Name)
-	return c.renderPreviews(ctx, row, asset, img, err)
+	return c.renderPreviews(ctx, row, asset, img, err, progress)
 }
 
 // BackfillPreviews retries incomplete v2 renditions without migrating originals or local edits.
@@ -82,32 +131,47 @@ func (a *App) BackfillPreviews() error {
 		return errors.New("gallery previews require a connected v2 catalog")
 	}
 	return a.startCatalogJob("Backfill gallery previews", func(ctx context.Context) error {
+		progress := &previewProgress{app: a}
+		log := a.activityLogger()
+		progress.step("Validating DynamoDB gallery catalog")
 		if err := c.ValidateCatalog(ctx); err != nil {
+			log.Error("[catalog] Gallery validation failed: %v", err)
 			return err
 		}
 		done, failed, skipped := 0, 0, 0
-		log := a.activityLogger()
+		progress.step("Scanning gallery for missing or retryable previews")
 		err := c.listRecords(ctx, func(asset Asset, row record) error {
 			if !a.validAsset(asset) || asset.Size == 0 {
 				return errors.New("invalid gallery asset")
 			}
-			if len(outstanding(row)) == 0 {
+			widths := outstanding(row)
+			progress.item = done + skipped + failed + 1
+			progress.name = asset.Name
+			if len(widths) == 0 {
 				skipped++
+				if skipped == 1 || skipped%100 == 0 {
+					progress.step("No previews to retry · %d skipped so far", skipped)
+				}
 				return nil
 			}
-			if err := a.backfillOne(ctx, c, asset, row); err != nil {
+			progress.step("Preparing %s px", strings.Join(widths, " and "))
+			if err := a.backfillOne(ctx, c, asset, row, progress); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				log.Error("[catalog] Preview failed for %s: %v", asset.Name, err)
+				log.Error("[catalog] Item %d %q · Preview failed: %s", progress.item, asset.Name, strings.ReplaceAll(err.Error(), "\n", " | "))
 				failed++
 			} else {
 				done++
+				progress.step("Previews ready · %d completed, %d skipped, %d incomplete", done, skipped, failed)
 			}
 			a.progress(done+failed, 0)
 			return ctx.Err()
 		})
 		if err != nil {
+			if ctx.Err() == nil {
+				log.Error("[catalog] Gallery scan failed: %v", err)
+			}
 			return err
 		}
 		a.progress(done+failed, done+failed)
@@ -123,16 +187,17 @@ func (a *App) BackfillPreviews() error {
 	})
 }
 
-func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record) error {
+func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress) error {
 	local, err := a.store.Get(asset.ID)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var source *os.File
-	for _, path := range local.Paths {
+	for index, path := range local.Paths {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
+		progress.step("Checking local copy %d of %d", index+1, len(local.Paths))
 		f, openErr := a.root.Open(path)
 		if openErr != nil {
 			continue
@@ -149,7 +214,7 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 	if m, ok := before.(*dt.AttributeValueMemberM); ok {
 		before = &dt.AttributeValueMemberM{Value: maps.Clone(m.Value)}
 	}
-	previewErr := c.generatePreviews(ctx, row, asset, source)
+	previewErr := c.generatePreviews(ctx, row, asset, source, progress)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -174,6 +239,7 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 	row["revision"] = strAttr(next)
 	row["data"] = strAttr(string(data))
 	change := Item{Asset: Asset{ID: asset.ID, Revision: next}, CloudRevision: asset.Revision}
+	progress.step("Saving preview status to DynamoDB")
 	if err = c.commitGallery(ctx, change, Asset{}, row); err != nil {
 		return err
 	}

@@ -67,11 +67,12 @@ func videoPoster(ctx context.Context, f *os.File) (image.Image, error) {
 	return nil, errors.New("FFmpeg could not decode a video poster")
 }
 
-func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string) (record, error) {
+func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string, progress *previewProgress) (record, error) {
 	limit, err := strconv.Atoi(width)
 	if err != nil {
 		return nil, err
 	}
+	progress.step("Encoding %s px WebP", width)
 	scaled := imaging.Fit(img, limit, limit, imaging.Linear)
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -86,6 +87,7 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	}
 	key := strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
 	digest := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	progress.step("Uploading %s px WebP to S3 (%d × %d, %d bytes)", width, cfg.Width, cfg.Height, buf.Len())
 	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(buf.Bytes()),
 		ContentType: aws.String("image/webp"), IfNoneMatch: aws.String("*"),
@@ -99,9 +101,11 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	}
 	// A lost response or interrupted catalog save can leave an object at this key.
 	// Only identical bytes may be adopted. Never overwrite a different recipe.
+	progress.step("Verifying %s px WebP in S3", width)
 	if err = c.Verify(ctx, Asset{Key: key, ID: digest, Size: int64(buf.Len())}); err != nil {
 		return nil, err
 	}
+	progress.step("Verified %s px WebP", width)
 	return record{"recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(cfg.Width)), "height": numAttr(uint64(cfg.Height)), "sha256": strAttr(digest)}, nil
 }
 
@@ -130,7 +134,7 @@ func outstanding(row record) []string {
 	return widths
 }
 
-func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, img image.Image, decodeErr error) error {
+func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, img image.Image, decodeErr error, progress *previewProgress) error {
 	widths := outstanding(row)
 	if len(widths) == 0 {
 		return nil
@@ -156,7 +160,7 @@ func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, 
 			code = "poster_tool_missing"
 		}
 		if err == nil {
-			result, err = c.publishPreview(ctx, asset, img, width)
+			result, err = c.publishPreview(ctx, asset, img, width, progress)
 			code = "preview_publish_failed"
 		}
 		if err != nil {

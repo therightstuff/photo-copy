@@ -490,7 +490,7 @@ func (a *App) migrateOne(ctx context.Context, item *Item) error {
 			if len(outstanding(row)) == 0 {
 				return
 			}
-			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f); previewErr != nil {
+			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil); previewErr != nil {
 				a.jobMu.Lock()
 				a.job.Warnings++
 				a.jobMu.Unlock()

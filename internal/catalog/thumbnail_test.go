@@ -43,6 +43,7 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	var mu sync.Mutex
 	var puts, reads, writes int
 	corrupt := false
+	var onOriginalRead func()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -55,6 +56,9 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			return
 		case "GET":
 			reads++
+			if key == mediaKey && onOriginalRead != nil {
+				onOriginalRead()
+			}
 			if corrupt && key == thumbKey+"1280.webp" {
 				bad := bytes.Clone(objects[key])
 				bad[len(bad)-1] ^= 1
@@ -178,11 +182,21 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	check("320", 160, 320)
 	check("1280", 480, 960)
 	const host = "127.0.0.1:8787"
+	handler := app.Handler(host)
+	activity := func() string {
+		job := app.jobState()
+		resp := request(handler, "GET", "/api/activity/"+job.ID+"/1", host, "", "", "")
+		var text string
+		if err := json.Unmarshal(resp.Body.Bytes(), &text); err != nil {
+			t.Errorf("read activity: %v", err)
+		}
+		return text
+	}
 	backfill := func() {
 		t.Helper()
 		mu.Unlock()
 		defer mu.Lock()
-		resp := request(app.Handler(host), "POST", "/api/previews/backfill", host, "http://"+host, "", `{"confirm":true}`)
+		resp := request(handler, "POST", "/api/previews/backfill", host, "http://"+host, "", `{"confirm":true}`)
 		if resp.Code != 202 {
 			t.Fatal(resp.Body.String())
 		}
@@ -195,6 +209,15 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	delete(objects, thumbKey+"1280.webp")
 	corrupt = true
 	backfill()
+	partial := activity()
+	for _, want := range []string{"Validating DynamoDB gallery catalog", "Scanning gallery", `Item 1 "photo.png" · Preparing 320 and 1280 px`, "Reading verified local original", "Decoding image", "Uploading 320 px WebP to S3 (160 × 320", "Verified 320 px WebP", "Verifying 1280 px WebP in S3", "Saving preview status to DynamoDB", "Preview failed: 1280px:"} {
+		if !strings.Contains(partial, want) {
+			t.Errorf("missing %q in %s", want, partial)
+		}
+	}
+	if strings.Contains(partial, "Verified 1280") || strings.Contains(partial, "Previews ready") {
+		t.Errorf("false success: %s", partial)
+	}
 	if app.jobState().Error == "" || !bytes.Contains(row["thumbnails"], []byte("preview_publish_failed")) || reads != 5 || writes != 2 {
 		t.Fatalf("failed verification: %+v %s", app.jobState(), row["thumbnails"])
 	}
@@ -210,7 +233,21 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	}
 	draft := onlyItem(t, app)
 	corrupt = false
+	var live string
+	onOriginalRead = func() {
+		live = activity()
+		if job := app.jobState(); !job.Running || !strings.Contains(job.Phase, "Downloading and verifying original from S3") {
+			t.Errorf("wrong live phase: %+v", job)
+		}
+	}
 	backfill()
+	if !strings.Contains(live, `Item 1 "photo.png" · Downloading and verifying original from S3`) || strings.Contains(live, "Verified 1280") {
+		t.Errorf("unexpected live activity: %s", live)
+	}
+	retry := activity()
+	if strings.Contains(retry, "Encoding 320") || !strings.Contains(retry, "Verified 1280 px WebP") || !strings.Contains(retry, "Previews ready · 1 completed, 0 skipped, 0 incomplete") {
+		t.Errorf("unexpected retry activity: %s", retry)
+	}
 	if app.jobState().Error != "" || puts != 5 || reads != 7 || writes != 3 || string(row["future"]) != `{"S":"keep"}` {
 		t.Fatalf("retry: %+v %d %d %d", app.jobState(), puts, reads, writes)
 	}
@@ -221,6 +258,9 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 		t.Fatal("lost local edit or stale cloud revision")
 	}
 	backfill()
+	if text := activity(); !strings.Contains(text, "No previews to retry") || !strings.Contains(text, "0 completed, 1 skipped, 0 incomplete") {
+		t.Errorf("unexpected skip activity: %s", text)
+	}
 	if writes != 3 || reads != 7 || puts != 5 {
 		t.Fatal("repeated ready work")
 	}
@@ -238,11 +278,26 @@ func TestPreviewSourceIntegrity(t *testing.T) {
 	c := &AWSCloud{}
 	row := record{}
 	a := Asset{Name: "x.jpg", ID: fmt.Sprintf("%x", sha256.Sum256([]byte("initial"))), Size: 7}
-	if err = c.generatePreviews(t.Context(), row, a, f); err == nil || !strings.Contains(err.Error(), "verification") || len(row) != 0 {
+	if err = c.generatePreviews(t.Context(), row, a, f, nil); err == nil || !strings.Contains(err.Error(), "verification") || len(row) != 0 {
 		t.Fatalf("accepted changed file %v %+v", err, row)
 	}
 	a.Size = 64<<20 + 1
-	if err = c.generatePreviews(t.Context(), row, a, nil); err == nil || !strings.Contains(err.Error(), "64 MiB") {
+	if err = c.generatePreviews(t.Context(), row, a, nil, nil); err == nil || !strings.Contains(err.Error(), "64 MiB") {
 		t.Fatal(err)
+	}
+}
+
+func TestPreviewDownloadProgress(t *testing.T) {
+	app := openTest(t, nil)
+	const interval = 64 << 20
+	r := previewReader{Reader: strings.NewReader("abc"), read: interval - 2, total: interval + 1, progress: &previewProgress{app: app, item: 2, name: "video.mov"}}
+	for i, want := range []string{"", `Item 2 "video.mov" · Downloading from S3 · 64 of 65 MiB`, `Item 2 "video.mov" · Downloading from S3 · 64 of 65 MiB`} {
+		var b [1]byte
+		if n, err := r.Read(b[:]); err != nil || n != 1 || b[0] != "abc"[i] {
+			t.Fatalf("read %d: %v %d %q", i, err, n, b)
+		}
+		if got := app.jobState().Phase; got != want {
+			t.Errorf("read %d: phase %q, want %q", i, got, want)
+		}
 	}
 }

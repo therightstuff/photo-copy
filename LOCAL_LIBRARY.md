@@ -305,8 +305,10 @@ rehearsal.
    library, including cloud Trash, and skips ready sizes. It uses verified
    local copies first and downloads missing originals from S3 as needed.
    Allow temporary disk space for one video. Originals are never re-uploaded
-   by backfill. Check **Activity** for counts and errors, then refresh the
-   gallery. Repeating the action retries incomplete sizes. A different object
+   by backfill. Expand **Activity log** to follow each file through decoding,
+   S3 upload and verification, and the DynamoDB update. Large downloads
+   report progress every 64 MiB. Check the final counts and errors before
+   refreshing the gallery. Repeating the action retries incomplete sizes. A different object
    at the same key fails verification and is never overwritten.
 
 Use a dedicated private, general-purpose S3 bucket (create one through the app
