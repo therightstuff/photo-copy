@@ -538,6 +538,15 @@ const videoObserver = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: "150px" });
 
+function videoDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "▶ Video";
+  const total = Math.max(1, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const pad = (value) => String(value).padStart(2, "0");
+  return (hours ? hours + ":" + pad(minutes) : minutes) + ":" + pad(total % 60);
+}
+
 function videoPreview(item, controls) {
   const video = node("video");
   video.controls = controls;
@@ -683,7 +692,13 @@ function mediaFrame(item, media, thumbnail = false, existing) {
     preview.type = "button";
     preview.setAttribute("aria-label", "Preview " + item.title);
     preview.onclick = () => edit([item.id]);
-    if (isVideo(item)) preview.append(node("span", "▶ Video", "video-label"));
+    if (isVideo(item)) {
+      const label = node("span", videoDuration(media.duration), "video-label");
+      preview.append(label);
+      media.addEventListener("loadedmetadata", () => {
+        label.textContent = videoDuration(media.duration);
+      });
+    }
     frame.append(preview);
   } else {
     // A quarter-turn swaps the intrinsic axes. Keep the overlay on the

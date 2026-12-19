@@ -43,7 +43,13 @@ async function test() {
   const cards = document.querySelectorAll(".thumbnail");
   assert.equal(cards.length, items.length);
   assert(cards[0].querySelector("img"));
-  assert(cards[1].querySelector("video"));
+  const clip = cards[1].querySelector("video");
+  assert(!cards[0].querySelector(".video-label"));
+  for (const [duration, text] of [[NaN, "▶ Video"], [0.2, "0:01"], [75, "1:15"], [3723, "1:02:03"]]) {
+    Object.defineProperty(clip, "duration", { value: duration, configurable: true });
+    clip.dispatchEvent(new window.Event("loadedmetadata"));
+    assert.equal(cards[1].querySelector(".video-label").textContent, text);
+  }
   for (const card of cards) {
     for (const editing of [false, true]) {
       if (editing) card.querySelector(".open-preview").click();

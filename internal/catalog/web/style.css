@@ -198,6 +198,7 @@ button:disabled {
   column-gap: calc(16px * (var(--columns) - 1) / max(1, var(--columns) * var(--scale) - 1));
 }
 .card {
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 18px;
@@ -719,6 +720,7 @@ footer {
   margin: 20px auto;
 }
 .open-preview {
+  min-height: 0;
   position: absolute;
   inset: 0;
   background: transparent;
@@ -748,20 +750,20 @@ footer {
 .media-controls .overlay-button:hover {
   background: #192f35;
 }
-.cards[data-scale="4"] .thumbnail:not(:fullscreen) .media-controls {
-  top: 2px;
-  right: 2px;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  max-width: calc(100% - 4px);
-  gap: 2px;
+.thumbnail:not(:fullscreen) .media-controls {
+  bottom: 6px;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  pointer-events: none;
 }
-.cards[data-scale="4"] .thumbnail:not(:fullscreen) .media-controls .overlay-button {
-  width: 24px;
-  max-width: 100%;
-  min-height: 24px;
-  font-size: 18px;
+.thumbnail:not(:fullscreen) .media-actions {
+  pointer-events: auto;
+  display: contents;
+}
+.thumbnail:not(:fullscreen) .overlay-button {
+  height: 34px;
+  min-height: 0;
+  pointer-events: auto;
 }
 .media-frame:fullscreen {
   background: black;
@@ -780,13 +782,53 @@ footer {
 }
 .video-label {
   position: absolute;
-  bottom: 8px;
-  left: 8px;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   background: #192f35dc;
   color: white;
   padding: 4px 8px;
   border-radius: 5px;
   font-size: 0.8rem;
+}
+@container (width < 160px) {
+  .thumbnail:not(:fullscreen) .media-controls {
+    inset: 2px 2px 2px auto;
+    gap: 2px;
+  }
+  .thumbnail:not(:fullscreen) .overlay-button {
+    width: 24px;
+    height: 24px;
+    font-size: 18px;
+  }
+  .video-label {
+    bottom: 2px;
+    padding: 2px 3px;
+    font-size: 0.7rem;
+  }
+}
+@container (width < 118px) {
+  .thumbnail:not(:fullscreen) .overlay-button {
+    width: 18px;
+  }
+  .video-label {
+    padding: 1px 2px;
+    font-size: 0.6rem;
+  }
+}
+/* When a centered timestamp cannot fit beside the menu, stack them. */
+@container (width < 82px) {
+  .card .thumbnail:has(.video-label):not(:fullscreen) {
+    min-height: 70px;
+    container-type: size;
+    --rotated-width: 100cqh;
+    --rotated-height: 100cqw;
+  }
+  .video-label {
+    bottom: 28px;
+  }
 }
 .change-bar {
   position: sticky;
@@ -902,12 +944,6 @@ main:has(#gallery) {
   padding: 2px;
   font-size: 0.6rem;
 }
-.cards[data-scale="4"] .video-label {
-  left: 2px;
-  bottom: 2px;
-  padding: 1px 2px;
-  font-size: 0.6rem;
-}
 .media-menu {
   position: fixed;
   inset: auto;
@@ -958,8 +994,8 @@ main:has(#gallery) {
 }
 /* Swap the 4:3 thumbnail axes without size containment on a grid child. */
 .thumbnail:is([data-rotation="90"], [data-rotation="270"]):not(:fullscreen) > :is(img, video) {
-  width: 75%;
-  height: calc(100% * 4 / 3);
+  width: var(--rotated-width, 75%);
+  height: var(--rotated-height, calc(100% * 4 / 3));
 }
 
 .pagination .page-size {

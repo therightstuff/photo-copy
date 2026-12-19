@@ -26,29 +26,37 @@ async function test() {
       const replies = {
         "/api/status": {job:{}, library:"test"},
         "/api/sources": {sources:[], active:""},
-        "/api/items": {items:[{id:"1", name:"a.jpg", title:"Photo", rotation, date:"2024-01-01"}],
+        "/api/items": {items:[{id:"1", name:filename, title:"Photo", rotation, date:"2024-01-01"}],
           total:1, matched:1, offset:0, limit:40, albums:[], tags:[], categories:[]},
       };
       return route.fulfill({json: replies[path] || {}});
     });
     let rotation = 0;
+    let filename = "a.jpg";
     await page.goto("http://localhost/");
     page.setDefaultTimeout(4000);
     async function checkControls(frame, edge) {
       // Resizing can repaginate the grid. Measure all three boxes in one layout.
-      const { box, actions, toggle, title } = await frame.evaluate(el => {
+      const { box, actions, toggle, title, thumbnail } = await frame.evaluate(el => {
         const menu = el.querySelector(".media-actions > button");
         return {
           box: el.getBoundingClientRect().toJSON(),
           actions: menu.getBoundingClientRect().toJSON(),
           toggle: el.querySelector(".fullscreen-toggle").getBoundingClientRect().toJSON(),
           title: menu.title,
+          thumbnail: el.classList.contains("thumbnail"),
         };
       });
       assert(actions.width >= 16 && toggle.width >= 16);
-      assert(actions.x >= box.x && actions.x + actions.width < toggle.x);
-      assert.equal(actions.y, toggle.y);
-      assert(Math.abs(actions.y - box.y - edge) <= 1);
+      if (thumbnail) {
+        assert.equal(actions.right, toggle.right);
+        assert(actions.top > toggle.bottom, JSON.stringify({box, actions, toggle}));
+        assert(Math.abs(box.bottom - actions.bottom - edge) <= 1);
+      } else {
+        assert(actions.x >= box.x && actions.right < toggle.x);
+        assert.equal(actions.y, toggle.y);
+      }
+      assert(Math.abs(toggle.y - box.y - edge) <= 1);
       assert(Math.abs(box.x + box.width - toggle.x - toggle.width - edge) <= 1);
       assert.equal(title, "Media actions · Photo");
     }
@@ -94,6 +102,33 @@ async function test() {
       await page.getByRole("button", { name: "Rotate right", exact: true }).click();
     }
     await page.waitForSelector('#preview .media-frame[data-rotation="0"]');
+
+    // Supply video metadata without depending on a browser codec or a media download.
+    filename = "clip.mp4";
+    await page.addInitScript(() => {
+      window.IntersectionObserver = class { observe() {} disconnect() {} };
+      sessionStorage.clear();
+    });
+    await page.reload();
+    for (const scale of [1, 2, 4]) {
+      if (scale > 1) await page.click("#smaller");
+      const frame = page.locator(`.cards[data-scale="${scale}"] .thumbnail`);
+      await frame.waitFor();
+      const { box, label, menu } = await frame.evaluate(el => {
+        const video = el.querySelector("video");
+        Object.defineProperty(video, "duration", { value: 3723 });
+        video.dispatchEvent(new Event("loadedmetadata"));
+        return {
+          box: el.getBoundingClientRect().toJSON(),
+          label: el.querySelector(".video-label").getBoundingClientRect().toJSON(),
+          menu: el.querySelector(".media-actions > button").getBoundingClientRect().toJSON(),
+        };
+      });
+      assert.equal(await frame.locator(".video-label").innerText(), "1:02:03");
+      assert(Math.abs(label.left + label.width / 2 - box.left - box.width / 2) < 1);
+      assert(label.bottom <= box.bottom && label.bottom >= box.bottom - 8);
+      assert(label.right < menu.left);
+    }
   } finally {
     await browser.close();
   }
