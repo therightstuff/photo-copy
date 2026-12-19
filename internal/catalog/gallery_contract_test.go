@@ -24,7 +24,7 @@ func TestGalleryAlbumUnion(t *testing.T) {
 			}
 		}
 	}
-	data, err := os.ReadFile("../../docs/gallery-v2.json")
+	data, err := os.ReadFile("testdata/gallery.json")
 	if err != nil {
 		t.Fatal(err)
 	}

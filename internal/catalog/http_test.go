@@ -710,15 +710,15 @@ func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
 	a := openTest(t, nil)
 	var items []Item
 	for n, title := range []string{
-		"taglit(1)/taglit(17).jpg",
-		"taglit/[UNSET](4).jpg",
+		"vacation(1)/vacation(17).jpg",
+		"vacation/[UNSET](4).jpg",
 		"Beach/beach(4).jpg",
-		"taglit(1)/taglit(3).jpg",
-		"taglit(1)/taglit(4).jpg",
-		"taglit/[UNSET](20).jpg",
-		"taglit(2)/movie(8)(10).mov",
-		"taglit(3)/cloud(5).jpg",
-		"taglit/hidden(4).jpg",
+		"vacation(1)/vacation(3).jpg",
+		"vacation(1)/vacation(4).jpg",
+		"vacation/[UNSET](20).jpg",
+		"vacation(2)/movie(8)(10).mov",
+		"vacation(3)/cloud(5).jpg",
+		"vacation/hidden(4).jpg",
 	} {
 		item := Item{Asset: Asset{ID: fmt.Sprintf("%064x", n), Name: filepath.Base(title), Title: title}, Trashed: n == 8}
 		if n != 7 {
@@ -726,13 +726,13 @@ func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
 		}
 		items = append(items, item)
 	}
-	items[2].Paths = append(items[2].Paths, "sources/second/taglit(1)/also(7).jpg")
+	items[2].Paths = append(items[2].Paths, "sources/second/vacation(1)/also(7).jpg")
 	items[4].Title = "Manually renamed"
 	if err := a.store.PutMany(items); err != nil {
 		t.Fatal(err)
 	}
 	const host = "127.0.0.1:8787"
-	w := request(a.Handler(host), "GET", "/api/items?source=first&album=taglit", host, "", "", "")
+	w := request(a.Handler(host), "GET", "/api/items?source=first&album=vacation", host, "", "", "")
 	var page struct {
 		Albums  []string
 		Matched int
@@ -740,7 +740,7 @@ func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(page.Albums, []string{"Beach", "taglit"}) || page.Matched != 6 {
+	if !slices.Equal(page.Albums, []string{"Beach", "vacation"}) || page.Matched != 6 {
 		t.Fatalf("unexpected album choices or count: %+v", page)
 	}
 	check := func(query string, want ...int) {
@@ -756,11 +756,11 @@ func TestHTTPAlbumFilterAndNumberSort(t *testing.T) {
 		}
 	}
 	check("sort=album:asc", 2, 3, 1, 4, 7, 6, 0, 5)
-	check("album=TAGLIT(1)&sort=album:asc", 3, 1, 4, 7, 2, 6, 0, 5)
-	check("album=taglit&source=first&sort=album:desc", 5, 0, 6, 1, 4, 3)
-	check("album=taglit&sort=album:asc&sort=title:asc&limit=2&offset=1", 4, 1)
-	check("album=taglit&source=second", 2)
-	check("album=taglit&status=trash", 8)
+	check("album=VACATION(1)&sort=album:asc", 3, 1, 4, 7, 2, 6, 0, 5)
+	check("album=vacation&source=first&sort=album:desc", 5, 0, 6, 1, 4, 3)
+	check("album=vacation&sort=album:asc&sort=title:asc&limit=2&offset=1", 4, 1)
+	check("album=vacation&source=second", 2)
+	check("album=vacation&status=trash", 8)
 }
 
 func TestHTTPAlbumChoicesByStatus(t *testing.T) {

@@ -1716,7 +1716,7 @@ function renderGalleryConfig() {
     row.append(node("dt", key), field);
     $("gallery-values").append(row);
   }
-  $("gallery-validation").textContent = origin ? "" : "Enter an HTTPS origin without a path, credentials, query or fragment.";
+  $("gallery-validation").textContent = !input || origin ? "" : "Enter an HTTPS origin without a path, credentials, query or fragment.";
   $("gallery-export").hidden = !origin;
   $("gallery-json").value = origin ? JSON.stringify({ api }, null, 2) : "";
   $("gallery-output").hidden = false;

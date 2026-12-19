@@ -109,7 +109,7 @@ not a multiuser or LAN server. Local processes can access the app.
    appearance alone cannot establish a match.
 
    New Takeout titles include the album path, for example
-   `third snow (2011)/[UNSET].jpg`. The filename stays `[UNSET].jpg`.
+   `Winter (2011)/[UNSET].jpg`. The filename stays `[UNSET].jpg`.
    Import automatically checks capture dates and applies corrections to the
    catalog and extracted file times. Review **Import warnings** for dates
    the import could not verify.
@@ -174,9 +174,9 @@ not a multiuser or LAN server. Local processes can access the app.
    source and status. When the last matching card leaves the selected album,
    the gallery returns to **All albums** with the same status filter.
    Choose **Album** to filter by folder and automatically sort by **Album + number**.
-   For example, selecting `taglit` includes `taglit(1)`. The last parenthesized
-   number before the extension puts `[UNSET](4).jpg` beside `taglit(4).jpg`
-   and ahead of `taglit(17).jpg`. Unnumbered files sort first in ascending order.
+   For example, selecting `vacation` includes `vacation(1)`. The last parenthesized
+   number before the extension puts `[UNSET](4).jpg` beside `vacation(4).jpg`
+   and ahead of `vacation(17).jpg`. Unnumbered files sort first in ascending order.
    Use **All except trash** to compare files even when their content hashes differ.
    You can also choose **Album + number** across all albums. This leaves
    filenames, titles and folder names unchanged.
@@ -279,7 +279,6 @@ V2 adds verified album memberships, available payload hashes, pending preview
 entries, independent cloud Trash, category and tag indexes, and a change log.
 The producer does not yet generate gallery previews. Keep bulk migration on
 hold until both writers and access restrictions pass an isolated rehearsal.
-See [the shared contract](docs/gallery-v2.md).
 
 Use a dedicated private, general-purpose S3 bucket (create one through the app
 or supply your own) and a DynamoDB table in the same region. Web Storage setup
@@ -309,8 +308,8 @@ prefix, library, catalog ID and generation. The generation stays a decimal strin
 Use the copy icon beside a value to copy just that field, such as the catalog ID.
 If your browser blocks clipboard access, use Ctrl+C or ⌘C on the selected value.
 
-Review the allowed website origin before copying. Replace the example with
-your trusted HTTPS origin if different. Use the copy icon beside **Full API configuration (JSON)** and merge the
+Enter the trusted HTTPS origin of your gallery to enable the full JSON export.
+The example shown in the empty field is never included automatically. Use the copy icon beside **Full API configuration (JSON)** and merge the
 `api` section into your [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery)
 configuration. The empty `verifiers` object is a placeholder. Preserve existing
 verifier digests or install them using the gallery's authentication setup.

@@ -1,7 +1,7 @@
 // Offline reference model for the two writers. No AWS calls or media access.
 "use strict";
 const assert = require("node:assert/strict");
-const { media, cases, control } = require("../docs/gallery-v2.json");
+const { media, cases, control } = require("../internal/catalog/testdata/gallery.json");
 const asset = n => structuredClone(media[n - 1]);
 
 function utc(date) {

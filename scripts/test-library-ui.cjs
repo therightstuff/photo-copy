@@ -803,19 +803,25 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       assert.deepEqual(Array.from($("gallery-values").querySelectorAll("dt"), el => el.textContent),
         ["bucket", "table", "prefix", "library", "catalogId", "generation", "origins", "verifiers"]);
       assert($("load-gallery-config").querySelector("svg"));
-      const config = JSON.parse($("gallery-json").value);
-      assert.deepEqual(config.api, {
-        bucket: settings.bucket, table: settings.table, library: settings.library,
-        prefix: settings.prefix, catalogId: "synthetic", generation: "1",
-        origins: ["https://photos.industrialcuriosity.com"], verifiers: {},
-      });
+      assert.equal($("gallery-origin").value, "");
+      assert.equal($("gallery-validation").textContent, "");
+      assert.equal($("gallery-origin").placeholder, "https://photos.industrialcuriosity.com");
+      assert.equal($("gallery-json").value, "");
+      assert($("gallery-export").hidden);
       $("gallery-origin").value = "https://example.org/path";
       $("gallery-origin").dispatchEvent(new window.Event("input"));
       assert.equal($("gallery-json").value, "");
       assert($("gallery-export").hidden);
       checkCopy("gallery-values", "catalogId", "synthetic");
+      assert.match($("gallery-validation").textContent, /HTTPS origin/);
       $("gallery-origin").value = "https://example.org";
       $("gallery-origin").dispatchEvent(new window.Event("input"));
+      const config = JSON.parse($("gallery-json").value);
+      assert.deepEqual(config.api, {
+        bucket: settings.bucket, table: settings.table, library: settings.library,
+        prefix: settings.prefix, catalogId: "synthetic", generation: "1",
+        origins: ["https://example.org"], verifiers: {},
+      });
       for (const [key, value] of Object.entries(JSON.parse($("gallery-json").value).api)) {
         checkCopy("gallery-values", key, typeof value === "string" ? value : JSON.stringify(value));
       }

@@ -37,7 +37,7 @@ func testPixelDates(t *testing.T, placeholder, original, different string) {
 	for _, mode := range []string{"clean", "repair", "conflict", "different"} {
 		t.Run(mode, func(t *testing.T) {
 			a := openTest(t, nil)
-			dir := albumFixture(t, "third snow (2011)", map[string]string{"[UNSET].jpg": placeholder})
+			dir := albumFixture(t, "Winter (2011)", map[string]string{"[UNSET].jpg": placeholder})
 			settings, err := a.ConfigureSource("Dates", dir)
 			if err != nil {
 				t.Fatal(err)
@@ -97,7 +97,7 @@ func testPixelDates(t *testing.T, placeholder, original, different string) {
 					return nil
 				}
 				found = true
-				if item.Title != "third snow (2011)/[UNSET].jpg" {
+				if item.Title != "Winter (2011)/[UNSET].jpg" {
 					t.Errorf("unexpected imported title %q", item.Title)
 				}
 				info, err := a.root.Stat(item.Paths[0])
