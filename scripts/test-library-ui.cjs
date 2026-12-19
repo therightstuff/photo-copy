@@ -317,7 +317,32 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
     $("refresh").dataset.cloud = "yes";
     selectItem.click();
     assert.equal($("migrate").disabled, false, "can migrate an unchecked item directly");
+    // A fresh document in the same tab inherits session storage, but no JS state.
+    async function checkReload(selected) {
+      const reloaded = await JSDOM.fromURL(window.location.href, {
+        ...domOptions,
+        beforeParse(next) {
+          domOptions.beforeParse(next);
+          for (const [key, value] of Object.entries(window.sessionStorage))
+            next.sessionStorage.setItem(key, value);
+        },
+      });
+      try {
+        const doc = reloaded.window.document;
+        await until(() => doc.querySelector(".select-item"), "reloaded gallery");
+        assert.equal(doc.querySelector(".select-item").checked, selected);
+        assert.equal(doc.getElementById("select-page").checked, selected);
+        assert.equal(doc.getElementById("selected").textContent, selected ? "1 selected" : "0 selected");
+        assert.equal(doc.getElementById("labels").disabled, !selected);
+        doc.querySelector(".media-name").click();
+        assert.equal(doc.getElementById("edit-select").checked, selected);
+      } finally {
+        reloaded.window.close();
+      }
+    }
+    await checkReload(true);
     selectItem.click();
+    await checkReload(false);
     assert.equal($("migrate").disabled, true, "migration requires a selection");
     $("refresh").dataset.cloud = "";
     $("job-details").open = true;

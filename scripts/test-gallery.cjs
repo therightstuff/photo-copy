@@ -24,8 +24,13 @@ async function test() {
   let savedEdit;
   let review;
   const linked = new Set();
+  const itemID = (index) => String(index).padStart(64, "0");
   window.fetch = async (input, options) => {
     const url = new URL(input, window.location.href);
+    if (url.pathname === "/api/selection") {
+      const { ids } = JSON.parse(options.body);
+      return { ok: true, json: async () => ids.map(id => ({ ...catalogPage.items[0], id })) };
+    }
     if (url.pathname === "/api/review") {
       review = JSON.parse(options.body);
       for (const id of review.ids) {
@@ -50,17 +55,30 @@ async function test() {
         matched: 81,
         items: Array.from({ length: Math.min(limit, 81 - offset) }, (_, index) => ({
           ...catalogPage.items[0],
-          id: String(offset + index),
-          manualDuplicates: linked.has(String(offset + index))
-            ? [...linked].filter(id => id !== String(offset + index)) : undefined,
+          id: itemID(offset + index),
+          manualDuplicates: linked.has(itemID(offset + index))
+            ? [...linked].filter(id => id !== itemID(offset + index)) : undefined,
           name: `synthetic-${offset + index}.png`,
         })),
       }),
     };
   };
-  window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, load, pageSize });");
+  window.eval(asset("clipboard.js") + "\n" + asset("app.js") + "\nObject.assign(window, { restoreView, restoreSelection, load, pageSize });");
   window.restoreView("test");
+  const selectionKey = "selection:workspace";
+  window.sessionStorage.setItem(selectionKey, JSON.stringify([itemID(0), itemID(40)]));
+  await window.restoreSelection("workspace");
+  await window.load(40);
+  assert.equal($("selected").textContent, "2 selected");
+  assert($("cards").querySelector(".select-item").checked);
+  $("select-page").click();
+  $("select-page").click();
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(selectionKey)), [itemID(0)]);
   await window.load(0);
+  assert($("cards").querySelector(".select-item").checked);
+  $("clear-filters").click();
+  assert.equal(window.sessionStorage.getItem(selectionKey), null);
+  await afterRender(() => $("selected").textContent === "0 selected", "cleared selection");
   const duplicates = $("mark-duplicates");
   for (const action of ["mark-duplicates", "unlink-duplicates"]) {
     const checks = $("cards").querySelectorAll(".select-item");
@@ -71,7 +89,7 @@ async function test() {
     assert.equal(duplicates.textContent, action === "mark-duplicates" ? "Mark as duplicates" : "Remove duplicate links");
     duplicates.click();
     await afterRender(() => duplicates.disabled, "four-item duplicate selection cleared");
-    assert.deepEqual(review, { ids: ["0", "1", "2", "3"], action });
+    assert.deepEqual(review, { ids: [0, 1, 2, 3].map(itemID), action });
   }
   assert.equal($("filters").elements.after.min, "1998-01-01");
   assert.equal($("filters").elements.before.max, "2024-12-31");
@@ -189,7 +207,7 @@ async function test() {
   $("save-unsaved").click();
   await afterRender(() => $("edit-title").textContent === "synthetic-40.png", "save before moving");
   assert.equal(savedEdit.title, "Updated");
-  assert.deepEqual(savedEdit.ids, ["41"]);
+  assert.deepEqual(savedEdit.ids, [itemID(41)]);
   await window.load(0);
   $("cards").querySelector(".media-name").click();
   assert($("edit-previous").disabled);

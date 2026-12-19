@@ -4,10 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,6 +32,7 @@ func (a *App) Handler(host string) http.Handler {
 	a.previewRoutes(mux)
 	mux.HandleFunc("GET /setup.html", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusTemporaryRedirect) })
 	mux.HandleFunc("GET /api/items", a.list)
+	mux.HandleFunc("POST /api/selection", a.restoreSelection)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
 		takeoutDir, err := a.store.TakeoutDirectory()
 		if err != nil {
@@ -35,7 +40,8 @@ func (a *App) Handler(host string) http.Handler {
 			return
 		}
 		opts, cloud := a.storageSnapshot()
-		writeJSON(w, map[string]any{"posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
+		workspaceID := sha256.Sum256([]byte(opts.Workspace))
+		writeJSON(w, map[string]any{"workspaceId": hex.EncodeToString(workspaceID[:]), "posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
 	})
 	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
 		source, err := a.selectedSource()
@@ -283,6 +289,34 @@ func accepted(w http.ResponseWriter, err error) {
 	}
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, map[string]bool{"accepted": true})
+}
+
+func (a *App) restoreSelection(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs     []string `json:"ids"`
+		Trashed bool     `json:"trashed"`
+	}
+	if !decode(w, r, &body) || !selection(w, body.IDs) {
+		return
+	}
+	items := make([]Item, 0, len(body.IDs))
+	for _, id := range body.IDs {
+		if r.Context().Err() != nil {
+			return
+		}
+		item, _, err := a.galleryItem(id)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			http.Error(w, "Cannot read local catalog", http.StatusInternalServerError)
+			return
+		}
+		if item.Trashed == body.Trashed {
+			items = append(items, item)
+		}
+	}
+	writeJSON(w, items)
 }
 
 func (a *App) list(w http.ResponseWriter, r *http.Request) {

@@ -199,6 +199,10 @@ not a multiuser or LAN server. Local processes can access the app.
    Select up to 640 items across pages and choose **Mark ready for migration**
    or **Trash selection**. In the Trash filter, use **Restore selection**.
    Each action can be undone as a batch.
+   The gallery remembers your selection across reloads in the same browser tab
+   and workspace. Changing filters, sort order or Takeout source clears it.
+   **Select item** in the editor updates the selection immediately, even if
+   you discard your edits.
    Readiness is optional. You can migrate unreviewed items, including those you explicitly unchecked. Restore items in Trash before migrating them.
    Open **⋮** on a card or at the bottom left of its editor. **Rotate left**
    and **Rotate right** turn photos and videos 90° per click. The catalog

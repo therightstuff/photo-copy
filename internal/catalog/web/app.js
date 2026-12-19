@@ -83,7 +83,7 @@ async function replay(direction) {
   updateHistoryButtons();
   try {
     await api("changes", { action: direction, id: change.id });
-    selected.clear();
+    clearSelection();
     message("");
     $("change-feedback").textContent =
       (direction === "undo" ? "Undone · " : "Redone · ") + changeLabels[change.label];
@@ -107,6 +107,39 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   $(event.shiftKey ? "redo" : "undo").click();
 });
+let selectionKey;
+let restoringSelection;
+function saveSelection() {
+  if (!selectionKey) return;
+  try {
+    if (selected.size) sessionStorage.setItem(selectionKey, JSON.stringify([...selected.keys()]));
+    else sessionStorage.removeItem(selectionKey);
+  } catch { /* Selection still works when browser storage is unavailable. */ }
+}
+function clearSelection() {
+  selected.clear();
+  saveSelection();
+}
+async function restoreSelection(workspace) {
+  selectionKey = "selection:" + workspace;
+  let ids;
+  try {
+    ids = JSON.parse(sessionStorage.getItem(selectionKey));
+  } catch { return; }
+  if (!Array.isArray(ids) || !ids.length || ids.length > 640 ||
+      !ids.every((id) => typeof id === "string" && /^[0-9a-f]{64}$/.test(id)) ||
+      new Set(ids).size !== ids.length) return;
+  const trashed = $("filters").elements.namedItem("status").value === "trash";
+  const sequence = loadSequence;
+  try {
+    const items = await api("selection", { ids, trashed });
+    if (sequence !== loadSequence) return;
+    for (const item of items) selected.set(item.id, item);
+    saveSelection();
+  } catch (error) {
+    message("Could not restore selection: " + error.message, true);
+  }
+}
 function setItemSelection(item, check) {
   if (check.checked && selected.size >= 640 && !selected.has(item.id)) {
     check.checked = false;
@@ -119,6 +152,7 @@ function setItemSelection(item, check) {
   else selected.delete(item.id);
   const cardCheck = $("select-item-" + item.id);
   if (cardCheck) cardCheck.checked = check.checked;
+  saveSelection();
   selectionState();
 }
 function selectionState() {
@@ -276,10 +310,10 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
   if (currentAlbum === undefined) {
     // The last matching card may have just been reviewed or trashed.
     album.value = "";
-    selected.clear();
+    clearSelection();
     return load(0, zoom);
   }
-  if (result.cleanImport && !page.cleanImport) selected.clear();
+  if (result.cleanImport && !page.cleanImport) clearSelection();
   // Leave playing videos and focused controls alone between changes.
   if (live && JSON.stringify(page) === JSON.stringify(result)) {
     for (const suffix of ["", "-top"]) showRange(suffix, offset + 1);
@@ -373,7 +407,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
       action(async () => {
         try {
           await api("review", { id: item.id, action: operation });
-          if (operation === "trash" || operation === "restore") selected.delete(item.id);
+          if ((operation === "trash" || operation === "restore") && selected.delete(item.id)) saveSelection();
           if (operation === "ready" || operation === "unreviewed") {
             if (selected.has(item.id)) selected.set(item.id, {
               ...item, ready: operation === "ready", approvalRevoked: operation === "unreviewed",
@@ -991,7 +1025,12 @@ async function status() {
   showDuplicate(s.job.duplicate);
   await loadSources(s.takeoutDirectory);
   if (request !== statusRequest) return;
-  if (!viewKey) restoreView(s.library);
+  if (!viewKey) {
+    restoreView(s.library);
+    restoringSelection = restoreSelection(s.workspaceId);
+  }
+  await restoringSelection;
+  if (request !== statusRequest) return;
   $("review-storage").disabled = busy;
   $("connected-backups").hidden = !s.cloud;
   const showGallery = s.cloud && s.catalogVersion === 2;
@@ -1090,7 +1129,7 @@ $("source-form").addEventListener("submit", (e) => {
       path: $("takeout").value,
     });
     await status();
-    selected.clear();
+    clearSelection();
     $("source-filter").value = savedSources.active;
     await load(0);
     message("Source saved and selected. Import when ready.");
@@ -1107,7 +1146,7 @@ $("takeout-source").onchange = () =>
     try {
       await api("sources/select", { id: $("takeout-source").value });
       await status();
-      selected.clear();
+      clearSelection();
       $("source-filter").value = savedSources.active;
       await load(0);
       message(
@@ -1174,7 +1213,7 @@ async function startImport(plan, mode) {
       duplicateScan?.abort();
       $("duplicate-scan").hidden = true;
       loadingPage = false;
-      selected.clear();
+      clearSelection();
       $("filters").reset();
       renderSorts();
       page.offset = 0;
@@ -1223,7 +1262,7 @@ importDialog.addEventListener("close", () => {
 const sortFields = [["album", "Album + number"], ["category", "Category"], ["mediaType", "Media type"], ["migration", "Migration state"], ["size", "Size"], ["timestamp", "Timestamp"], ["title", "Title"]];
 function refreshFilters() {
   $("cards").scrollTop = 0;
-  selected.clear();
+  clearSelection();
   action(() => load(0));
 }
 function renderSorts() {
@@ -1377,6 +1416,7 @@ $("select-page").onchange = (e) => {
   }
   for (const input of $("cards").querySelectorAll(".select-item"))
     input.checked = e.target.checked;
+  saveSelection();
   selectionState();
 };
 async function reviewSelection(operation) {
@@ -1386,6 +1426,7 @@ async function reviewSelection(operation) {
     if (operation !== "ready") selected.delete(id);
     else if (selected.has(id)) selected.set(id, { ...selected.get(id), ready: true, approvalRevoked: false });
   }
+  saveSelection();
   message("");
   await load();
 }
@@ -1670,7 +1711,7 @@ async function updateEditor(path, data, step = 0) {
   }
   if (!step) editor.close();
   if (path === "review") {
-    selected.delete(data.id);
+    if (selected.delete(data.id)) saveSelection();
     message(data.action === "trash" ? "Moved to Trash." : "Restored from Trash.");
     await load();
     return;

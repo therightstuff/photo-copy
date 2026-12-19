@@ -63,6 +63,44 @@ func TestHTTPLocalAccessHostOriginAndPreview(t *testing.T) {
 
 }
 
+func TestHTTPRestoreSelection(t *testing.T) {
+	a := openTest(t, nil)
+	item := readySource(t, a)
+	host := "127.0.0.1:8787"
+	h := a.Handler(host)
+	lookup := func(trashed bool, ids ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"ids": ids, "trashed": trashed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request(h, "POST", "/api/selection", host, "http://"+host, "", string(body))
+	}
+	if w := lookup(false, item.ID, item.ID); w.Code != http.StatusBadRequest {
+		t.Fatalf("repeated IDs returned %d", w.Code)
+	}
+	check := func(trashed bool, count int) {
+		t.Helper()
+		w := lookup(trashed, strings.Repeat("0", 64), item.ID)
+		var got []Item
+		if w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != count || (count == 1 && (got[0].ID != item.ID || got[0].Trashed != trashed || !trashed && !got[0].Ready)) {
+			t.Fatalf("unexpected restored items: %s", w.Body.String())
+		}
+	}
+	check(false, 1)
+	if err := a.review([]string{item.ID}, "trash"); err != nil {
+		t.Fatal(err)
+	}
+	check(false, 0)
+	check(true, 1)
+}
+
 func TestHTTPLabelSuggestionsAndFiltering(t *testing.T) {
 	a := openTest(t, nil)
 	i := source(t, a)
