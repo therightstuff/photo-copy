@@ -250,13 +250,21 @@ const (
 	maxDescriptionBytes = 16384
 )
 
+// A bulk edit adds the entered tags to all selected items and preserves other
+// per-item tags unless the editor explicitly removed them.
+type bulkLabelEdit struct {
+	KeepCategory bool     `json:"keepCategory"`
+	RemoveTags   []string `json:"removeTags"`
+}
+
 type metadataEdit struct {
-	IDs         []string   `json:"ids"`
-	Title       *string    `json:"title"`
-	Description *string    `json:"description"`
-	Date        *time.Time `json:"date"`
-	Category    string     `json:"category"`
-	Tags        []string   `json:"tags"`
+	Bulk        *bulkLabelEdit `json:"bulk,omitempty"`
+	IDs         []string       `json:"ids"`
+	Title       *string        `json:"title"`
+	Description *string        `json:"description"`
+	Date        *time.Time     `json:"date"`
+	Category    string         `json:"category"`
+	Tags        []string       `json:"tags"`
 }
 
 // Edit remembers manual labels; migrated records become dirty until synchronized.
@@ -265,37 +273,52 @@ func (a *App) Edit(ids []string, category string, tags []string) error {
 }
 
 func (a *App) edit(change metadataEdit) error {
+	_, err := a.applyEdit(change)
+	return err
+}
+
+func (a *App) applyEdit(change metadataEdit) ([]Item, error) {
 	ids := change.IDs
+	var removed map[string]bool
+	if change.Bulk != nil {
+		if len(ids) < 2 {
+			return nil, fmt.Errorf("bulk labels require multiple items")
+		}
+		removed = make(map[string]bool, len(change.Bulk.RemoveTags))
+		for _, tag := range change.Bulk.RemoveTags {
+			removed[strings.ToLower(strings.TrimSpace(tag))] = true
+		}
+	}
 	if (change.Title != nil || change.Description != nil || change.Date != nil) && len(ids) != 1 {
-		return fmt.Errorf("edit the title, description and date one item at a time")
+		return nil, fmt.Errorf("edit the title, description and date one item at a time")
 	}
 	if change.Date != nil && change.Date.IsZero() {
-		return fmt.Errorf("date must be a valid timestamp")
+		return nil, fmt.Errorf("date must be a valid timestamp")
 	}
 	if change.Title != nil && len(*change.Title) > maxTitleBytes {
-		return fmt.Errorf("title must be at most %d bytes", maxTitleBytes)
+		return nil, fmt.Errorf("title must be at most %d bytes", maxTitleBytes)
 	}
 	if change.Description != nil && len(*change.Description) > maxDescriptionBytes {
-		return fmt.Errorf("description must be at most %d bytes", maxDescriptionBytes)
+		return nil, fmt.Errorf("description must be at most %d bytes", maxDescriptionBytes)
 	}
 	if !a.gate.TryLock() {
-		return fmt.Errorf("another operation is running")
+		return nil, fmt.Errorf("another operation is running")
 	}
 	defer a.gate.Unlock()
 	clean, err := normalizeTags(change.Tags)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	category := strings.TrimSpace(change.Category)
 	if len(category) > 100 {
-		return fmt.Errorf("category must be at most 100 bytes")
+		return nil, fmt.Errorf("category must be at most 100 bytes")
 	}
 	// Validate the whole selection before making changes.
 	items := make([]Item, 0, len(ids))
 	for _, id := range ids {
 		i, e := a.store.Get(id)
 		if e != nil {
-			return e
+			return nil, e
 		}
 		items = append(items, i)
 	}
@@ -314,15 +337,35 @@ func (a *App) edit(change metadataEdit) error {
 			items[n].Date = *change.Date
 			items[n].DateEdited = true
 		}
-		items[n].Tags = clean
-		items[n].Category = category
+		if change.Bulk == nil {
+			items[n].Tags = clean
+		} else {
+			merged := slices.Clone(clean)
+			for _, tag := range items[n].Tags {
+				tag = strings.ToLower(strings.TrimSpace(tag))
+				if !removed[tag] && !slices.Contains(clean, tag) {
+					merged = append(merged, tag)
+				}
+			}
+			tags, err := normalizeTags(merged)
+			if err != nil {
+				return nil, err
+			}
+			items[n].Tags = tags
+		}
+		if change.Bulk == nil || !change.Bulk.KeepCategory {
+			items[n].Category = category
+		}
 		items[n].Dirty = true
 		items[n].Edited = true
 		items[n].Ready = !items[n].ApprovalRevoked
 		items[n].Revision = revision()
 		items[n].Error = ""
 	}
-	return a.saveChange("edit details", before, items)
+	if err := a.saveChange("edit details", before, items); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 func (a *App) review(ids []string, action string) error {

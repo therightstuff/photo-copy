@@ -761,6 +761,43 @@ async function moveEditor(step, discard = false) {
 $("edit-previous").onclick = () => moveEditor(-1);
 $("edit-next").onclick = () => moveEditor(1);
 
+let sharedTags = [];
+let mixedTags = new Set();
+const removedMixedTags = new Set();
+let mixedCategory = false;
+
+function editLabels(items) {
+  const first = items[0].category || "";
+  mixedCategory = items.some((item) => (item.category || "") !== first);
+  category.placeholder = mixedCategory ? "Multiple categories (unchanged)" : "Travel";
+  category.value = mixedCategory ? "" : first;
+
+  const counts = new Map();
+  for (const item of items) {
+    for (const tag of new Set((item.tags || []).map((value) => value.toLowerCase())))
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+  }
+  sharedTags = [];
+  mixedTags = new Set();
+  removedMixedTags.clear();
+  for (const [tag, count] of counts) {
+    if (count === items.length) sharedTags.push(tag);
+    else mixedTags.add(tag);
+  }
+  $("mixed-tags-help").hidden = !mixedTags.size;
+  tags.value = sharedTags.join(", ");
+  $("all-tags").replaceChildren();
+  updateTagList();
+}
+
+function bulkChanges() {
+  const entered = new Set(enteredTags().map((tag) => tag.toLowerCase()));
+  return {
+    keepCategory: mixedCategory && !category.value.trim(),
+    removeTags: [...sharedTags, ...removedMixedTags].filter((tag) => !entered.has(tag)),
+  };
+}
+
 function edit(ids) {
   editing = ids;
   updateEditNavigation();
@@ -783,12 +820,9 @@ function edit(ids) {
   $("media-title").value = item?.title || "";
   $("media-title").placeholder = item?.name || "";
   $("media-description").value = item?.description || "";
-  $("category").value = item?.category || "";
-  $("tags").value = item?.tags?.join(", ") || "";
-  $("all-tags").replaceChildren();
-  updateTagList();
+  editLabels(item ? [item] : ids.map((id) => selected.get(id)));
   if (item) $("details").replaceChildren("SHA-256: ", copyValue("SHA-256 hash", item.id));
-  else $("details").textContent = "Saving replaces the category and tags on every selected item. Titles and descriptions stay unchanged.";
+  else $("details").textContent = "Shared values appear below. Leave a mixed category blank to keep each item’s category. Titles and descriptions stay unchanged.";
   $("item-error").textContent = item?.error || "";
   $("item-warnings").hidden = !item?.warnings?.length;
   $("warning-list").replaceChildren(...(item?.warnings || []).map((text) => node("li", text)));
@@ -1501,7 +1535,7 @@ function cancelNavigation() {
 }
 bindDismissal(unsaved, cancelNavigation);
 function hasUnsavedChanges() {
-  return editorValues().some((value, i) => value !== originalValues[i]);
+  return removedMixedTags.size > 0 || editorValues().some((value, i) => value !== originalValues[i]);
 }
 bindDismissal(editor, () => {
   if (editForm.inert) return;
@@ -1552,18 +1586,31 @@ function enteredTags() {
 function updateTagList() {
   const selected = new Set(enteredTags().map((tag) => tag.toLowerCase()));
   const list = $("all-tags");
-  const values = new Set([...page.tags, ...selected]);
+  const values = new Set([...page.tags, ...mixedTags, ...selected]);
+  function showState(button) {
+    const tag = button.value;
+    const mixed = mixedTags.has(tag) && !removedMixedTags.has(tag) && !selected.has(tag);
+    button.setAttribute("aria-pressed", mixed ? "mixed" : String(selected.has(tag)));
+    button.title = mixed ? "On some items. Click to remove from those items." : "";
+  }
   // Keep existing buttons mounted while typing or toggling a tag.
   for (const button of Array.from(list.children)) {
     if (!values.delete(button.value)) button.remove();
-    else button.setAttribute("aria-pressed", String(selected.has(button.value)));
+    else showState(button);
   }
   for (const value of values) {
     const button = node("button", value, "chip");
     button.type = "button";
     button.value = value;
-    button.setAttribute("aria-pressed", String(selected.has(value)));
+    showState(button);
     button.onclick = () => {
+      if (mixedTags.has(value)) {
+        removedMixedTags.add(value);
+        if (button.getAttribute("aria-pressed") === "mixed") {
+          updateTagList();
+          return;
+        }
+      }
       const entries = enteredTags();
       const remaining = entries.filter((tag) => tag.toLowerCase() !== value);
       if (remaining.length === entries.length) remaining.push(value);
@@ -1694,7 +1741,13 @@ async function updateEditor(path, data, step = 0) {
   $("item-error").textContent = "";
   editForm.inert = true;
   try {
-    await api(path, data);
+    const result = await api(path, data);
+    // Keep selections on other pages current for the next bulk edit.
+    if (path === "edit") {
+      for (const item of result.items || []) {
+        if (selected.has(item.id)) selected.set(item.id, item);
+      }
+    }
     if (path === "review" && data.action.startsWith("rotate-")) {
       // Refresh the gallery without replacing the editor's draft or restarting playback.
       await load();
@@ -1721,9 +1774,6 @@ async function updateEditor(path, data, step = 0) {
     await status();
     return;
   }
-  for (const id of editing) {
-    if (selected.has(id)) selected.get(id).ready = !selected.get(id).approvalRevoked;
-  }
   message("Changes saved locally. Items in Trash stay excluded from migration.");
   if (step) {
     originalValues = editorValues();
@@ -1736,6 +1786,7 @@ editForm.addEventListener("submit", (e) => {
   e.preventDefault();
   action(() => updateEditor("edit", {
     ids: editing,
+    bulk: editing.length > 1 ? bulkChanges() : undefined,
     title: $("media-details").hidden ? undefined : $("media-title").value,
     description: $("media-details").hidden ? undefined : $("media-description").value,
     date: $("media-date").value !== originalValues[4] && $("media-date").value

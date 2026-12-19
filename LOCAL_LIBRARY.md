@@ -215,7 +215,11 @@ not a multiuser or LAN server. Local processes can access the app.
    **Title** includes the album path for new Takeout imports. Clear it and save to use just the
    filename. **Description** is optional and can span multiple lines. These
    edits leave the original file unchanged. Select several items and choose
-   **Edit details** to replace only their categories and tags.
+   **Edit details** to see their shared category and tags. Leave a mixed
+   category blank to keep each item’s category or enter one to apply it to all.
+   Faded tags belong to only some items and stay on those items when you save.
+   Click a faded tag once to remove it or twice to add it to all selected items.
+   Removing a shared tag from the field removes it from every selected item.
    Choose **Discard** to drop your edits or **Save** to keep them locally.
    If you have unsaved changes, clicking **×**, clicking outside the editor,
    or pressing Escape asks whether to save, discard, or keep editing.

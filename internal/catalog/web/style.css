@@ -530,6 +530,12 @@ dialog::backdrop {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+#all-tags [aria-pressed="mixed"] {
+  background: #b9d9d3;
+  color: #104c46;
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
 #all-tags .chip {
   border-color: var(--border);
   min-height: 34px;

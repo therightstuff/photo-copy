@@ -300,6 +300,53 @@ func TestBulkEditPreservesMediaDetails(t *testing.T) {
 	}
 }
 
+func TestBulkTagMergeValidatesEveryItemBeforeSaving(t *testing.T) {
+	a := openTest(t, nil)
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	tags := make([]string, 50)
+	for n := range tags {
+		tags[n] = fmt.Sprintf("tag%02d", n)
+	}
+	if err := a.store.PutMany([]Item{
+		{Asset: Asset{ID: first, Category: "Home", Tags: []string{"tag00", "unique"}}},
+		{Asset: Asset{ID: second, Category: "Travel", Tags: tags}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8787"
+	h := a.Handler(host)
+	post := func(remove string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"ids":[%q,%q],"tags":["tag00","new"],"bulk":{"keepCategory":true,"removeTags":[%q]}}`, first, second, remove)
+		return request(h, "POST", "/api/edit", host, "http://"+host, "", body)
+	}
+	if w := post("unique"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "50 tags") {
+		t.Fatalf("over limit: %d %s", w.Code, w.Body)
+	}
+	check := func(id, category string, want []string) {
+		t.Helper()
+		got, err := a.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Category != category || !slices.Equal(got.Tags, want) {
+			t.Fatalf("got category %q tags %v, want %q %v", got.Category, got.Tags, category, want)
+		}
+	}
+	check(first, "Home", []string{"tag00", "unique"})
+	check(second, "Travel", tags)
+	if w := post("tag49"); w.Code != http.StatusOK {
+		t.Fatalf("at limit: %d %s", w.Code, w.Body)
+	}
+	check(first, "Home", []string{"new", "tag00", "unique"})
+	check(second, "Travel", append([]string{"new"}, tags[:49]...))
+	undo := a.changes.options()["undo"]
+	if err := a.replay("undo", undo.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(first, "Home", []string{"tag00", "unique"})
+	check(second, "Travel", tags)
+}
+
 func TestHTTPImportedMediaTimestampSort(t *testing.T) {
 	a := openTest(t, nil)
 	dir := t.TempDir()

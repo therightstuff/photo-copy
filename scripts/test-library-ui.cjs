@@ -329,7 +329,9 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       });
       try {
         const doc = reloaded.window.document;
-        await until(() => doc.querySelector(".select-item"), "reloaded gallery");
+        // A finished job can render cards before the startup storage and gallery requests finish.
+        await until(() => doc.querySelector(".select-item") && reloaded.window.eval("timer != null"),
+          "reloaded gallery and scheduled polling");
         assert.equal(doc.querySelector(".select-item").checked, selected);
         assert.equal(doc.getElementById("select-page").checked, selected);
         assert.equal(doc.getElementById("selected").textContent, selected ? "1 selected" : "0 selected");
@@ -725,6 +727,59 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(pair.textContent, "Remove duplicate link");
     pair.click();
     await until(() => $("message").textContent.includes("Manual link removed"), "unlink duplicates");
+    async function saveLabels() {
+      const card = $("cards").firstElementChild;
+      save.click();
+      await until(() => !$("editor").open && !card.isConnected, "saved item labels");
+    }
+    for (const [index, extra] of ["beach", "snow"].entries()) {
+      $("cards").querySelectorAll(".media-name")[index].click();
+      category.value = "Travel";
+      typeTags("family, " + extra);
+      await saveLabels();
+    }
+    $("select-page").click();
+    $("labels").click();
+    const chip = (tag) => bank.querySelector('button[value="' + tag + '"]');
+    assert.equal(category.value, "Travel");
+    assert.equal(tags.value, "family");
+    assert.equal(chip("family").getAttribute("aria-pressed"), "true");
+    for (const tag of ["beach", "snow"])
+      assert.equal(chip(tag).getAttribute("aria-pressed"), "mixed");
+    typeTags("family, beach");
+    assert.equal(chip("beach").getAttribute("aria-pressed"), "true");
+    typeTags("family, summer");
+    assert.equal(chip("beach").getAttribute("aria-pressed"), "mixed");
+    await saveLabels();
+    const savedTags = async () => {
+      const result = await (await window.fetch("/api/items")).json();
+      return result.items.map(item => item.tags.join(",")).sort();
+    };
+    assert.deepEqual(await savedTags(), ["beach,family,summer", "family,snow,summer"]);
+    $("labels").click();
+    chip("beach").click();
+    assert.equal(chip("beach").getAttribute("aria-pressed"), "false");
+    assert.equal(tags.value, "family, summer");
+    $("close-editor").click();
+    assert($("unsaved").open, "removing only a mixed tag is an edit");
+    $("keep-editing").click();
+    chip("snow").click();
+    chip("snow").click();
+    assert.equal(chip("snow").getAttribute("aria-pressed"), "true");
+    assert(tags.value.includes("snow"));
+    chip("family").click();
+    await saveLabels();
+    assert.deepEqual(await savedTags(), ["snow,summer", "snow,summer"]);
+    $("cards").querySelector(".media-name").click();
+    category.value = "Home";
+    await saveLabels();
+    $("labels").click();
+    assert.equal(category.value, "");
+    assert.match(category.placeholder, /Multiple/);
+    assert.equal(tags.value, "snow, summer");
+    await saveLabels();
+    const edited = await (await window.fetch("/api/items")).json();
+    assert.deepEqual(edited.items.map(item => item.category).sort(), ["Home", "Travel"]);
     $("takeout-source").value = personalSource;
     $("takeout-source").dispatchEvent(new window.Event("change"));
     await until(

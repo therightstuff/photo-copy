@@ -105,11 +105,12 @@ func (a *App) Handler(host string) http.Handler {
 		if !decode(w, r, &body) || !selection(w, body.IDs) {
 			return
 		}
-		if err := a.edit(body); err != nil {
+		items, err := a.applyEdit(body)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		writeJSON(w, map[string]bool{"ok": true})
+		writeJSON(w, map[string]any{"ok": true, "items": items})
 	})
 	mux.HandleFunc("POST /api/changes", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Action, ID string }
