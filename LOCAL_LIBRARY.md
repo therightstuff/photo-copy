@@ -198,9 +198,20 @@ not a multiuser or LAN server. Local processes can access the app.
    Each **Then by** field breaks ties in the preceding fields.
    New media starts **Unreviewed**. Check **Ready for migration** or save an
    edit (including a batch edit) to mark it ready. Uncheck it to undo approval. Later edits leave it unreviewed until you explicitly mark it ready again.
-   Select up to 640 items across pages and choose **Mark ready for migration**
-   or **Trash selection**. In the Trash filter, use **Restore selection**.
-   Each action can be undone as a batch.
+   Use **Select page** or pick up to 640 items individually across pages.
+   When matches span multiple pages, **Select all … matching items** captures
+   the entire filtered result in its current order, even for 40,000 items.
+   Uncheck items or pages to exclude them, or choose **Clear selection**.
+   New matches do not join an existing selection. The running app keeps the
+   eight latest filter selections across tabs. If one expires or the app
+   restarts, select the matches again. Accepted migrations have a separate
+   durable queue.
+
+   Use **Edit details**, **Mark ready for migration**, or **Trash selection**.
+   In the Trash filter, use **Restore selection**. Above 1,280 selected items,
+   the app asks for confirmation because these changes cannot be undone and
+   clear undo and redo history. Canceling leaves the selection intact.
+   Duplicate linking remains limited to 640 items.
    The gallery remembers your selection across reloads in the same browser tab
    and workspace. Changing filters, sort order or Takeout source clears it.
    Selection actions deselect the affected items when the changes are saved
@@ -665,6 +676,8 @@ multipart lifecycle removes abandoned upload parts after a crash.
 
 1. Configure storage through startup or the web interface, then import and categorize your export.
 2. Select one or more items and choose **Migrate selection**. You can optionally filter by **Ready for migration** first.
+   For more than 640 items, check the item count, total media size and destination
+   before confirming. This size includes files that may already exist in S3.
    All items in the accepted batch turn grey and show an orange **migrating**
    label, including items waiting their turn. Their controls are disabled and
    **Select page** skips them. Each item unlocks when its attempt finishes.
@@ -732,12 +745,25 @@ retrying from the original workspace adopts it after verification. Refresh reads
 DynamoDB rather than listing S3, so it cannot discover orphaned objects without
 local source records. Preserve your workspace and original exports.
 
-### Resume an interrupted migration
+### Pause, stop or resume a migration
+
+In **Activity**, choose **Pause after current item** to keep the unfinished
+queue or **Stop after current item** to discard it after confirmation. Both
+wait for the current attempt to finish and save its result, including any
+error. Leave the app running until Activity reports the outcome. Choose
+**Continue migration** to withdraw a request while the file is in progress.
+Completed uploads remain in place. A stopped batch requires a fresh selection
+to continue.
+
+After pausing, choose **Review paused migration** in Activity or **Resume or
+discard unfinished migrations** near the gallery. You can work on other
+items or close the app while paused. **Discard remaining queue** removes
+only that batch's retry list.
 
 Reload the same workspace or choose **Storage setup → Check AWS credentials**
 after renewing expired credentials on the host. When the workspace is idle,
 **Resume unfinished migration?** lists the destination and remaining count for
-each interrupted batch. Expand the count to review filenames. Choose **Resume
+each interrupted batch. Expand the count to review filenames in pages of 100. Choose **Resume
 migration** to retry that batch in its original order, or **Not now** to
 leave it for later. Reloading while a migration runs shows its live progress.
 

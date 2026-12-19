@@ -724,6 +724,52 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       (input) => input.id.slice("select-item-".length));
     const cardFor = (id) => $("select-item-" + id).closest(".card");
     const [first, second] = migrationIds;
+    // Simulate a large filtered response without importing thousands of files.
+    const snapshot = {
+      token: "filtered", undoLimit: 1280, trashed: false,
+      rows: Array.from({ length: 40000 }, (_, i) => ({
+        id: migrationIds[i] || i.toString(16).padStart(64, "0"), size: 10,
+      })),
+    };
+    const oldConfirm = window.confirm;
+    const prompts = [];
+    let submitted;
+    window.confirm = text => { prompts.push(text); return false; };
+    window.fetch = (input, options) => {
+      if (input.startsWith("/api/selection/all?") || input === "/api/selection/filtered")
+        return Promise.resolve({ ok: true, json: async () => snapshot });
+      if (input === "/api/review") {
+        submitted = JSON.parse(options.body);
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      }
+      return originalFetch(input, options);
+    };
+    try {
+      window.eval("page.matched = 40000; selectionState()");
+      assert(!$("select-all").hidden);
+      await $("select-all").onclick();
+      assert.equal(window.eval("selected.size"), 40000);
+      assert(!$("undo-warning").hidden && $("mark-duplicates").disabled);
+      cardFor(first).querySelector(".select-item").click();
+      await window.eval("selected.clear(); restoreSelection(" + JSON.stringify(migrationStatus.workspaceId) + ")");
+      assert.equal(window.eval("selected.size"), 39999);
+      assert(!window.eval("selected.has(" + JSON.stringify(first) + ")"));
+      await $("trash-selection").onclick();
+      assert.match(prompts[0], /cannot be undone/);
+      assert.equal(submitted, undefined);
+      assert.equal(window.eval("selected.size"), 39999);
+      window.confirm = () => true;
+      await $("trash-selection").onclick();
+      assert.equal(submitted.token, "filtered");
+      assert.equal(submitted.ids, undefined);
+      assert.equal(submitted.confirmed, true);
+      assert.equal(Buffer.from(submitted.excluded, "base64")[0], 1);
+      assert.equal(window.eval("selected.size"), 0);
+      assert($("undo-warning").hidden);
+    } finally {
+      window.fetch = originalFetch;
+      window.confirm = oldConfirm;
+    }
     const job = { id: "live-migration", kind: "Migrate selection", running: true, total: 2, done: 0, migratingId: first, migratingIds: [first, second] };
     window.fetch = (input, options) => input === "/api/status"
       ? Promise.resolve({ ok: true, json: async () => ({ ...migrationStatus, job: { ...job } }) })
@@ -734,6 +780,13 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       $("media-title").value = "Draft";
       await window.eval("status()");
       assert.equal($("selected").textContent, "0 selected");
+      assert(!$("migration-controls").hidden);
+      assert(!$("pause-migration").hidden && !$("stop-migration").hidden);
+      job.request = "pause";
+      await window.eval("status()");
+      assert(!$("continue-migration").hidden && $("pause-migration").hidden);
+      assert.match($("job").textContent, /pausing after current item/);
+      delete job.request;
       assert($("edit-select").disabled && $("media-title").disabled);
       assert(!$("edit-migrating").hidden && !$("close-editor").disabled);
       assert.equal(cardFor(first).querySelector(".badge.migrating").textContent, "migrating");

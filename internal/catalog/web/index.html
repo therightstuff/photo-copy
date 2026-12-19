@@ -38,6 +38,12 @@
             </label>
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
+          <button type="button" id="resume-paused" hidden>Review paused migration</button>
+          <div class="inline" id="migration-controls" hidden>
+            <button type="button" class="secondary" id="pause-migration">Pause after current item</button>
+            <button type="button" class="secondary" id="stop-migration">Stop after current item</button>
+            <button type="button" id="continue-migration" hidden>Continue migration</button>
+          </div>
           <p class="error" id="job-error" hidden></p>
           <details id="job-details">
             <summary>Activity log</summary>
@@ -500,13 +506,17 @@
         <div class="batch">
           <label class="check"
             ><input id="select-page" type="checkbox" /> Select page</label
-          ><span id="selected">0 selected</span
+          ><span id="selected" role="status">0 selected</span
+          ><button id="select-all" class="secondary" hidden>Select all matching items</button
+          ><button id="clear-selection" class="secondary" hidden>Clear selection</button
           ><button id="labels" class="secondary" disabled>Edit details</button
           ><button id="mark-duplicates" class="secondary" disabled>Mark as duplicates</button
           ><button id="trash-selection" class="secondary" disabled>Trash selection</button
           ><button id="ready-selection" class="secondary" disabled>Mark ready for migration</button
           ><button id="migrate" aria-describedby="migration-note" disabled>Migrate selection</button>
         </div>
+        <p class="note" id="undo-warning" role="status" hidden></p>
+        <button id="pending-migrations" class="secondary" hidden>Resume or discard unfinished migrations</button>
         <p class="note" id="migration-note">Migration includes unreviewed items. You can’t undo a migration in this app.</p>
         <div id="gallery">
           <nav class="pagination" aria-label="Pagination before media">

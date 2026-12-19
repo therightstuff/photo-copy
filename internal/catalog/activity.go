@@ -19,6 +19,9 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
+	Request      string `json:"request,omitempty"`
+	Interruption string `json:"interruption,omitempty"`
+	Remaining    int    `json:"remaining,omitempty"`
 	// MigratingIDs includes the active file and all files still queued.
 	MigratingIDs []string         `json:"migratingIds,omitempty"`
 	MigratingID  string           `json:"migratingId,omitempty"`
@@ -163,6 +166,10 @@ func (a *App) startLocked(kind string, migratingIDs []string, fn func(context.Co
 			log.Info("[catalog] %s cancelled", kind)
 		case err != nil:
 			log.Error("[catalog] %s failed; see Activity for details", kind)
+		case a.jobState().Interruption == "pause":
+			log.Info("[catalog] Migration paused")
+		case a.jobState().Interruption == "stop":
+			log.Info("[catalog] Migration stopped")
 		case a.jobState().Warnings > 0:
 			log.Warn("[catalog] %s completed with warnings", kind)
 		default:
@@ -171,6 +178,7 @@ func (a *App) startLocked(kind string, migratingIDs []string, fn func(context.Co
 		a.jobMu.Lock()
 		defer a.jobMu.Unlock()
 		a.job.Running = false
+		a.job.Request = ""
 		a.job.MigratingID = ""
 		a.job.MigratingIDs = nil
 		a.job.FileProgress = ""

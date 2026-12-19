@@ -48,6 +48,7 @@ type App struct {
 	previewMu   sync.RWMutex
 	importing   *importPreview
 	changes     changeHistory
+	selections  selectionCache
 	jobMu       sync.Mutex
 	job         Job
 	choice      chan string
@@ -330,7 +331,10 @@ func (a *App) applyEdit(change metadataEdit) ([]Item, error) {
 		}
 		items = append(items, i)
 	}
-	before := slices.Clone(items)
+	var before []Item
+	if len(items) <= undoLimit {
+		before = slices.Clone(items)
+	}
 	for n := range items {
 		if change.Title != nil {
 			items[n].Title = strings.TrimSpace(*change.Title)
@@ -441,7 +445,9 @@ func (a *App) review(ids []string, action string) error {
 			return fmt.Errorf("unknown review action")
 		}
 		if !slices.Equal(item.ManualDuplicates, original.ManualDuplicates) || item.Rotation != original.Rotation || item.Ready != original.Ready || item.Trashed != original.Trashed {
-			before = append(before, original)
+			if len(ids) <= undoLimit {
+				before = append(before, original)
+			}
 			after = append(after, item)
 		}
 	}
@@ -463,7 +469,16 @@ func (a *App) migrate(ids []string, resume string) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
-	names, err := a.store.queueMigration(a.ctx, ids, resume)
+	if resume != "" && ids == nil {
+		var err error
+		ids, err = a.store.remainingIDs(a.ctx, resume)
+		if err != nil {
+			a.gate.Unlock()
+			return err
+		}
+	}
+	batchID := revision()
+	names, err := a.store.queueMigration(a.ctx, ids, resume, batchID)
 	if err != nil {
 		a.gate.Unlock()
 		return fmt.Errorf("saving migration queue: %w", err)
@@ -487,11 +502,32 @@ func (a *App) migrate(ids []string, resume string) error {
 		a.setPhase("Migrating selected files")
 		a.progress(0, len(ids))
 		defer a.batchSummary(batch)
-		for n, id := range ids {
+		for n := 0; ; n++ {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			// Claim the next item under the same lock as pause and stop requests.
 			a.jobMu.Lock()
+			control := a.job.Request
+			if n == len(ids) || control != "" {
+				a.job.MigratingIDs = nil
+				a.job.MigratingID = ""
+				a.job.Request = ""
+				a.jobMu.Unlock()
+				if control != "" && (n < len(ids) || batch.Failed > 0) {
+					if control == "stop" {
+						if err := a.store.discardMigration(ctx, batchID, false); err != nil {
+							return err
+						}
+					}
+					a.jobMu.Lock()
+					a.job.Interruption = control
+					a.jobMu.Unlock()
+					return nil
+				}
+				break
+			}
+			id := ids[n]
 			a.job.MigratingID = id
 			a.job.MigratingIDs = ids[n:]
 			a.jobMu.Unlock()

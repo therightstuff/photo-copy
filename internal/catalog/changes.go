@@ -7,6 +7,8 @@ import (
 	"sync"
 )
 
+const undoLimit = 2 * maxSelection
+
 type catalogChange struct {
 	id, label     string
 	before, after []Item
@@ -56,6 +58,12 @@ func (a *App) saveChange(label string, before, after []Item) error {
 	if err := a.store.PutMany(after); err != nil {
 		return err
 	}
+	// Large selections omit the before image, including when only some
+	// selected items needed a readiness change.
+	if len(before) != len(after) || len(after) > undoLimit {
+		a.changes.clear()
+		return nil
+	}
 	h := &a.changes
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -65,7 +73,7 @@ func (a *App) saveChange(label string, before, after []Item) error {
 	count := 0
 	for n := len(h.entries) - 1; n >= 0; n-- {
 		count += len(h.entries[n].before)
-		if count > 2*maxSelection || len(h.entries)-n > 50 {
+		if count > undoLimit || len(h.entries)-n > 50 {
 			h.entries = slices.Delete(h.entries, 0, n+1)
 			break
 		}

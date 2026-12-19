@@ -30,13 +30,14 @@ type resumeItem struct {
 type resumeBatch struct {
 	ID      string       `json:"id"`
 	Started time.Time    `json:"started"`
+	Count   int          `json:"count"`
 	Items   []resumeItem `json:"items"`
 }
 
 // Validate and persist the whole selection before the first cloud request.
 // A new batch ID invalidates stale prompts, even if the retry fails immediately.
-func (s *Store) queueMigration(ctx context.Context, ids []string, resume string) ([]string, error) {
-	batch, started := revision(), time.Now().UTC()
+func (s *Store) queueMigration(ctx context.Context, ids []string, resume, batch string) ([]string, error) {
+	started := time.Now().UTC()
 	names := make([]string, len(ids))
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		queue := tx.Bucket([]byte(migrationBucket))
@@ -152,4 +153,75 @@ func (s *Store) pendingMigrations(ctx context.Context) ([]resumeBatch, error) {
 	}
 	slices.SortFunc(batches, func(a, b resumeBatch) int { return b.Started.Compare(a.Started) })
 	return batches, nil
+}
+
+func (a *App) controlMigration(jobID, action string) error {
+	a.jobMu.Lock()
+	defer a.jobMu.Unlock()
+	if a.job.ID != jobID || !a.job.Running || len(a.job.MigratingIDs) == 0 {
+		return fmt.Errorf("migration is no longer running")
+	}
+	switch action {
+	case "pause", "stop":
+		if a.job.Request != "" {
+			return fmt.Errorf("migration is already finishing the current item")
+		}
+		a.job.Request = action
+	case "continue":
+		a.job.Request = ""
+	default:
+		return fmt.Errorf("unknown migration action")
+	}
+	return nil
+}
+
+func (s *Store) remainingIDs(ctx context.Context, batch string) ([]string, error) {
+	batches, err := s.pendingMigrations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range batches {
+		if b.ID == batch {
+			ids := make([]string, len(b.Items))
+			for n, item := range b.Items {
+				ids[n] = item.ID
+			}
+			return ids, nil
+		}
+	}
+	return nil, fmt.Errorf("migration has changed; reload the remaining items")
+}
+
+func (s *Store) discardMigration(ctx context.Context, batch string, requirePending bool) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		queue := tx.Bucket([]byte(migrationBucket))
+		var keys [][]byte
+		if err := queue.ForEach(func(key, raw []byte) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var entry pendingUpload
+			if err := json.Unmarshal(raw, &entry); err != nil {
+				return err
+			}
+			if entry.Batch == batch {
+				keys = append(keys, slices.Clone(key))
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if requirePending && len(keys) == 0 {
+			return fmt.Errorf("migration is no longer pending")
+		}
+		for _, key := range keys {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := queue.Delete(key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

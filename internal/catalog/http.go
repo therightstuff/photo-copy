@@ -33,6 +33,13 @@ func (a *App) Handler(host string) http.Handler {
 	mux.HandleFunc("GET /setup.html", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusTemporaryRedirect) })
 	mux.HandleFunc("GET /api/items", a.list)
 	mux.HandleFunc("POST /api/selection", a.restoreSelection)
+	mux.HandleFunc("POST /api/selection/all", a.list)
+	mux.HandleFunc("POST /api/selection/labels", a.selectionLabels)
+	mux.HandleFunc("GET /api/selection/{token}", func(w http.ResponseWriter, r *http.Request) {
+		if snapshot, ok := a.selections.lookup(w, r.PathValue("token")); ok {
+			writeJSON(w, snapshot)
+		}
+	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, _ *http.Request) {
 		takeoutDir, err := a.store.TakeoutDirectory()
 		if err != nil {
@@ -41,7 +48,12 @@ func (a *App) Handler(host string) http.Handler {
 		}
 		opts, cloud := a.storageSnapshot()
 		workspaceID := sha256.Sum256([]byte(opts.Workspace))
-		writeJSON(w, map[string]any{"workspaceId": hex.EncodeToString(workspaceID[:]), "posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": a.jobState(), "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
+		job := a.jobState()
+		if len(job.MigratingIDs) > maxSelection || (job.Total > maxSelection && len(job.MigratingIDs) > 0) {
+			job.Remaining = len(job.MigratingIDs)
+			job.MigratingIDs = nil
+		}
+		writeJSON(w, map[string]any{"workspaceId": hex.EncodeToString(workspaceID[:]), "posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": job, "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
 	})
 	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
 		source, err := a.selectedSource()
@@ -101,14 +113,20 @@ func (a *App) Handler(host string) http.Handler {
 	mux.HandleFunc("POST /api/reimport", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.ReimportSource()) })
 	mux.HandleFunc("POST /api/refresh", func(w http.ResponseWriter, _ *http.Request) { accepted(w, a.Refresh()) })
 	mux.HandleFunc("POST /api/edit", func(w http.ResponseWriter, r *http.Request) {
-		var body metadataEdit
-		if !decode(w, r, &body) || !selection(w, body.IDs) {
+		var body struct {
+			metadataEdit
+			selectionRef
+		}
+		if !decode(w, r, &body) || !a.resolveSelection(w, &body.IDs, body.selectionRef, true) {
 			return
 		}
-		items, err := a.applyEdit(body)
+		items, err := a.applyEdit(body.metadataEdit)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
+		}
+		if body.Token != "" {
+			items = nil
 		}
 		writeJSON(w, map[string]any{"ok": true, "items": items})
 	})
@@ -125,6 +143,7 @@ func (a *App) Handler(host string) http.Handler {
 	})
 	mux.HandleFunc("POST /api/review", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			selectionRef
 			ID, Action string
 			IDs        []string
 		}
@@ -138,7 +157,11 @@ func (a *App) Handler(host string) http.Handler {
 			}
 			body.IDs = []string{body.ID}
 		}
-		if !selection(w, body.IDs) {
+		if !a.resolveSelection(w, &body.IDs, body.selectionRef, true) {
+			return
+		}
+		if len(body.IDs) > maxSelection && body.Action != "ready" && body.Action != "trash" && body.Action != "restore" {
+			http.Error(w, "This action supports at most 640 items", http.StatusBadRequest)
 			return
 		}
 		if err := a.review(body.IDs, body.Action); err != nil {
@@ -146,6 +169,32 @@ func (a *App) Handler(host string) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET /api/migrations/active", func(w http.ResponseWriter, r *http.Request) {
+		j := a.jobState()
+		if j.ID != r.URL.Query().Get("job") {
+			http.Error(w, "Migration changed", http.StatusConflict)
+			return
+		}
+		writeJSON(w, j.MigratingIDs)
+	})
+	mux.HandleFunc("POST /api/migrations/control", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Job, Action string }
+		if decode(w, r, &body) {
+			accepted(w, a.controlMigration(body.Job, body.Action))
+		}
+	})
+	mux.HandleFunc("POST /api/migrations/discard", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Batch string }
+		if !decode(w, r, &body) {
+			return
+		}
+		if !a.gate.TryLock() {
+			http.Error(w, "Another operation is running", http.StatusConflict)
+			return
+		}
+		defer a.gate.Unlock()
+		accepted(w, a.store.discardMigration(r.Context(), body.Batch, true))
 	})
 	mux.HandleFunc("GET /api/migrations/pending", func(w http.ResponseWriter, r *http.Request) {
 		if a.cloudClient() == nil || !a.gate.TryLock() {
@@ -158,14 +207,37 @@ func (a *App) Handler(host string) http.Handler {
 			http.Error(w, "Cannot read unfinished migrations", http.StatusInternalServerError)
 			return
 		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		for n := range batches {
+			b := &batches[n]
+			b.Count = len(b.Items)
+			start := min(max(0, offset), b.Count)
+			b.Items = b.Items[start:min(start+100, b.Count)]
+		}
 		writeJSON(w, batches)
 	})
 	mux.HandleFunc("POST /api/migrate", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
+			selectionRef
 			Resume string   `json:"resume"`
 			IDs    []string `json:"ids"`
 		}
-		if !decode(w, r, &body) || !selection(w, body.IDs) {
+		if !decode(w, r, &body) {
+			return
+		}
+		if body.Resume != "" && body.Token == "" && body.IDs == nil {
+			accepted(w, a.migrate(nil, body.Resume))
+			return
+		}
+		if !a.resolveSelection(w, &body.IDs, body.selectionRef, false) {
+			return
+		}
+		if body.Token != "" {
+			if body.Resume != "" || (len(body.IDs) > maxSelection && !body.Confirmed) {
+				http.Error(w, "Confirm the migration", http.StatusBadRequest)
+				return
+			}
+			accepted(w, a.Migrate(body.IDs))
 			return
 		}
 		for _, id := range body.IDs {
@@ -335,6 +407,14 @@ func (a *App) restoreSelection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) list(w http.ResponseWriter, r *http.Request) {
+	capture := r.Method == http.MethodPost
+	if capture {
+		if !a.gate.TryLock() {
+			http.Error(w, "Another operation is running", http.StatusConflict)
+			return
+		}
+		defer a.gate.Unlock()
+	}
 	query := r.URL.Query()
 	q := strings.ToLower(query.Get("q"))
 	offset, _ := strconv.Atoi(query.Get("offset"))
@@ -506,7 +586,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	if status == "duplicates" {
 		payloads = make(map[string]string, len(items))
 		var report func(scanProgress) error
-		if query.Get("progress") == "1" {
+		if !capture && query.Get("progress") == "1" {
 			report = streamScan(w)
 		}
 		items, err = a.duplicateGroups(r.Context(), items, payloads, report)
@@ -522,6 +602,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		clear(albums)
 		items = duplicateAlbums(items, payloads, source, album, albums)
 		matched = len(items)
+	}
+	if capture {
+		writeJSON(w, a.selections.capture(items))
+		return
 	}
 	if offset > len(items) {
 		offset = len(items)

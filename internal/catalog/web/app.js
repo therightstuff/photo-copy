@@ -109,12 +109,80 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   $(event.shiftKey ? "redo" : "undo").click();
 });
+let snapshot;
+let selecting = false;
+
+function selectionPayload(ids) {
+  if (ids && (!snapshot || ids.length <= 640)) return { ids };
+  const bits = new Uint8Array(Math.ceil(snapshot.rows.length / 8));
+  const included = ids ? new Set(ids) : selected;
+  snapshot.rows.forEach(({ id }, index) => {
+    if (!included.has(id)) bits[index >> 3] |= 1 << (index % 8);
+  });
+  let bytes = "";
+  for (const value of bits) bytes += String.fromCharCode(value);
+  return { token: snapshot.token, excluded: btoa(bytes) };
+}
+
+function confirmChange(label, count) {
+  if (!snapshot || count <= snapshot.undoLimit) return true;
+  return window.confirm(label + " for " + count.toLocaleString() +
+    " items? This action cannot be undone and will clear undo and redo history.");
+}
+
+function installSnapshot(data, excluded = "") {
+  const bytes = atob(excluded);
+  if (excluded && bytes.length !== Math.ceil(data.rows.length / 8))
+    throw new Error("Selection changed. Select items again.");
+  selected.clear();
+  snapshot = { ...data, members: new Set(data.rows.map(row => row.id)) };
+  data.rows.forEach((row, n) => {
+    if (!(bytes.charCodeAt(n >> 3) & (1 << (n % 8))) && !migratingIds.has(row.id))
+      selected.set(row.id, row);
+  });
+}
+
+function syncSelection() {
+  for (const item of page.items) {
+    const input = $("select-item-" + item.id);
+    if (input) input.checked = selected.has(item.id);
+    if (selected.has(item.id)) selected.set(item.id, item);
+  }
+  saveSelection();
+  selectionState();
+}
+
+$("clear-selection").onclick = () => {
+  clearSelection();
+  syncSelection();
+};
+$("select-all").onclick = () => action(async () => {
+  const query = filterQuery().toString();
+  const origin = page.offset;
+  selecting = true;
+  selectionState();
+  try {
+    const data = await api("selection/all?" + query, {});
+    if (query !== filterQuery().toString() || busy) return;
+    selectionOffset = origin;
+    installSnapshot(data);
+    syncSelection();
+  } finally {
+    selecting = false;
+    selectionState();
+  }
+});
+
 let selectionKey;
 let restoringSelection;
 let selectionOffset = 0;
 let selectionReturn;
 
 function selectItem(item, offset = page.offset) {
+  if (snapshot && !snapshot.members.has(item.id)) {
+    message("Clear the selection and select all again to include new matches.", true);
+    return;
+  }
   if (!selected.size) selectionOffset = offset;
   selected.set(item.id, item);
 }
@@ -122,10 +190,12 @@ function selectionOrigin() {
   return { offset: selectionOffset, matched: page.matched, view: filterQuery().toString() };
 }
 function saveSelection() {
+  if (!selected.size) snapshot = null;
   if (!selectionKey) return;
   try {
     if (selected.size) {
-      sessionStorage.setItem(selectionKey, JSON.stringify([...selected.keys()]));
+      const saved = snapshot && selected.size > 640 ? selectionPayload() : [...selected.keys()];
+      sessionStorage.setItem(selectionKey, JSON.stringify(saved));
       sessionStorage.setItem(selectionKey + ":offset", String(selectionOffset));
     } else {
       sessionStorage.removeItem(selectionKey);
@@ -135,6 +205,7 @@ function saveSelection() {
 }
 function clearSelection() {
   selectionReturn = null;
+  snapshot = null;
   selected.clear();
   saveSelection();
 }
@@ -146,6 +217,20 @@ async function restoreSelection(workspace) {
     const offset = Number(sessionStorage.getItem(selectionKey + ":offset") ?? page.offset);
     selectionOffset = Number.isSafeInteger(offset) && offset >= 0 ? offset : page.offset;
   } catch { return; }
+  if (ids?.token && ids.excluded) {
+    const sequence = loadSequence;
+    try {
+      const data = await api("selection/" + encodeURIComponent(ids.token));
+      if (sequence === loadSequence) {
+        installSnapshot(data, ids.excluded);
+        saveSelection();
+      }
+    } catch (error) {
+      clearSelection();
+      message(error.message, true);
+    }
+    return;
+  }
   if (!Array.isArray(ids) || !ids.length || ids.length > 640 ||
       !ids.every((id) => typeof id === "string" && /^[0-9a-f]{64}$/.test(id)) ||
       new Set(ids).size !== ids.length) return;
@@ -168,16 +253,18 @@ function setItemSelection(item, check, offset = page.offset) {
     check.checked = false;
     return;
   }
-  if (check.checked && selected.size >= 640 && !selected.has(item.id)) {
+  if (check.checked && !snapshot && selected.size >= 640 && !selected.has(item.id)) {
     check.checked = false;
-    const warning = "Select up to 640 items at a time.";
+    const warning = "Use Select all matching items to select more than 640.";
     if (check === $("fullscreen-select")) $("fullscreen-selection-text").textContent = warning;
     else if (check === $("edit-select")) $("selection-error").textContent = warning;
     else message(warning, true);
     return;
   }
-  if (check.checked) selectItem(item, offset);
-  else selected.delete(item.id);
+  if (check.checked) {
+    selectItem(item, offset);
+    check.checked = selected.has(item.id);
+  } else selected.delete(item.id);
   const cardCheck = $("select-item-" + item.id);
   if (cardCheck) cardCheck.checked = check.checked;
   if (editor.open && editing.length === 1 && editing[0] === item.id) $("edit-select").checked = check.checked;
@@ -187,13 +274,32 @@ function setItemSelection(item, check, offset = page.offset) {
 function selectionState() {
   syncFullscreenSelection();
   updateHistoryButtons();
-  $("selected").textContent = selected.size + " selected";
-  const selection = [...selected.values()];
-  const restore = selection.some((item) => item.trashed);
+  const excluded = snapshot ? snapshot.rows.length - selected.size : 0;
+  $("selected").textContent = selected.size.toLocaleString() + " selected" +
+    (excluded ? " · " + excluded.toLocaleString() + " excluded" : "");
+  $("clear-selection").hidden = !selected.size;
+  $("select-all").hidden = !page.matched || (page.matched <= page.items.length && !snapshot) ||
+    (!!snapshot && !excluded);
+  $("select-all").disabled = busy || selecting;
+  $("select-all").textContent = selecting ? "Selecting…" : "Select all " + page.matched.toLocaleString() + " matching items";
+  const warning = $("undo-warning");
+  warning.hidden = !snapshot || selected.size <= snapshot.undoLimit;
+  if (!warning.hidden) warning.textContent = "Above " + snapshot.undoLimit.toLocaleString() +
+    " items, edits, readiness and Trash changes cannot be undone and clear undo and redo history.";
+  const selection = selected.size <= 640 ? [...selected.values()] : [];
+  const restore = snapshot ? snapshot.trashed : selection.some((item) => item.trashed);
   $("trash-selection").textContent = restore ? "Restore selection" : "Trash selection";
   $("trash-selection").disabled = busy || !selected.size;
-  $("ready-selection").disabled = busy || restore || !selection.some((item) => !item.ready);
+  let canReady = false;
+  for (const item of selected.values()) {
+    if (!item.ready) {
+      canReady = true;
+      break;
+    }
+  }
+  $("ready-selection").disabled = busy || restore || !canReady;
   const duplicates = $("mark-duplicates");
+  duplicates.title = selected.size > 640 ? "Select up to 640 items to link duplicates" : "";
   duplicates.disabled = busy || restore || selection.length < 2;
   const linked = selection.length >= 2 && selection.every((item) => {
     const peers = new Set(item.manualDuplicates);
@@ -528,7 +634,7 @@ async function load(offset = page.offset, zoom = scale, anchor = null, live = fa
     return card;
   });
   $("cards").replaceChildren(...cards);
-  for (const id of migratingIds) updateMigratingCard(id, true);
+  for (const { id } of page.items) if (migratingIds.has(id)) updateMigratingCard(id, true);
   const target = anchor && cards[page.items.findIndex((item) => item.id === anchor)];
   $("cards").scrollTop = target ? target.offsetTop - cards[0].offsetTop : scrollTop;
   if (!cards.length)
@@ -897,14 +1003,14 @@ let mixedTags = new Set();
 const removedMixedTags = new Set();
 let mixedCategory = false;
 
-function editLabels(items) {
-  const first = items[0].category || "";
-  mixedCategory = items.some((item) => (item.category || "") !== first);
+function editLabels(items, summary) {
+  const first = summary?.category ?? (items[0].category || "");
+  mixedCategory = summary?.mixed ?? items.some((item) => (item.category || "") !== first);
   category.placeholder = mixedCategory ? "Multiple categories (unchanged)" : "Travel";
   category.value = mixedCategory ? "" : first;
 
-  const counts = new Map();
-  for (const item of items) {
+  const counts = new Map(Object.entries(summary?.counts || {}));
+  if (!summary) for (const item of items) {
     for (const tag of new Set((item.tags || []).map((value) => value.toLowerCase())))
       counts.set(tag, (counts.get(tag) || 0) + 1);
   }
@@ -929,7 +1035,7 @@ function bulkChanges() {
   };
 }
 
-function edit(ids, fromSelection = false) {
+function edit(ids, fromSelection = false, summary) {
   editing = ids;
   editingSelection = fromSelection;
   updateEditNavigation();
@@ -942,7 +1048,7 @@ function edit(ids, fromSelection = false) {
   $("media-title").value = item?.title || "";
   $("media-title").placeholder = item?.name || "";
   $("media-description").value = item?.description || "";
-  editLabels(item ? [item] : ids.map((id) => selected.get(id)));
+  editLabels(item ? [item] : ids.map((id) => selected.get(id)), summary);
   if (item) $("details").replaceChildren("SHA-256: ", copyValue("SHA-256 hash", item.id));
   else $("details").textContent = "Shared values appear below. Leave a mixed category blank to keep each item’s category. Titles and descriptions stay unchanged.";
   $("item-error").textContent = item?.error || "";
@@ -988,7 +1094,9 @@ function edit(ids, fromSelection = false) {
 }
 function jobSummary(job) {
   let outcome = "finished";
-  if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase ? "running · " + job.phase : "running";
+  if (job.running && job.request) outcome = job.request === "pause" ? "pausing after current item" : "stopping after current item";
+  else if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase ? "running · " + job.phase : "running";
+  else if (job.interruption) outcome = job.interruption === "pause" ? "paused" : "stopped";
   else if (job.cancelled) outcome = "cancelled";
   else if (job.error) outcome = "failed";
   else if (job.warnings) outcome = "finished with warnings";
@@ -1118,6 +1226,10 @@ function renderActivity(job) {
   $("job-error").hidden = !$("job-error").textContent;
   $("activity-dismiss").textContent = job.running ? "Dismiss for now" : "Dismiss";
   $("activity-dismiss").title = job.running ? "Keep working in the background and show the result when finished" : "Dismiss activity";
+  $("migration-controls").hidden = !job.running || job.kind !== "Migrate selection";
+  $("resume-paused").hidden = job.interruption !== "pause" || $("pending-migrations").hidden;
+  $("pause-migration").hidden = $("stop-migration").hidden = !!job.request;
+  $("continue-migration").hidden = !job.request;
   $("poll-label").hidden = !job.running;
   $("progress").hidden = !job.running;
   $("progress").max = Math.max(1, job.total);
@@ -1181,11 +1293,8 @@ $("activity-history").onclick = async () => {
 function setMigratingItems(ids) {
   const previous = migratingIds;
   migratingIds = new Set(ids);
-  for (const id of previous) {
-    if (!migratingIds.has(id)) updateMigratingCard(id, false);
-  }
-  for (const id of migratingIds) {
-    if (!previous.has(id)) updateMigratingCard(id, true);
+  for (const { id } of page.items) {
+    if (previous.has(id) !== migratingIds.has(id)) updateMigratingCard(id, migratingIds.has(id));
   }
   if (ids.some(id => selected.has(id))) deselectItems(ids);
   else selectionState();
@@ -1222,6 +1331,16 @@ function updateMigratingEditor() {
   if (locked) suspendMedia(editForm);
 }
 
+for (const command of ["pause", "stop", "continue"]) {
+  $(command + "-migration").onclick = () => action(async () => {
+    const job = currentJob.id;
+    if (command === "stop" && !window.confirm(
+      "Stop after the current item? Completed uploads stay in place. The remaining queue, including retries, will be discarded.")) return;
+    await api("migrations/control", { job, action: command });
+    await status();
+  });
+}
+let activeQueue;
 let statusRequest = 0;
 async function status() {
   const request = ++statusRequest;
@@ -1229,8 +1348,26 @@ async function status() {
   if (request !== statusRequest) return;
   busy = s.job.running === true;
   if (busy && resumeDialog.open) resumeDialog.close();
-  const pending = busy ? s.job.migratingIds : null;
-  if (pending || migratingIds.size) setMigratingItems(pending || []);
+  if (busy && s.job.remaining) {
+    // Fetch queue membership once per job, then release completed items by position.
+    if (activeQueue?.job !== s.job.id) {
+      const ids = await api("migrations/active?job=" + encodeURIComponent(s.job.id));
+      if (request !== statusRequest) return;
+      activeQueue = { job: s.job.id, ids: ids || [], offset: 0 };
+      setMigratingItems(activeQueue.ids);
+    }
+    while (activeQueue.ids.length - activeQueue.offset > s.job.remaining) {
+      const id = activeQueue.ids[activeQueue.offset++];
+      migratingIds.delete(id);
+      updateMigratingCard(id, false);
+    }
+    if (editor.open) updateMigratingEditor();
+  } else {
+    activeQueue = null;
+    const pending = busy ? s.job.migratingIds : null;
+    if (pending || migratingIds.size) setMigratingItems(pending || []);
+  }
+  $("pending-migrations").disabled = busy;
   renderActivity(s.job);
   if (busy && !Number($("poll").value) && timer == null) schedule();
   showDuplicate(s.job.duplicate);
@@ -1287,6 +1424,11 @@ async function status() {
   } else if (s.job.id && s.job.id !== lastFinishedJob) {
     await load();
     lastFinishedJob = s.job.id;
+    if (s.cloud && s.job.kind === "Migrate selection") {
+      const batches = await api("migrations/pending");
+      $("pending-migrations").hidden = !batches.length;
+      $("resume-paused").hidden = !batches.length || s.job.interruption !== "pause";
+    }
   }
   selectionState();
 }
@@ -1619,9 +1761,9 @@ window.addEventListener("resize", () => {
 $("select-page").onchange = (e) => {
   e.target.blur();
   const selectable = selectableItems();
-  if (e.target.checked && selected.size + selectable.filter((i) => !selected.has(i.id)).length > 640) {
+  if (e.target.checked && !snapshot && selected.size + selectable.filter((i) => !selected.has(i.id)).length > 640) {
     e.target.checked = false;
-    message("Select up to 640 items at a time.", true);
+    message("Use Select all matching items to select more than 640.", true);
     return;
   }
   for (const i of selectable) {
@@ -1629,25 +1771,21 @@ $("select-page").onchange = (e) => {
     else selected.delete(i.id);
   }
   for (const input of $("cards").querySelectorAll(".select-item"))
-    input.checked = !input.disabled && e.target.checked;
+    input.checked = selected.has(input.id.slice("select-item-".length));
   saveSelection();
   selectionState();
 };
 function deselectItems(ids) {
   // Preserve other items the user selected while the request was in flight.
-  for (const id of ids) {
-    selected.delete(id);
-    const check = $("select-item-" + id);
-    if (check) check.checked = false;
-  }
+  for (const id of ids) selected.delete(id);
   if (editor.open && editing.length === 1) $("edit-select").checked = selected.has(editing[0]);
-  saveSelection();
-  selectionState();
+  syncSelection();
 }
 async function reviewSelection(operation) {
   const ids = [...selected.keys()];
   const origin = selectionOrigin();
-  await api("review", { ids, action: operation });
+  if (!confirmChange(changeLabels[operation], ids.length)) return;
+  await api("review", { ...selectionPayload(ids), confirmed: true, action: operation });
   selectionReturn = origin;
   deselectItems(ids);
   message("");
@@ -1663,14 +1801,34 @@ $("mark-duplicates").onclick = () => action(async () => {
 });
 $("ready-selection").onclick = () => action(() => reviewSelection("ready"));
 $("trash-selection").onclick = () => action(() =>
-  reviewSelection([...selected.values()].some((item) => item.trashed) ? "restore" : "trash"));
-$("labels").onclick = () => edit([...selected.keys()], true);
+  reviewSelection((snapshot?.trashed ?? [...selected.values()].some((item) => item.trashed)) ? "restore" : "trash"));
+$("labels").onclick = () => action(async () => {
+  const ids = [...selected.keys()];
+  const original = snapshot;
+  let labels;
+  if (original && ids.length <= 640) {
+    const items = await api("selection", { ids, trashed: original.trashed });
+    if (items.length !== ids.length) throw new Error("Selection changed. Select items again.");
+    if (original !== snapshot) return;
+    for (const item of items) if (selected.has(item.id)) selected.set(item.id, item);
+  } else if (original) {
+    labels = await api("selection/labels", selectionPayload(ids));
+  }
+  if (original === snapshot && ids.length === selected.size && ids.every(id => selected.has(id)))
+    edit(ids, true, labels);
+});
 $("migrate").onclick = () =>
   action(async () => {
-    message("Starting migration…");
     const ids = [...selected.keys()];
+    if (ids.length > 640) {
+      const size = ids.reduce((sum, id) => sum + selected.get(id).size, 0);
+      if (!window.confirm("Migrate " + ids.length.toLocaleString() + " items (" +
+        size.toLocaleString() + " bytes) to " + $("destination").textContent +
+        "? This includes unreviewed items. Migration cannot be undone and clears undo and redo history.")) return;
+    }
+    message("Starting migration…");
     const origin = selectionOrigin();
-    await api("migrate", { ids });
+    await api("migrate", { ...selectionPayload(ids), confirmed: true });
     selectionReturn = origin;
     setMigratingItems(ids);
     message("");
@@ -1933,7 +2091,8 @@ async function updateEditor(path, data, step = 0) {
   editForm.inert = true;
   try {
     const origin = path === "edit" && editingSelection ? selectionOrigin() : null;
-    const result = await api(path, data);
+    const result = await api(path, origin && data.ids.length > 640
+      ? { ...data, ids: undefined, ...selectionPayload(data.ids), confirmed: true } : data);
     if (origin) {
       selectionReturn = origin;
       deselectItems(data.ids);
@@ -1978,6 +2137,7 @@ async function updateEditor(path, data, step = 0) {
 
 editForm.addEventListener("submit", (e) => {
   e.preventDefault();
+  if (editingSelection && !confirmChange("Save edits", editing.length)) return;
   action(() => updateEditor("edit", {
     ids: editing,
     bulk: editing.length > 1 ? bulkChanges() : undefined,
@@ -1999,10 +2159,13 @@ const resumeDialog = $("resume-migration");
 bindDismissal(resumeDialog);
 $("resume-later").onclick = () => resumeDialog.close();
 
+$("resume-paused").onclick = $("pending-migrations").onclick = () => action(offerMigrationResume);
 async function offerMigrationResume() {
   if (!snapshotTarget || resumeDialog.open) return;
   const batches = await api("migrations/pending");
-  if (!batches.length || resumeDialog.open) return;
+  $("pending-migrations").hidden = !batches.length;
+  $("resume-paused").hidden = !batches.length || currentJob?.interruption !== "pause";
+  if (!batches.length || resumeDialog.open || busy) return;
   $("resume-destination").textContent = $("destination").textContent;
   $("resume-error").textContent = "";
   const list = $("resume-batches");
@@ -2010,32 +2173,71 @@ async function offerMigrationResume() {
   for (const batch of batches) {
     const row = node("section");
     const details = node("details");
-    const count = batch.items.length;
+    const count = batch.count;
     const names = node("ul");
     names.append(...batch.items.map(item => node("li", item.name)));
     const summary = node("summary", count + (count === 1 ? " item remaining" : " items remaining"));
     const started = new Date(batch.started).toLocaleString();
     summary.append(node("span", "Started " + started, "muted"));
     details.append(summary, names);
+    if (count > batch.items.length) {
+      const previous = node("button", "Previous files", "secondary");
+      const next = node("button", "Next files", "secondary");
+      let offset = 0;
+      previous.disabled = true;
+      for (const control of [previous, next]) {
+        control.onclick = async () => {
+          previous.disabled = next.disabled = true;
+          try {
+            const start = offset + (control === next ? 100 : -100);
+            const pages = await api("migrations/pending?offset=" + start);
+            const page = pages.find(entry => entry.id === batch.id);
+            if (page?.count !== count) throw new Error("Migration changed. Reopen the remaining queue.");
+            offset = start;
+            names.replaceChildren(...page.items.map(item => node("li", item.name)));
+            names.scrollTop = 0;
+          } catch (error) {
+            $("resume-error").textContent = error.message;
+          } finally {
+            previous.disabled = offset === 0;
+            next.disabled = offset + 100 >= count;
+          }
+        };
+      }
+      details.append(previous, next);
+    }
     const button = node("button", "Resume migration");
     if (batches.length > 1) button.setAttribute("aria-label", "Resume migration started " + started);
     button.type = "button";
     button.onclick = async () => {
-      const ids = batch.items.map(item => item.id);
-      for (const control of list.querySelectorAll("button")) control.disabled = true;
+      const enabled = list.querySelectorAll("button:not(:disabled)");
+      for (const control of enabled) control.disabled = true;
       $("resume-error").textContent = "";
       try {
-        await api("migrate", { ids, resume: batch.id });
+        await api("migrate", { resume: batch.id });
       } catch (error) {
         $("resume-error").textContent = error.message;
-        for (const control of list.querySelectorAll("button")) control.disabled = false;
+        for (const control of enabled) control.disabled = false;
         return;
       }
       resumeDialog.close();
-      setMigratingItems(ids);
       await action(status);
     };
-    row.append(details, button);
+    const discard = node("button", "Discard remaining queue", "secondary");
+    discard.onclick = async () => {
+      if (!window.confirm("Discard " + count.toLocaleString() + " queued items? Completed uploads stay in place.")) return;
+      try {
+        await api("migrations/discard", { batch: batch.id });
+        row.remove();
+        if (!list.children.length) {
+          resumeDialog.close();
+          $("pending-migrations").hidden = $("resume-paused").hidden = true;
+        }
+      } catch (error) {
+        $("resume-error").textContent = error.message;
+      }
+    };
+    row.append(details, button, discard);
     list.append(row);
   }
   resumeDialog.showModal();
