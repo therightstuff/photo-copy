@@ -43,7 +43,7 @@ func TestHTTPResumeInterruptedMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, name := range []string{"first.png", "timeout.png", "last.png", "queued.png", "unrelated.png"} {
+	for _, name := range []string{"first.png", "invalid.png", "last.png", "queued.png", "unrelated.png"} {
 		if err := os.WriteFile(filepath.Join(app.root.Name(), name), []byte(name), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestHTTPResumeRejectsStaleBatch(t *testing.T) {
 	app := openTest(t, cloud)
 	item := source(t, app)
 	ids := []string{item.ID}
-	cloud.saveErr = errors.New("expired credentials")
+	cloud.saveErr = errors.New("metadata conflict")
 	submitMigration(t, app, ids, "", http.StatusAccepted)
 	waitJob(t, app)
 	first := pendingBatches(t, app)[0].ID

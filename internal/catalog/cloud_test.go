@@ -157,3 +157,62 @@ func TestAWSValidateCatalogRejectsWrongKeySchema(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrationRefreshesCredentialsAtPreflight(t *testing.T) {
+	var calls atomic.Int32
+	cache := aws.NewCredentialsCache(aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		key := "stale"
+		if calls.Add(1) > 1 {
+			key = "renewed"
+		}
+		return aws.Credentials{AccessKeyID: key, SecretAccessKey: "synthetic"}, nil
+	}))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Authorization"), "Credential=stale/") {
+			w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"__type":"ExpiredTokenException","message":"expired"}`)
+			return
+		}
+		switch r.Method {
+		case "POST":
+			_, _ = io.WriteString(w, "{}")
+		case "HEAD":
+			w.Header().Set("Content-Length", "15")
+		case "GET":
+			_, _ = io.WriteString(w, "synthetic media")
+		default:
+			t.Errorf("unexpected request %s", r.Method)
+		}
+	}))
+	defer srv.Close()
+	cfg := aws.Config{Region: "us-east-1", Credentials: cache, BaseEndpoint: aws.String(srv.URL), Retryer: func() aws.Retryer { return aws.NopRetryer{} }}
+	app := openTest(t, nil)
+	item := source(t, app)
+	app.cloud = &AWSCloud{credentials: cache, version: 1, table: "catalog", bucket: "synthetic", ddb: dynamodb.NewFromConfig(cfg), s3: s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })}
+	ready := make(chan struct{}, 2)
+	app.onMigrationWarning = func() { ready <- struct{}{} }
+	if err := app.Migrate([]string{item.ID}); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan struct{})
+	go func() { app.wg.Wait(); close(finished) }()
+	select {
+	case <-ready:
+	case <-finished:
+		t.Fatalf("expected preflight warning: %+v", app.jobState())
+	}
+	j := app.jobState()
+	if j.MigratingID != "" || j.MigrationWarning == nil || j.MigrationWarning.Reason != "credentials" {
+		t.Fatalf("unexpected preflight state: %+v", j)
+	}
+	catalogRequest(t, app, "migrations/control", map[string]string{"job": j.ID, "warning": j.MigrationWarning.ID, "action": "retry"}, 202, nil)
+	select {
+	case <-ready:
+		t.Fatal("credentials still stale")
+	case <-finished:
+	}
+	if job := app.jobState(); job.Error != "" || job.Done != 1 || calls.Load() != 2 || !onlyItem(t, app).Migrated {
+		t.Fatalf("retry failed: %+v", job)
+	}
+}

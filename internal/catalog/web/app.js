@@ -1094,7 +1094,8 @@ function edit(ids, fromSelection = false, summary) {
 }
 function jobSummary(job) {
   let outcome = "finished";
-  if (job.running && job.request) outcome = job.request === "pause" ? "pausing after current item" : "stopping after current item";
+  if (job.running && job.migrationWarning) outcome = "paused · waiting for AWS access";
+  else if (job.running && job.request) outcome = job.request === "pause" ? "pausing after current item" : "stopping after current item";
   else if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase ? "running · " + job.phase : "running";
   else if (job.interruption) outcome = job.interruption === "pause" ? "paused" : "stopped";
   else if (job.cancelled) outcome = "cancelled";
@@ -1107,7 +1108,7 @@ function jobSummary(job) {
     const unit = job.phase === "Applying capture dates" ? " matches checked" : "";
     parts.push(job.done + "/" + job.total + unit);
   }
-  if (job.running && job.lastProgress && !job.duplicate) {
+  if (job.running && job.lastProgress && !job.duplicate && !job.migrationWarning) {
     const seconds = Math.floor(Date.now() / 1000) - job.lastProgress;
     if (seconds >= 10) parts.push("No progress reported for " + seconds + "s");
   }
@@ -1240,7 +1241,7 @@ function renderActivity(job) {
   $("job-error").hidden = !$("job-error").textContent;
   $("activity-dismiss").textContent = job.running ? "Dismiss for now" : "Dismiss";
   $("activity-dismiss").title = job.running ? "Keep working in the background and show the result when finished" : "Dismiss activity";
-  $("migration-controls").hidden = !job.running || job.kind !== "Migrate selection";
+  $("migration-controls").hidden = !job.running || !!job.migrationWarning || job.kind !== "Migrate selection";
   $("resume-paused").hidden = job.interruption !== "pause" || $("pending-migrations").hidden;
   $("pause-migration").hidden = $("stop-migration").hidden = !!job.request;
   $("continue-migration").hidden = !job.request;
@@ -1345,6 +1346,49 @@ function updateMigratingEditor() {
   if (locked) suspendMedia(editForm);
 }
 
+const migrationWarning = $("migration-warning");
+attachCopy($("migration-command"), "AWS sign-in command");
+bindDismissal(migrationWarning);
+$("review-warning").onclick = () => migrationWarning.showModal();
+function showMigrationWarning(job) {
+  const warning = job.migrationWarning;
+  $("review-warning").hidden = !job.running || !warning;
+  if (!job.running || !warning) {
+    if (migrationWarning.open) migrationWarning.close();
+    return;
+  }
+  if (migrationWarning.dataset.warning === warning.id) return;
+  const repeated = migrationWarning.open;
+  hiddenRunningJob = null;
+  $("activity").hidden = false;
+  $("show-activity").hidden = true;
+  migrationWarning.dataset.warning = warning.id;
+  $("migration-login").hidden = warning.reason !== "sso";
+  $("migration-cause").textContent = {
+    sso: "Your AWS SSO session has expired or is invalid.",
+    credentials: "AWS credentials could not be verified. Refresh them on the computer running Photo Copy.",
+    connection: "Photo Copy could not reach AWS. Check the network connection and retry when AWS is available.",
+  }[warning.reason];
+  $("migration-response").textContent = repeated ? "Migration is still paused. Check AWS access and try again." : "";
+  if (!repeated) migrationWarning.showModal();
+}
+async function answerMigrationWarning(action) {
+  if (action === "stop" && !window.confirm("Stop migration and discard the remaining queue? Completed uploads stay in place.")) return;
+  const retry = $("migration-retry"), stop = $("migration-abort");
+  retry.disabled = stop.disabled = true;
+  const warning = migrationWarning.dataset.warning;
+  try {
+    await api("migrations/control", { job: currentJob.id, warning, action });
+    await status();
+  } catch (error) {
+    if (migrationWarning.dataset.warning === warning) $("migration-response").textContent = error.message;
+  } finally {
+    retry.disabled = stop.disabled = false;
+  }
+}
+$("migration-retry").onclick = () => answerMigrationWarning("retry");
+$("migration-abort").onclick = () => answerMigrationWarning("stop");
+
 for (const command of ["pause", "stop", "continue"]) {
   $(command + "-migration").onclick = () => action(async () => {
     const job = currentJob.id;
@@ -1385,6 +1429,7 @@ async function status() {
   renderActivity(s.job);
   if (busy && !Number($("poll").value) && timer == null) schedule();
   showDuplicate(s.job.duplicate);
+  showMigrationWarning(s.job);
   await loadSources(s.takeoutDirectory);
   if (request !== statusRequest) return;
   if (!viewKey) {

@@ -179,9 +179,9 @@ func (a *App) Handler(host string) http.Handler {
 		writeJSON(w, j.MigratingIDs)
 	})
 	mux.HandleFunc("POST /api/migrations/control", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Job, Action string }
+		var body struct{ Job, Action, Warning string }
 		if decode(w, r, &body) {
-			accepted(w, a.controlMigration(body.Job, body.Action))
+			accepted(w, a.controlMigration(body.Job, body.Action, body.Warning))
 		}
 	})
 	mux.HandleFunc("POST /api/migrations/discard", func(w http.ResponseWriter, r *http.Request) {

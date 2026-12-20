@@ -19,9 +19,10 @@ import (
 // Job reports a workspace operation. Log pages are fetched separately so that
 // polling status never transfers a whole import transcript.
 type Job struct {
-	Request      string `json:"request,omitempty"`
-	Interruption string `json:"interruption,omitempty"`
-	Remaining    int    `json:"remaining,omitempty"`
+	MigrationWarning *migrationWarning `json:"migrationWarning,omitempty"`
+	Request          string            `json:"request,omitempty"`
+	Interruption     string            `json:"interruption,omitempty"`
+	Remaining        int               `json:"remaining,omitempty"`
 	// MigratingIDs includes the active file and all files still queued.
 	MigratingIDs []string         `json:"migratingIds,omitempty"`
 	MigratingID  string           `json:"migratingId,omitempty"`
@@ -178,6 +179,8 @@ func (a *App) startLocked(kind string, migratingIDs []string, fn func(context.Co
 		a.jobMu.Lock()
 		defer a.jobMu.Unlock()
 		a.job.Running = false
+		a.job.MigrationWarning = nil
+		a.migrationAnswer = nil
 		a.job.Request = ""
 		a.job.MigratingID = ""
 		a.job.MigratingIDs = nil

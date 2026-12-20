@@ -321,8 +321,8 @@ type pausedMigration struct {
 
 func (c *pausedMigration) Ensure(ctx context.Context, asset Asset, file *os.File) error {
 	switch asset.Name {
-	case "timeout.png":
-		return context.DeadlineExceeded
+	case "invalid.png":
+		return fmt.Errorf("object checksum mismatch")
 	case "first.png", "last.png":
 		select {
 		case c.waiting <- struct{}{}:
@@ -341,7 +341,7 @@ func (c *pausedMigration) Ensure(ctx context.Context, asset Asset, file *os.File
 func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 	c := &pausedMigration{fakeCloud: newFake(), waiting: make(chan struct{}), resume: make(chan struct{})}
 	app := openTest(t, c)
-	names := []string{"first.png", "timeout.png", "last.png"}
+	names := []string{"first.png", "invalid.png", "last.png"}
 	var ids []string
 	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(app.root.Name(), name), []byte(name), 0600); err != nil {

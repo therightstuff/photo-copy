@@ -38,6 +38,7 @@
             </label>
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
+          <button type="button" id="review-warning" hidden>Review migration warning</button>
           <button type="button" id="resume-paused" hidden>Review paused migration</button>
           <div class="inline" id="migration-controls" hidden>
             <button type="button" class="secondary" id="pause-migration">Pause after current item</button>
@@ -566,6 +567,22 @@
         <button type="button" class="secondary dialog-close" id="close-history" aria-label="Close" title="Close">×</button>
       </div>
       <div id="history-list"></div>
+    </dialog>
+    <dialog id="migration-warning" role="alertdialog" aria-labelledby="migration-warning-title" aria-describedby="migration-cause migration-recovery">
+      <div class="section-head">
+        <h2 id="migration-warning-title">Migration paused</h2>
+        <button type="button" class="secondary dialog-close" aria-label="Close" title="Close and keep migration paused">×</button>
+      </div>
+      <p id="migration-cause"></p>
+      <p id="migration-login">On the computer running Photo Copy, sign in with the same AWS profile.
+        <span class="copy-value"><code id="migration-command">aws sso login</code></span>
+      </p>
+      <p id="migration-recovery">Retry continues from this step. Stopping discards the remaining queue. Completed uploads stay in place.</p>
+      <p id="migration-response" role="alert" class="error"></p>
+      <div class="inline dialog-actions">
+        <button type="button" id="migration-retry" autofocus>Retry and continue</button>
+        <button type="button" id="migration-abort" class="secondary">Stop</button>
+      </div>
     </dialog>
     <dialog id="resume-migration" aria-labelledby="resume-title">
       <div class="section-head">

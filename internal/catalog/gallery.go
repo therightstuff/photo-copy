@@ -208,7 +208,7 @@ func galleryData(row record, i Item) (string, Asset, error) {
 	return string(data), old, err
 }
 
-func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, payload string, previews func(record)) error {
+func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, payload string, previews func(record) error) error {
 	i := *item
 	if !validID(i.ID) || i.Revision == "" {
 		return fmt.Errorf("invalid gallery ID or revision")
@@ -299,7 +299,9 @@ func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, 
 	row["browsePK"] = strAttr(state)
 	row["browseSK"] = strAttr(i.Date.UTC().Format("2006-01-02T15:04:05.000000000Z") + "#" + i.ID)
 	if previews != nil {
-		previews(row)
+		if err := previews(row); err != nil {
+			return err
+		}
 	}
 	return c.commitGallery(ctx, i, old, row)
 }

@@ -56,6 +56,9 @@ type App struct {
 	onDuplicate func() // Optional notification after publishing a prompt.
 	logTail     []byte
 	wg          sync.WaitGroup
+
+	migrationAnswer    chan string
+	onMigrationWarning func() // Optional notification after publishing a warning.
 }
 
 // Open creates a local application. Cloud can be nil for offline organization.
@@ -488,21 +491,11 @@ func (a *App) migrate(ids []string, resume string) error {
 	return a.startLocked("Migrate selection", ids, func(ctx context.Context) error {
 		log := a.activityLogger()
 		batch := log.Batch("[catalog] Migration", len(ids))
-		if c, ok := a.cloudClient().(*AWSCloud); ok {
-			a.setPhase(fmt.Sprintf("Validating cloud catalog before migration [0/%d] · %s", len(ids), batch.Counts()))
-			a.progress(0, len(ids))
-			if c.version == 2 {
-				if err := c.ValidateCatalog(ctx); err != nil {
-					return err
-				}
-			} else if err := c.checkFormat(ctx); err != nil {
-				return err
-			}
-		}
+		cloud, validate := a.cloudClient().(*AWSCloud)
 		a.setPhase("Migrating selected files")
 		a.progress(0, len(ids))
 		defer a.batchSummary(batch)
-		for n := 0; ; n++ {
+		for n := 0; ; {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -527,6 +520,27 @@ func (a *App) migrate(ids []string, resume string) error {
 				}
 				break
 			}
+			if validate {
+				a.jobMu.Unlock()
+				a.setPhase(fmt.Sprintf("Validating cloud catalog before migration [0/%d] · %s", len(ids), batch.Counts()))
+				a.progress(0, len(ids))
+				var err error
+				if cloud.version == 2 {
+					err = cloud.ValidateCatalog(ctx)
+				} else {
+					err = cloud.checkFormat(ctx)
+				}
+				if err != nil {
+					if a.pauseForCloud(ctx, err, batch) {
+						continue
+					}
+					return err
+				}
+				validate = false
+				a.setPhase("Migrating selected files")
+				a.progress(0, len(ids))
+				continue
+			}
 			id := ids[n]
 			a.job.MigratingID = id
 			a.job.MigratingIDs = ids[n:]
@@ -538,6 +552,9 @@ func (a *App) migrate(ids []string, resume string) error {
 				return err
 			}
 			err = a.migrateOne(ctx, &item, batch)
+			if err != nil && a.pauseForCloud(ctx, err, batch) {
+				continue
+			}
 			item.Error = ""
 			if err != nil {
 				item.Error = err.Error()
@@ -548,6 +565,7 @@ func (a *App) migrate(ids []string, resume string) error {
 			if err := a.checkpointFile(ctx, item, err, batch); err != nil {
 				return err
 			}
+			n++
 		}
 		if batch.Failed > 0 {
 			return fmt.Errorf("%d items failed; their errors are shown in the catalog. Retry the selection after fixing them", batch.Failed)
@@ -637,18 +655,22 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch) 
 				payload = ""
 			}
 		}
-		err = gallery.saveGallery(ctx, item, verified, payload, func(row record) {
+		err = gallery.saveGallery(ctx, item, verified, payload, func(row record) error {
 			if len(outstanding(row)) == 0 {
-				return
+				return nil
 			}
 			batch.Step("generating previews")
 			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil); previewErr != nil {
+				if migrationBlocker(previewErr) != "" {
+					return previewErr
+				}
 				a.jobMu.Lock()
 				a.job.Warnings++
 				batch.Warnings++
 				a.jobMu.Unlock()
 				a.activityLogger().Warn("[catalog] Gallery previews incomplete for %q: %v. Run Backfill gallery previews to retry.", item.Name, previewErr)
 			}
+			return nil
 		})
 	} else {
 		err = a.cloudClient().Save(ctx, item.Asset, item.CloudRevision)

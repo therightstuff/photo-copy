@@ -747,6 +747,16 @@ local source records. Preserve your workspace and original exports.
 
 ### Pause, stop or resume a migration
 
+If AWS credentials expire or the connection fails, **Migration paused** keeps
+the current item and the rest of the queue pending. Restore the connection
+or refresh credentials on the computer running Photo Copy. For AWS SSO,
+run `aws sso login` with the same profile. Choose **Retry and continue** to
+retry the interrupted check or file. If access still fails, the warning
+returns. Closing the warning keeps the queue paused. Choose **Review migration
+warning** in Activity to reopen it. **Stop** asks before discarding the unfinished queue and keeps
+completed uploads. Closing the app while waiting leaves the queue resumable.
+File-specific errors still appear in Activity and allow later files to run.
+
 In **Activity**, choose **Pause after current item** to keep the unfinished
 queue or **Stop after current item** to discard it after confirmation. Both
 wait for the current attempt to finish and save its result, including any

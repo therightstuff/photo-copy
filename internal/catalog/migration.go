@@ -155,11 +155,24 @@ func (s *Store) pendingMigrations(ctx context.Context) ([]resumeBatch, error) {
 	return batches, nil
 }
 
-func (a *App) controlMigration(jobID, action string) error {
+func (a *App) controlMigration(jobID, action, warning string) error {
 	a.jobMu.Lock()
 	defer a.jobMu.Unlock()
 	if a.job.ID != jobID || !a.job.Running || len(a.job.MigratingIDs) == 0 {
 		return fmt.Errorf("migration is no longer running")
+	}
+	if prompt := a.job.MigrationWarning; prompt != nil || warning != "" {
+		if prompt == nil || prompt.ID != warning || (action != "retry" && action != "stop") {
+			return fmt.Errorf("migration warning has changed; check Activity")
+		}
+		if action == "stop" {
+			a.job.Request = "stop"
+			a.job.MigratingIDs = nil
+		}
+		a.job.MigrationWarning = nil
+		a.migrationAnswer <- action
+		a.migrationAnswer = nil
+		return nil
 	}
 	switch action {
 	case "pause", "stop":

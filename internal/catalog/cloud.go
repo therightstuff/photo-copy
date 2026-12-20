@@ -59,6 +59,7 @@ func NewDestinationCloud(ctx context.Context, o Options, profile string) (*AWSCl
 
 // AWSCloud uses the host's standard AWS credential chain, including SSO profiles.
 type AWSCloud struct {
+	credentials            *aws.CredentialsCache
 	identityClient         *sts.Client
 	roles                  *iam.Client
 	backups                *backup.Client
@@ -77,7 +78,9 @@ func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile st
 		return nil, err
 	}
 	sc := s3.NewFromConfig(cfg)
+	cache, _ := cfg.Credentials.(*aws.CredentialsCache)
 	return &AWSCloud{
+		credentials:    cache,
 		identityClient: sts.NewFromConfig(cfg),
 		roles:          iam.NewFromConfig(cfg),
 		backups:        backup.NewFromConfig(cfg),
