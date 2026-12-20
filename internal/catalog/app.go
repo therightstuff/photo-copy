@@ -481,17 +481,18 @@ func (a *App) migrate(ids []string, resume string) error {
 		}
 	}
 	batchID := revision()
-	names, err := a.store.queueMigration(a.ctx, ids, resume, batchID)
+	names, totalBytes, err := a.store.queueMigration(a.ctx, ids, resume, batchID)
 	if err != nil {
 		a.gate.Unlock()
 		return fmt.Errorf("saving migration queue: %w", err)
 	}
 	a.changes.clear()
 	ids = slices.Clone(ids)
-	return a.startLocked("Migrate selection", ids, func(ctx context.Context) error {
+	return a.startLocked("Migrate selection", ids, totalBytes, func(ctx context.Context) error {
 		log := a.activityLogger()
 		batch := log.Batch("[catalog] Migration", len(ids))
 		cloud, validate := a.cloudClient().(*AWSCloud)
+		var settings previewSettings
 		a.setPhase("Migrating selected files")
 		a.progress(0, len(ids))
 		defer a.batchSummary(batch)
@@ -527,6 +528,9 @@ func (a *App) migrate(ids []string, resume string) error {
 				var err error
 				if cloud.version == 2 {
 					err = cloud.ValidateCatalog(ctx)
+					if err == nil {
+						settings, _, err = a.readPreviewSettings(ctx, cloud)
+					}
 				} else {
 					err = cloud.checkFormat(ctx)
 				}
@@ -551,7 +555,7 @@ func (a *App) migrate(ids []string, resume string) error {
 				batch.End(err)
 				return err
 			}
-			err = a.migrateOne(ctx, &item, batch)
+			err = a.migrateOne(ctx, &item, batch, settings)
 			if err != nil && a.pauseForCloud(ctx, err, batch) {
 				continue
 			}
@@ -596,7 +600,7 @@ func (a *App) checkpointFile(ctx context.Context, item Item, fileErr error, batc
 	return nil
 }
 
-func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch) error {
+func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, settings previewSettings) error {
 	if item.Size <= 0 {
 		return fmt.Errorf("empty media cannot be migrated")
 	}
@@ -660,7 +664,7 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch) 
 				return nil
 			}
 			batch.Step("generating previews")
-			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil); previewErr != nil {
+			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil, settings); previewErr != nil {
 				if migrationBlocker(previewErr) != "" {
 					return previewErr
 				}

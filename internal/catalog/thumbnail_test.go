@@ -41,6 +41,8 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	mediaKey := prefix + "media/" + id
 	thumbKey := prefix + "thumbnails/v1/" + id + "/"
 	objects := map[string][]byte{mediaKey: original.Bytes()}
+	configKey := prefix + "configuration/thumbnails.json"
+	objects[configKey] = []byte(`{"thumbnailSize":320,"thumbnailQuality":100,"previewSize":1280,"previewQuality":100}`)
 	var row map[string]json.RawMessage
 	var mu sync.Mutex
 	var puts, reads, writes int
@@ -53,6 +55,23 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		key := r.URL.Path
+		if key == configKey {
+			if r.Method == "PUT" {
+				if r.Header.Get("If-Match") != `"current"` {
+					w.WriteHeader(412)
+					return
+				}
+				data, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				objects[key] = data
+				return
+			}
+			w.Header().Set("ETag", `"current"`)
+			_, _ = w.Write(objects[key])
+			return
+		}
 		switch r.Method {
 		case "HEAD":
 			if key != mediaKey {
@@ -208,13 +227,19 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			t.Fatalf("bad status %v", m)
 		}
 	}
-	if !onlyItem(t, app).Migrated || puts != 2 || reads != 3 || writes != 1 {
+	if app.jobState().MigrationBytes != int64(original.Len()) || !onlyItem(t, app).Migrated || puts != 2 || reads != 3 || writes != 1 {
 		t.Fatalf("migration: %+v %s", app.jobState(), row["thumbnails"])
 	}
 	check("320", 160, 320)
 	check("1280", 480, 960)
 	const host = "127.0.0.1:8787"
 	handler := app.Handler(host)
+	sample := request(handler, "POST", "/api/previews/sample", host, "http://"+host, "", fmt.Sprintf(`{"ids":[%q],"settings":{"thumbnailSize":320,"thumbnailQuality":100,"previewSize":1280,"previewQuality":100}}`, id))
+	var measured struct{ Count, Thumbnail, Preview int }
+	if err = json.Unmarshal(sample.Body.Bytes(), &measured); err != nil || measured.Count != 1 || measured.Thumbnail != len(objects[thumbKey+"320.webp"]) || measured.Preview != len(objects[thumbKey+"1280.webp"]) {
+		t.Fatalf("sample: %s", sample.Body.String())
+	}
+
 	activity := func() string {
 		job := app.jobState()
 		resp := request(handler, "GET", "/api/activity/"+job.ID+"/1", host, "", "", "")
@@ -327,6 +352,12 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 		legacy = bytes.ReplaceAll(legacy, []byte(fmt.Sprintf("%x", sha256.Sum256(data))), []byte(fmt.Sprintf("%x", sha256.Sum256(bad))))
 		broken[key] = bad
 	}
+	mu.Unlock()
+	settingsResp := request(handler, "POST", "/api/previews/settings", host, "http://"+host, "", `{"etag":"\"current\"","settings":{"thumbnailSize":256,"thumbnailQuality":65,"previewSize":1024,"previewQuality":75}}`)
+	mu.Lock()
+	if settingsResp.Code != 200 {
+		t.Fatal(settingsResp.Body.String())
+	}
 	downsampling = true
 	sizes := map[string]int{}
 	for _, width := range []string{"320", "1280"} {
@@ -389,8 +420,27 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	if app.jobState().Error != "" || writes != 5 || puts != 9 {
 		t.Fatalf("repair failed: %+v %s", app.jobState(), activity())
 	}
-	check("320", 160, 320)
+	check("320", 128, 256)
 	check("1280", 480, 960)
+	// A second profile must start from the verified local photo, even if the
+	// current WebP decodes. Compare the bytes to a direct encode of the photo.
+	mu.Unlock()
+	settingsResp = request(handler, "POST", "/api/previews/settings", host, "http://"+host, "", `{"etag":"\"current\"","settings":{"thumbnailSize":128,"thumbnailQuality":55,"previewSize":640,"previewQuality":60}}`)
+	mu.Lock()
+	if settingsResp.Code != 200 {
+		t.Fatal(settingsResp.Body.String())
+	}
+	run(body, 202)
+	if app.jobState().Error != "" || writes != 6 || puts != 11 {
+		t.Fatalf("second profile: %+v", app.jobState())
+	}
+	check("320", 64, 128)
+	check("1280", 320, 640)
+	expected, _, err := (rendition{128, 55}).encode(t.Context(), img)
+	if err != nil || !bytes.Equal(expected, objects[thumbKey+"320.webp"]) {
+		t.Fatal("grid was not encoded directly from the original")
+	}
+
 }
 
 func TestPreviewSourceIntegrity(t *testing.T) {
@@ -405,11 +455,11 @@ func TestPreviewSourceIntegrity(t *testing.T) {
 	c := &AWSCloud{}
 	row := record{}
 	a := Asset{Name: "x.jpg", ID: fmt.Sprintf("%x", sha256.Sum256([]byte("initial"))), Size: 7}
-	if err = c.generatePreviews(t.Context(), row, a, f, nil); err == nil || !strings.Contains(err.Error(), "verification") || len(row) != 0 {
+	if err = c.generatePreviews(t.Context(), row, a, f, nil, defaultPreviews()); err == nil || !strings.Contains(err.Error(), "verification") || len(row) != 0 {
 		t.Fatalf("accepted changed file %v %+v", err, row)
 	}
 	a.Size = 64<<20 + 1
-	if err = c.generatePreviews(t.Context(), row, a, nil, nil); err == nil || !strings.Contains(err.Error(), "64 MiB") {
+	if err = c.generatePreviews(t.Context(), row, a, nil, nil, defaultPreviews()); err == nil || !strings.Contains(err.Error(), "64 MiB") {
 		t.Fatal(err)
 	}
 }

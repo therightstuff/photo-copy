@@ -23,6 +23,8 @@ type Job struct {
 	Request          string            `json:"request,omitempty"`
 	Interruption     string            `json:"interruption,omitempty"`
 	Remaining        int               `json:"remaining,omitempty"`
+	// MigrationBytes is the original size of the full queue for this run.
+	MigrationBytes int64 `json:"migrationBytes,omitempty"`
 	// MigratingIDs includes the active file and all files still queued.
 	MigratingIDs []string         `json:"migratingIds,omitempty"`
 	MigratingID  string           `json:"migratingId,omitempty"`
@@ -142,16 +144,16 @@ func (a *App) start(kind string, fn func(context.Context) error) error {
 	if !a.gate.TryLock() {
 		return fmt.Errorf("another operation is running")
 	}
-	return a.startLocked(kind, nil, fn)
+	return a.startLocked(kind, nil, 0, fn)
 }
 
 // startLocked transfers ownership of the operation gate to the job.
-func (a *App) startLocked(kind string, migratingIDs []string, fn func(context.Context) error) error {
+func (a *App) startLocked(kind string, migratingIDs []string, migrationBytes int64, fn func(context.Context) error) error {
 	now := time.Now().UTC()
 	a.jobMu.Lock()
 	a.job = Job{
 		ID: fmt.Sprintf("%020d-%s", now.UnixNano(), revision()), Started: now, Kind: kind, Running: true,
-		MigratingIDs: migratingIDs, Total: len(migratingIDs),
+		MigratingIDs: migratingIDs, MigrationBytes: migrationBytes, Total: len(migratingIDs),
 	}
 	a.jobMu.Unlock()
 	a.wg.Add(1)

@@ -23,6 +23,11 @@ func TestGalleryMigration(t *testing.T) {
 		if r.Method == "HEAD" {
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/configuration/thumbnails.json") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, "<Error><Code>NoSuchKey</Code></Error>")
+			return
+		}
 		if r.Method == "GET" {
 			reads.Add(1)
 			_, _ = fmt.Fprint(w, "synthetic media")

@@ -92,6 +92,9 @@ func (p posterInstaller) install(ctx context.Context) error {
 }
 
 func (a *App) previewRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/previews/sample", a.previewSample)
+	mux.HandleFunc("GET /api/previews/settings", a.previewSettingsHTTP)
+	mux.HandleFunc("POST /api/previews/settings", a.previewSettingsHTTP)
 	mux.HandleFunc("POST /api/previews/downsample", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			IDs []string `json:"ids"`

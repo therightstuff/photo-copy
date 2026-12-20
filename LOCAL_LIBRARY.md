@@ -326,7 +326,8 @@ rehearsal.
 
 **Gallery previews for new and existing items**
 
-1. Grant Photo Copy GetObject and PutObject for both sizes under
+1. Grant Photo Copy GetObject and PutObject for
+   `<prefix>/<library>/configuration/thumbnails.json` and both sizes under
    `<prefix>/<library>/thumbnails/v1/<media-id>/` as shown in the
    [v2 policy example](infra/catalog-v2-policy.example.json). Give the gallery
    read access to these private objects. Existing media-only permissions
@@ -339,7 +340,7 @@ rehearsal.
    computer running Photo Copy and restart the app with FFmpeg on PATH.
    Photos need no external tool. Still images are limited to 64 MiB and
    50 million pixels for preview generation.
-3. New v2 migrations generate 320 and 1280 pixel WebP files, preserving
+3. New v2 migrations default to 256 and 1024 pixel WebP files, preserving
    aspect ratio without enlarging small images. The app tries a video frame
    at one second, then the first frame. It verifies each uploaded file by
    SHA-256 before publishing its dimensions and ready status. A failed
@@ -372,18 +373,39 @@ and the active credentials once connected. The check verifies sign-in only.
 Configure the **S3 bucket** first, then the **DynamoDB table**. Connected
 workspaces display their saved destination in these sections.
 
+**Choose gallery thumbnail settings**
+
+In a connected v2 library, open **Gallery thumbnails** above **Browse & organize**.
+Choose the longest edge and WebP quality for grid thumbnails (96–320 px)
+and viewer previews (400–1280 px). Quality 100 uses lossless WebP.
+The recommended defaults are 256 px at quality 65 and 1024 px at quality 75.
+The existing gallery keys `320.webp` and `1280.webp` stay fixed for compatibility.
+DynamoDB records actual dimensions.
+
+The estimate covers the active migration, otherwise the selection or all
+matching items across pages. It models two previews per item using 4∶3
+images and a rough quality-dependent byte rate. **Test on local photos**
+encodes up to five verified local photos sampled from the selection or current
+page, without uploading. It uses their measured average instead. Video posters,
+small originals and image complexity can change actual storage.
+
+**Save to S3** stores both size and quality choices in the library's
+`configuration/thumbnails.json`. If S3 reports a missing file, the recommended
+defaults apply. If S3 hides a missing file behind AccessDenied, grant read and
+write access to this key and save once to create it. Creation won't replace an
+existing configuration. Reload settings before retrying a conflicting change.
+Migration, backfill and downsampling read the configuration at job start.
+Saving settings never rewrites existing thumbnails.
+
 **Reduce existing thumbnail sizes after migration**
 
 In **Browse & organize**, select migrated items or use **Select all matching items**.
 Choose **Downsample thumbnails** and confirm. This clears undo and redo history.
-The job downloads ready previews from S3 and recompresses them as lossy WebP
-at quality 75 for 320 px and 80 for 1280 px. Dimensions stay the same. It skips
-unmigrated items, missing previews, previously optimized files and replacements
-that would not shrink. If a preview matches its catalog checksum but cannot
-be decoded, the job tries to rebuild it from a verified local original. Restore
-the local copy if necessary and run **Downsample thumbnails** again. The job
-never downloads or changes originals. Migration and backfill fully decode
-new lossless WebP files before uploading them.
+Only smaller replacements are published. The job skips matching settings and
+unmigrated items. It can resize an existing lossless preview. To avoid repeated
+lossy compression it uses verified local originals for previously compressed
+or unreadable previews. Restore missing local copies before retrying. This
+action never downloads or changes originals.
 
 Check **Activity** for the reduction in current preview bytes. If interrupted,
 repeat the selection and run the action again to reconcile any uploaded previews.
@@ -538,8 +560,7 @@ Both entry points support this:
   **Review storage setup**.
   Review the account, name and costs, then choose **Create & configure storage**.
   An offline workspace connects without a restart after setup succeeds.
-  Expand **Storage setup** to reveal its controls; a configured library keeps
-  this optional workflow collapsed.
+  **Storage setup** starts expanded on page load. Collapse it manually if desired.
 
 Creation explicitly selects the host's shared AWS profile named `default`, rather than an alternate `AWS_PROFILE` or ambient access-key fallback.
 The selected profile's own credential-source and role settings are honored. Static keys,
@@ -673,8 +694,8 @@ Runtime permissions, restricted to your table and dedicated object prefix:
 
 - S3: `s3:PutObject`, `s3:GetObject`, `s3:AbortMultipartUpload`. HeadObject uses
   `s3:GetObject`. No bucket-list permission is needed: if S3 hides a missing key
-  behind AccessDenied, the app attempts conditional creation (`If-None-Match: *`)
-  and verifies the result. Existing objects cannot be overwritten.
+  behind AccessDenied, the media uploader attempts conditional creation (`If-None-Match: *`)
+  and verifies the result. Existing originals cannot be overwritten.
 - DynamoDB: `dynamodb:Query`, `dynamodb:GetItem`, `dynamodb:PutItem`. Restrict
   `dynamodb:LeadingKeys` to `LIBRARY#personal` where practical.
 The setup preset uses SSE-S3; its checker does not accept a customer-managed

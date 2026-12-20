@@ -58,9 +58,9 @@ func (r *previewReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File, progress *previewProgress) error {
+func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File, progress *previewProgress, settings previewSettings) error {
 	return c.withPreviewSource(ctx, asset, local, progress, func(img image.Image, err error) error {
-		return c.renderPreviews(ctx, row, asset, img, err, progress)
+		return c.renderPreviews(ctx, row, asset, img, err, progress, settings)
 	})
 }
 
@@ -143,9 +143,13 @@ func (a *App) BackfillPreviews() error {
 			log.Error("[catalog] Gallery validation failed: %v", err)
 			return err
 		}
+		settings, _, err := a.readPreviewSettings(ctx, c)
+		if err != nil {
+			return err
+		}
 		batch := log.Batch("[catalog] Gallery previews", 0)
 		progress.step("Scanning gallery for missing or retryable previews")
-		err := c.listRecords(ctx, func(asset Asset, row record) error {
+		err = c.listRecords(ctx, func(asset Asset, row record) error {
 			if !a.validAsset(asset) || asset.Size == 0 {
 				return errors.New("invalid gallery asset")
 			}
@@ -159,7 +163,7 @@ func (a *App) BackfillPreviews() error {
 				return nil
 			}
 			progress.step("Preparing %s px", strings.Join(widths, " and "))
-			err := a.backfillOne(ctx, c, asset, row, progress)
+			err := a.backfillOne(ctx, c, asset, row, progress, settings)
 			if err != nil {
 				if ctx.Err() != nil {
 					batch.End(ctx.Err())
@@ -212,7 +216,7 @@ func (a *App) localPreviewSource(ctx context.Context, local Item, asset Asset, p
 	return nil, ctx.Err()
 }
 
-func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress) error {
+func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress, settings previewSettings) error {
 	local, err := a.store.Get(asset.ID)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -228,7 +232,7 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 	if m, ok := before.(*dt.AttributeValueMemberM); ok {
 		before = &dt.AttributeValueMemberM{Value: maps.Clone(m.Value)}
 	}
-	previewErr := c.generatePreviews(ctx, row, asset, source, progress)
+	previewErr := c.generatePreviews(ctx, row, asset, source, progress, settings)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

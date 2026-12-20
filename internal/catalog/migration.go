@@ -36,7 +36,8 @@ type resumeBatch struct {
 
 // Validate and persist the whole selection before the first cloud request.
 // A new batch ID invalidates stale prompts, even if the retry fails immediately.
-func (s *Store) queueMigration(ctx context.Context, ids []string, resume, batch string) ([]string, error) {
+func (s *Store) queueMigration(ctx context.Context, ids []string, resume, batch string) ([]string, int64, error) {
+	var totalBytes int64
 	started := time.Now().UTC()
 	names := make([]string, len(ids))
 	err := s.db.Update(func(tx *bolt.Tx) error {
@@ -59,6 +60,7 @@ func (s *Store) queueMigration(ctx context.Context, ids []string, resume, batch 
 				return fmt.Errorf("restore trashed items before migrating")
 			}
 			names[n] = item.Name
+			totalBytes += item.Size
 			if resume != "" {
 				var old pendingUpload
 				if err := json.Unmarshal(queue.Get(key), &old); err != nil || old.Batch != resume || old.Revision != item.Revision || item.Conflict {
@@ -76,7 +78,7 @@ func (s *Store) queueMigration(ctx context.Context, ids []string, resume, batch 
 		}
 		return ctx.Err()
 	})
-	return names, err
+	return names, totalBytes, err
 }
 
 // Update the queue in the same transaction as the local item checkpoint.

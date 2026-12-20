@@ -122,6 +122,9 @@ class MockAWS:
             def do_GET(self):
                 parsed = urlsplit(self.path)
                 bucket = parsed.path.strip('/')
+                if parsed.path.endswith('/configuration/thumbnails.json'):
+                    self.respond('<Error><Code>NoSuchKey</Code></Error>', code=404)
+                    return
                 responses = {
                     'publicAccessBlock': '<PublicAccessBlockConfiguration><BlockPublicAcls>true</BlockPublicAcls><IgnorePublicAcls>true</IgnorePublicAcls><BlockPublicPolicy>true</BlockPublicPolicy><RestrictPublicBuckets>true</RestrictPublicBuckets></PublicAccessBlockConfiguration>',
                     'ownershipControls': '<OwnershipControls><Rule><ObjectOwnership>BucketOwnerEnforced</ObjectOwnership></Rule></OwnershipControls>',

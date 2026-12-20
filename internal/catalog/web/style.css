@@ -1348,3 +1348,35 @@ button.copy-button:hover, button.icon-button:hover, button.copy-button.copied {
   background: #e5f2ec;
   color: var(--accent);
 }
+
+#preview-panel[hidden] { display: none; }
+#preview-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  border: 0;
+  padding: 0;
+  gap: 14px;
+  margin: 16px 0;
+}
+#preview-fields input { width: 100%; }
+#preview-estimate {
+  background: #edf5f1;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+#preview-estimate strong { display: block; color: var(--accent); }
+#preview-feedback { font-size: .88rem; }
+.page-header:has(#job-details[open]) {
+  max-height: none;
+  overflow: visible;
+}
+.page-header:has(#job-details[open]) header { padding-block: 14px; }
+#job-log .activity-log { height: clamp(85px, 13vh, 160px); }
+#job-log .log-pagination { margin-bottom: 4px; }
+@media (min-width: 901px) {
+  #job-log { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-items: center; }
+  #job-log .activity-log { grid-column: 1 / -1; margin: 0; }
+  #job-log .log-pagination { width: 340px; grid-row: 1; grid-column: 2; }
+}

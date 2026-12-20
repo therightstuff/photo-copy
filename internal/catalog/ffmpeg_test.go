@@ -99,7 +99,7 @@ func TestVideoPosterFallback(t *testing.T) {
 	defer func() { _ = f.Close() }()
 	row := record{}
 	cloud := &AWSCloud{}
-	if err = cloud.generatePreviews(t.Context(), row, Asset{Name: "clip.mp4", Size: 500}, nil, nil); !errors.Is(err, errPosterTool) {
+	if err = cloud.generatePreviews(t.Context(), row, Asset{Name: "clip.mp4", Size: 500}, nil, nil, defaultPreviews()); !errors.Is(err, errPosterTool) {
 		t.Fatal(err)
 	}
 	for _, width := range []string{"320", "1280"} {

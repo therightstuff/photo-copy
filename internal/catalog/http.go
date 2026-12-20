@@ -603,6 +603,10 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		items = duplicateAlbums(items, payloads, source, album, albums)
 		matched = len(items)
 	}
+	var matchedBytes int64
+	for _, item := range items {
+		matchedBytes += item.Size
+	}
 	if capture {
 		writeJSON(w, a.selections.capture(items))
 		return
@@ -629,7 +633,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		albumNames = append(albumNames, name)
 	}
 	slices.SortFunc(albumNames, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-	writeJSON(w, map[string]any{"albums": albumNames, "duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
+	writeJSON(w, map[string]any{"albums": albumNames, "duplicateHashes": duplicateHashes, "cleanImport": clean, "changes": a.changes.options(), "items": items, "tags": ts, "categories": cs, "workspaceTotal": workspaceTotal, "total": total, "matched": matched, "matchedBytes": matchedBytes, "firstYear": firstYear, "lastYear": lastYear, "migrated": migrated, "dirty": dirty, "offset": offset, "limit": limit})
 }
 
 func isVideo(name string) bool {

@@ -944,8 +944,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       assert.equal(copied, expected, label);
     }
     assert.equal($("storage-panel").hidden, false);
-    $("storage-disclosure").querySelector("summary").click();
-    assert.equal($("storage-disclosure").open, true);
+    assert.equal($("storage-disclosure").open, true, "storage starts expanded");
     assert($("bucket-requirements").textContent.includes("ACLs disabled"));
     assert.deepEqual(Array.from($("storage-disclosure").querySelectorAll("h2, h3"), el => el.textContent),
       ["S3 bucket", "DynamoDB table", "s3-photo-gallery API settings", "Backups"]);
@@ -1036,6 +1035,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("gallery-setup").hidden, !gallery);
     assert.equal($("backfill").hidden, !gallery);
     assert.equal($("downsample").hidden, !gallery);
+    assert.equal($("preview-panel").hidden, !gallery);
     if (gallery) {
       const fetchBefore = window.fetch;
       const confirmBefore = window.confirm;
@@ -1052,10 +1052,21 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       await until(() => $("install-ffmpeg").dataset.installer === "Homebrew", "Mac installer offer");
       assert(!$("poster-tools").hidden && !$("install-ffmpeg").hidden);
       window.confirm = () => false;
+      await until(() => $("preview-feedback").textContent.includes("recommended defaults"), "read thumbnail configuration");
       assert($("downsample").disabled);
       window.eval(`installSnapshot({ token: "all-previews", undoLimit: 1280,
         rows: Array.from({length: 1000}, (_, i) => ({id: i.toString(16).padStart(64, "0")})) });
         selected.delete("0".repeat(64)); selectionState()`);
+      assert(!$("downsample").disabled);
+      const estimate = $("preview-estimate").textContent;
+      assert(estimate.includes("999 selected items"));
+      const size = $("preview-settings").elements.namedItem("previewSize");
+      size.value = "800";
+      size.dispatchEvent(new window.Event("input", {bubbles:true}));
+      assert.notEqual($("preview-estimate").textContent, estimate);
+      assert($("downsample").disabled);
+      $("preview-defaults").click();
+      assert.equal(size.value, "1024");
       assert(!$("downsample").disabled);
       await $("downsample").onclick();
       assert.deepEqual(actions, []);

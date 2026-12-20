@@ -14,6 +14,7 @@
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
       "Resource": [
+        "arn:aws:s3:::YOUR-BUCKET/photo-copy/personal/configuration/thumbnails.json",
         "arn:aws:s3:::YOUR-BUCKET/photo-copy/personal/thumbnails/v1/*/320.webp",
         "arn:aws:s3:::YOUR-BUCKET/photo-copy/personal/thumbnails/v1/*/1280.webp"
       ]

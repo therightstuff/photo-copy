@@ -309,7 +309,7 @@ function selectionState() {
   duplicates.textContent = linked && selection.length > 2
     ? "Remove duplicate links" : changeLabels[duplicates.dataset.action];
   $("labels").disabled = busy || !selected.size;
-  $("downsample").disabled = busy || selecting || !selected.size;
+  updatePreviewEstimate();
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || restore;
   const selectable = selectableItems();
   $("select-page").disabled = !selectable.length;
@@ -1399,6 +1399,107 @@ for (const command of ["pause", "stop", "continue"]) {
     await status();
   });
 }
+const previewForm = $("preview-settings");
+const previewDefaults = {thumbnailSize: 256, thumbnailQuality: 65, previewSize: 1024, previewQuality: 75};
+let previewSaved, previewWorking = false, previewSample;
+function previewChoices() {
+  return Object.fromEntries(Object.keys(previewDefaults).map(key =>
+    [key, previewForm.elements.namedItem(key).valueAsNumber]));
+}
+function showPreviewChoices(values) {
+  for (const key of Object.keys(previewDefaults)) previewForm.elements.namedItem(key).value = values[key];
+  previewSample = null;
+}
+function previewFeedback(text, failed = false) {
+  $("preview-feedback").textContent = text;
+  $("preview-feedback").classList.toggle("error", failed);
+}
+function previewBytes(n) {
+  const scale = n >= 1e9 ? 1e9 : n >= 1e6 ? 1e6 : 1e3;
+  return (n / scale).toLocaleString(undefined, {maximumFractionDigits: 2}) +
+    (scale === 1e9 ? " GB" : scale === 1e6 ? " MB" : " KB");
+}
+function updatePreviewEstimate() {
+  if ($("preview-panel").hidden) return;
+  const cfg = previewChoices();
+  $("preview-fields").disabled = previewWorking;
+  const valid = [...$("preview-fields").querySelectorAll("input")].every(input => input.validity.valid);
+  const changed = !previewSaved || Object.keys(cfg).some(key => cfg[key] !== previewSaved.settings[key]);
+  const locked = previewWorking || busy;
+  $("preview-reload").disabled = previewWorking;
+  $("preview-defaults").disabled = previewWorking;
+  $("preview-save").disabled = locked || !valid || (!changed && !!previewSaved?.etag);
+  $("preview-sample").disabled = locked || !valid || !(selected.size || page.items.length);
+  $("downsample").disabled = locked || selecting || !selected.size || changed;
+  const out = $("preview-estimate");
+  if (!valid) {
+    out.textContent = "Use 96–320 px for the grid, 400–1280 px for the viewer and quality 1–100.";
+    return;
+  }
+  const migrating = currentJob?.running && currentJob.kind === "Migrate selection";
+  let count = page.matched, bytes = page.matchedBytes, scope = "matching items";
+  if (migrating) {
+    count = currentJob.total;
+    scope = "items in this migration";
+    bytes = currentJob.migrationBytes;
+  } else if (selected.size) {
+    count = selected.size;
+    scope = "selected items";
+    bytes = 0;
+    for (const item of selected.values()) bytes += item.size;
+  }
+  // Illustrative 4:3 image model. Measured samples replace both estimates.
+  const estimate = (size, q) => size * size * .75 * (q === 100 ? 1.5 : .08 * Math.pow(2, (q - 75) / 24));
+  const grid = previewSample ? previewSample.thumbnail / previewSample.count : estimate(cfg.thumbnailSize, cfg.thumbnailQuality);
+  const viewer = previewSample ? previewSample.preview / previewSample.count : estimate(cfg.previewSize, cfg.previewQuality);
+  const total = (grid + viewer) * count;
+  const label = count ? "About " + previewBytes(total) + " for " + count.toLocaleString() + " " + scope +
+    (bytes ? " · " + (total / bytes * 100).toFixed(2) + "% of " + previewBytes(bytes) + " of originals" : "")
+    : "About " + previewBytes(grid + viewer) + " per item";
+  const basis = previewSample ? "Based on " + previewSample.count + " local photos." :
+    "Rough estimate for 4∶3 images. Test local photos for a closer estimate.";
+  out.replaceChildren(node("strong", label), node("span",
+    previewBytes(grid) + " grid + " + previewBytes(viewer) + " viewer per item. " + basis +
+    " Excludes old versions. " + (changed && previewSaved ? "Unsaved changes." : ""), "note"));
+}
+async function syncPreviewSettings(save = false) {
+  previewWorking = true;
+  const body = save ? {settings: previewChoices(), etag: previewSaved?.etag || ""} : undefined;
+  previewFeedback(save ? "Saving to S3…" : "Loading from S3…");
+  updatePreviewEstimate();
+  try {
+    previewSaved = await api("previews/settings", body);
+    showPreviewChoices(previewSaved.settings);
+    previewFeedback(previewSaved.etag ? "Settings saved in S3." : "Using recommended defaults. Save to store them in S3.");
+  } catch (error) {
+    previewFeedback(error.message, true);
+  } finally {
+    previewWorking = false;
+    updatePreviewEstimate();
+  }
+}
+previewForm.oninput = () => { previewSample = null; updatePreviewEstimate(); };
+previewForm.onsubmit = event => { event.preventDefault(); return syncPreviewSettings(true); };
+$("preview-defaults").onclick = () => { showPreviewChoices(previewDefaults); updatePreviewEstimate(); };
+$("preview-reload").onclick = () => syncPreviewSettings();
+$("preview-sample").onclick = async () => {
+  const ids = selected.size ? [...selected.keys()] : page.items.map(item => item.id);
+  const sample = Array.from({length: Math.min(12, ids.length)}, (_, i) =>
+    ids[Math.floor(i * ids.length / Math.min(12, ids.length))]);
+  previewWorking = true;
+  updatePreviewEstimate();
+  previewFeedback("Encoding up to five local photos without uploading…");
+  try {
+    previewSample = await api("previews/sample", {ids: sample, settings: previewChoices()});
+    previewFeedback("Sample complete. No files were uploaded.");
+  } catch (error) {
+    previewFeedback(error.message, true);
+  } finally {
+    previewWorking = false;
+    updatePreviewEstimate();
+  }
+};
+
 let activeQueue;
 let statusRequest = 0;
 async function status() {
@@ -1444,6 +1545,10 @@ async function status() {
   const showGallery = s.cloud && s.catalogVersion === 2;
   if (showGallery && $("gallery-setup").hidden && $("storage-disclosure").open) loadGalleryConfig();
   $("gallery-setup").hidden = !showGallery;
+  const loadPreviews = showGallery && $("preview-panel").hidden;
+  $("preview-panel").hidden = !showGallery;
+  if (loadPreviews) syncPreviewSettings();
+  else updatePreviewEstimate();
   $("downsample").hidden = !showGallery;
   $("backfill").hidden = !showGallery;
   $("backfill").disabled = busy;
@@ -1751,7 +1856,7 @@ $("downsample").onclick = () =>
   action(async () => {
     const ids = [...selected.keys()];
     if (!window.confirm("Downsample thumbnails for " + ids.length.toLocaleString() +
-      " selected items? This replaces ready gallery previews with smaller, lossy WebP files at the same dimensions. Originals are untouched. Already optimized previews are skipped. This clears undo and redo history and cannot be undone here. Cloud charges apply. Versioned buckets retain billable old versions until removed or expired.")) return;
+      " selected items? This applies the saved settings to ready previews only when the replacement is smaller. Previously compressed previews need verified local originals. Matching previews are skipped. Originals are untouched. This clears undo and redo history and cannot be undone here. Cloud charges apply. Versioned buckets retain billable old versions until removed or expired.")) return;
     await api("previews/downsample", { ...selectionPayload(ids), confirmed: true });
     await status();
   });
@@ -2411,7 +2516,7 @@ async function loadGalleryConfig() {
   }
 }
 $("gallery-origin").oninput = renderGalleryConfig;
-$("load-gallery-config").append(actionIcon("M21 4v6h-6 M3 20v-6h6 M20 10a8.5 8.5 0 0 0-15-4 M4 14a8.5 8.5 0 0 0 15 4"));
+for (const id of ["preview-reload","load-gallery-config"]) $(id).append(actionIcon("M21 4v6h-6 M3 20v-6h6 M20 10a8.5 8.5 0 0 0-15-4 M4 14a8.5 8.5 0 0 0 15 4"));
 $("load-gallery-config").onclick = loadGalleryConfig;
 $("storage-disclosure").ontoggle = () => {
   if ($("storage-disclosure").open && !$("gallery-setup").hidden) loadGalleryConfig();

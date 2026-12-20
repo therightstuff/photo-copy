@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 
 	"github.com/HugoSmits86/nativewebp"
@@ -92,29 +91,42 @@ func previewKey(a Asset, width string) string {
 	return strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
 }
 
-func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string, progress *previewProgress) (record, error) {
-	limit, err := strconv.Atoi(width)
+func (r rendition) encode(ctx context.Context, img image.Image) ([]byte, image.Rectangle, error) {
+	scaled := imaging.Fit(img, r.size, r.size, imaging.Linear)
+	if err := ctx.Err(); err != nil {
+		return nil, image.Rectangle{}, err
+	}
+	var buf bytes.Buffer
+	if r.quality == 100 {
+		if err := nativewebp.Encode(&buf, scaled, nil); err != nil {
+			return nil, image.Rectangle{}, err
+		}
+		if err := verifyLosslessPreview(&buf, scaled); err != nil {
+			return nil, image.Rectangle{}, err
+		}
+	} else {
+		if err := encoder.Encode(&buf, scaled, encoder.Options{Quality: r.quality}); err != nil {
+			return nil, image.Rectangle{}, err
+		}
+		check, err := webp.Decode(bytes.NewReader(buf.Bytes()))
+		if err != nil || check.Bounds() != scaled.Bounds() {
+			return nil, image.Rectangle{}, errors.New("invalid compressed WebP")
+		}
+	}
+	return buf.Bytes(), scaled.Bounds(), ctx.Err()
+}
+
+func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string, progress *previewProgress, target rendition) (record, error) {
+	progress.step("Encoding %d px WebP", target.size)
+	data, bounds, err := target.encode(ctx, img)
 	if err != nil {
 		return nil, err
 	}
-	progress.step("Encoding %s px WebP", width)
-	scaled := imaging.Fit(img, limit, limit, imaging.Linear)
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	if err = nativewebp.Encode(&buf, scaled, nil); err != nil {
-		return nil, err
-	}
-	if err = verifyLosslessPreview(&buf, scaled); err != nil {
-		return nil, err
-	}
-	bounds := scaled.Bounds()
 	key := previewKey(a, width)
-	digest := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
-	progress.step("Uploading %s px WebP to S3 (%d × %d, %d bytes)", width, bounds.Dx(), bounds.Dy(), buf.Len())
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	progress.step("Uploading %d px WebP to S3 (%d × %d, %d bytes)", target.size, bounds.Dx(), bounds.Dy(), len(data))
 	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(buf.Bytes()),
+		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(data),
 		ContentType: aws.String("image/webp"), IfNoneMatch: aws.String("*"),
 		Metadata: map[string]string{"sha256": digest},
 	})
@@ -126,12 +138,12 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	}
 	// A lost response or interrupted catalog save can leave an object at this key.
 	// Only identical bytes may be adopted. Never overwrite a different recipe.
-	progress.step("Verifying %s px WebP in S3", width)
-	if err = c.Verify(ctx, Asset{Key: key, ID: digest, Size: int64(buf.Len())}); err != nil {
+	progress.step("Verifying %d px WebP in S3", target.size)
+	if err = c.Verify(ctx, Asset{Key: key, ID: digest, Size: int64(len(data))}); err != nil {
 		return nil, err
 	}
-	progress.step("Verified %s px WebP", width)
-	return record{"recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(bounds.Dx())), "height": numAttr(uint64(bounds.Dy())), "sha256": strAttr(digest)}, nil
+	progress.step("Verified %d px WebP", target.size)
+	return record{"compression": strAttr(target.marker()), "recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(bounds.Dx())), "height": numAttr(uint64(bounds.Dy())), "sha256": strAttr(digest)}, nil
 }
 
 func outstanding(row record) []string {
@@ -159,7 +171,7 @@ func outstanding(row record) []string {
 	return widths
 }
 
-func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, img image.Image, decodeErr error, progress *previewProgress) error {
+func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, img image.Image, decodeErr error, progress *previewProgress, settings previewSettings) error {
 	widths := outstanding(row)
 	if len(widths) == 0 {
 		return nil
@@ -185,7 +197,7 @@ func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, 
 			code = "poster_tool_missing"
 		}
 		if err == nil {
-			result, err = c.publishPreview(ctx, asset, img, width, progress)
+			result, err = c.publishPreview(ctx, asset, img, width, progress, settings.forSlot(width))
 			code = "preview_publish_failed"
 		}
 		if err != nil {

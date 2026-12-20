@@ -57,7 +57,7 @@
     <main>
       <p id="message" role="status" hidden></p>
       <section class="panel" id="storage-panel" hidden>
-        <details id="storage-disclosure">
+        <details id="storage-disclosure" open>
           <summary>Storage setup</summary>
           <div class="credential-row">
             <button type="button" id="check-credentials" class="secondary">Check AWS credentials</button>
@@ -425,6 +425,31 @@
         <div><strong id="migrated">0</strong><span>migrated</span></div>
         <div><strong id="pending">0</strong><span>not migrated</span></div>
         <div><strong id="dirty">0</strong><span>unsynced metadata</span></div>
+      </section>
+      <section class="panel" id="preview-panel" hidden aria-labelledby="preview-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="preview-heading">Gallery thumbnails</h2>
+            <p>Choose the longest edge and WebP quality for each size. Quality 100 uses lossless compression.</p>
+          </div>
+          <button id="preview-reload" class="secondary icon-button" type="button" title="Reload thumbnail settings from S3" aria-label="Reload thumbnail settings from S3"></button>
+        </div>
+        <form id="preview-settings">
+          <fieldset id="preview-fields" disabled>
+            <label>Grid thumbnail (px)<input name="thumbnailSize" type="number" min="96" max="320" value="256" required /></label>
+            <label>Grid quality (1–100)<input name="thumbnailQuality" type="number" min="1" max="100" value="65" required /></label>
+            <label>Viewer preview (px)<input name="previewSize" type="number" min="400" max="1280" value="1024" required /></label>
+            <label>Viewer quality (1–100)<input name="previewQuality" type="number" min="1" max="100" value="75" required /></label>
+          </fieldset>
+          <div id="preview-estimate" role="status"></div>
+          <div class="inline">
+            <button id="preview-save" disabled>Save to S3</button>
+            <button type="button" class="secondary" id="preview-defaults">Recommended settings</button>
+            <button type="button" class="secondary" id="preview-sample">Test on local photos</button>
+          </div>
+          <p id="preview-feedback" role="status"></p>
+          <p class="note">Saved settings apply to new previews and backfill for this library. To update existing files, select items below and choose Downsample thumbnails. S3 may retain billable older versions.</p>
+        </form>
       </section>
       <section class="panel">
         <div class="section-head">
