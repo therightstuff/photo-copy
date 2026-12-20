@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"maps"
 	"math"
@@ -57,9 +58,15 @@ func (r *previewReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
+func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File, progress *previewProgress) error {
+	return c.withPreviewSource(ctx, asset, local, progress, func(img image.Image, err error) error {
+		return c.renderPreviews(ctx, row, asset, img, err, progress)
+	})
+}
+
 // Remote originals and video inputs use a private, seekable copy. Never pass
 // a workspace path to a subprocess outside the pinned root.
-func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset, local *os.File, progress *previewProgress) error {
+func (c *AWSCloud) withPreviewSource(ctx context.Context, asset Asset, local *os.File, progress *previewProgress, render func(image.Image, error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -69,10 +76,10 @@ func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset
 	video := isVideo(asset.Name)
 	if video {
 		if _, err := hostTool("ffmpeg"); err != nil {
-			return c.renderPreviews(ctx, row, asset, nil, errPosterTool, progress)
+			return render(nil, errPosterTool)
 		}
 	} else if asset.Size > 64<<20 {
-		return c.renderPreviews(ctx, row, asset, nil, errors.New("image exceeds 64 MiB preview limit"), progress)
+		return render(nil, errors.New("image exceeds 64 MiB preview limit"))
 	}
 	var source io.Reader
 	if local == nil {
@@ -116,12 +123,10 @@ func (c *AWSCloud) generatePreviews(ctx context.Context, row record, asset Asset
 	}
 	if video {
 		progress.step("Extracting video poster with FFmpeg")
-		img, err := videoPoster(ctx, tmp)
-		return c.renderPreviews(ctx, row, asset, img, err, progress)
+		return render(videoPoster(ctx, tmp))
 	}
 	progress.step("Decoding image")
-	img, err := decodePreview(buf.Bytes(), asset.Name)
-	return c.renderPreviews(ctx, row, asset, img, err, progress)
+	return render(decodePreview(buf.Bytes(), asset.Name))
 }
 
 // BackfillPreviews retries incomplete v2 renditions without migrating originals or local edits.
@@ -188,15 +193,10 @@ func (a *App) BackfillPreviews() error {
 	})
 }
 
-func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress) error {
-	local, err := a.store.Get(asset.ID)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var source *os.File
+func (a *App) localPreviewSource(ctx context.Context, local Item, asset Asset, progress *previewProgress) (*os.File, error) {
 	for index, path := range local.Paths {
-		if err = ctx.Err(); err != nil {
-			return err
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		progress.step("Checking local copy %d of %d", index+1, len(local.Paths))
 		f, openErr := a.root.Open(path)
@@ -205,11 +205,24 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 		}
 		id, n, hashErr := hashReader(ctx, f)
 		if hashErr == nil && id == asset.ID && n == asset.Size {
-			source = f
-			defer func() { _ = f.Close() }()
-			break
+			return f, nil
 		}
 		_ = f.Close()
+	}
+	return nil, ctx.Err()
+}
+
+func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress) error {
+	local, err := a.store.Get(asset.ID)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	source, err := a.localPreviewSource(ctx, local, asset, progress)
+	if err != nil {
+		return err
+	}
+	if source != nil {
+		defer func() { _ = source.Close() }()
 	}
 	before := row["thumbnails"]
 	if m, ok := before.(*dt.AttributeValueMemberM); ok {

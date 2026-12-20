@@ -296,6 +296,37 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	if writes != 3 || reads != 7 || puts != 5 {
 		t.Fatal("repeated ready work")
 	}
+	// Legacy "ready" previews could have valid dimensions and a matching
+	// catalog hash even when the VP8L pixel stream was unreadable.
+	legacy := bytes.Clone(row["thumbnails"])
+	broken := map[string][]byte{}
+	for _, width := range []string{"320", "1280"} {
+		key := thumbKey + width + ".webp"
+		data := objects[key]
+		bad := bytes.Clone(data)
+		// Keep RIFF, chunk length and dimensions. Supply invalid tree data.
+		copy(bad[25:], []byte{0x4f, 0, 0x20, 0x21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+		if _, err := webp.DecodeConfig(bytes.NewReader(bad)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := webp.Decode(bytes.NewReader(bad)); err == nil || err.Error() != "vp8l: invalid Huffman tree" {
+			t.Fatalf("wrong fixture error: %v", err)
+		}
+		scaled, err := webp.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		repaired := bytes.NewBuffer(bytes.Clone(bad))
+		if err = verifyLosslessPreview(repaired, scaled); err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := webp.Decode(repaired)
+		if err != nil || decoded.Bounds() != scaled.Bounds() {
+			t.Fatalf("invalid lossless fallback: %v", err)
+		}
+		legacy = bytes.ReplaceAll(legacy, []byte(fmt.Sprintf("%x", sha256.Sum256(data))), []byte(fmt.Sprintf("%x", sha256.Sum256(bad))))
+		broken[key] = bad
+	}
 	downsampling = true
 	sizes := map[string]int{}
 	for _, width := range []string{"320", "1280"} {
@@ -339,6 +370,27 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	if app.jobState().Error != "" || reads != before || puts != 7 || writes != 4 {
 		t.Fatal("recompressed optimized thumbnails")
 	}
+	row["thumbnails"] = legacy
+	for key, bad := range broken {
+		objects[key] = bad
+		delete(metadata, key)
+	}
+	if err = os.WriteFile(path, []byte("different original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(body, 202)
+	if app.jobState().Error == "" || writes != 4 || puts != 7 || !strings.Contains(activity(), "restore a verified local original") {
+		t.Fatalf("unsafe repair: %s", activity())
+	}
+	if err = os.WriteFile(path, original.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(body, 202)
+	if app.jobState().Error != "" || writes != 5 || puts != 9 {
+		t.Fatalf("repair failed: %+v %s", app.jobState(), activity())
+	}
+	check("320", 160, 320)
+	check("1280", 480, 960)
 }
 
 func TestPreviewSourceIntegrity(t *testing.T) {

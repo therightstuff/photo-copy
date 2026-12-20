@@ -379,8 +379,11 @@ Choose **Downsample thumbnails** and confirm. This clears undo and redo history.
 The job downloads ready previews from S3 and recompresses them as lossy WebP
 at quality 75 for 320 px and 80 for 1280 px. Dimensions stay the same. It skips
 unmigrated items, missing previews, previously optimized files and replacements
-that would not shrink. It never downloads or changes originals. New migrations
-still create lossless previews.
+that would not shrink. If a preview matches its catalog checksum but cannot
+be decoded, the job tries to rebuild it from a verified local original. Restore
+the local copy if necessary and run **Downsample thumbnails** again. The job
+never downloads or changes originals. Migration and backfill fully decode
+new lossless WebP files before uploading them.
 
 Check **Activity** for the reduction in current preview bytes. If interrupted,
 repeat the selection and run the action again to reconcile any uploaded previews.

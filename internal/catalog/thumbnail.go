@@ -22,6 +22,7 @@ import (
 	"github.com/briandeitte/photo-copy/internal/media"
 	"github.com/disintegration/imaging"
 	"github.com/gen2brain/h265/heic"
+	encoder "github.com/gen2brain/webp"
 	"golang.org/x/image/webp"
 )
 
@@ -67,6 +68,26 @@ func videoPoster(ctx context.Context, f *os.File) (image.Image, error) {
 	return nil, errors.New("FFmpeg could not decode a video poster")
 }
 
+func verifyLosslessPreview(buf *bytes.Buffer, scaled image.Image) error {
+	// A valid VP8L header can still precede an unreadable Huffman tree.
+	decoded, err := webp.Decode(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		buf.Reset()
+		if err = encoder.Encode(buf, scaled, encoder.Options{Lossless: true}); err != nil {
+			return err
+		}
+		decoded, err = webp.Decode(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			return fmt.Errorf("verify encoded WebP: %w", err)
+		}
+	}
+	bounds := decoded.Bounds()
+	if bounds != scaled.Bounds() {
+		return errors.New("invalid encoded WebP dimensions")
+	}
+	return nil
+}
+
 func previewKey(a Asset, width string) string {
 	return strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
 }
@@ -85,13 +106,13 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	if err = nativewebp.Encode(&buf, scaled, nil); err != nil {
 		return nil, err
 	}
-	cfg, err := webp.DecodeConfig(bytes.NewReader(buf.Bytes()))
-	if err != nil || cfg.Width != scaled.Bounds().Dx() || cfg.Height != scaled.Bounds().Dy() {
-		return nil, errors.New("invalid encoded WebP dimensions")
+	if err = verifyLosslessPreview(&buf, scaled); err != nil {
+		return nil, err
 	}
+	bounds := scaled.Bounds()
 	key := previewKey(a, width)
 	digest := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
-	progress.step("Uploading %s px WebP to S3 (%d × %d, %d bytes)", width, cfg.Width, cfg.Height, buf.Len())
+	progress.step("Uploading %s px WebP to S3 (%d × %d, %d bytes)", width, bounds.Dx(), bounds.Dy(), buf.Len())
 	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(buf.Bytes()),
 		ContentType: aws.String("image/webp"), IfNoneMatch: aws.String("*"),
@@ -110,7 +131,7 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 		return nil, err
 	}
 	progress.step("Verified %s px WebP", width)
-	return record{"recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(cfg.Width)), "height": numAttr(uint64(cfg.Height)), "sha256": strAttr(digest)}, nil
+	return record{"recipe": numAttr(1), "status": strAttr("ready"), "width": numAttr(uint64(bounds.Dx())), "height": numAttr(uint64(bounds.Dy())), "sha256": strAttr(digest)}, nil
 }
 
 func outstanding(row record) []string {

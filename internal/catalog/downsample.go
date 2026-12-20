@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	dt "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/disintegration/imaging"
 	encoder "github.com/gen2brain/webp"
 	"golang.org/x/image/webp"
 )
@@ -87,6 +89,34 @@ func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *pre
 	}
 	var saved int64
 	var previewErr error
+	var original image.Image
+	rebuild := func(w, h int) (image.Image, error) {
+		if original == nil {
+			p.step("Unreadable WebP · rebuilding from verified original")
+			source, err := a.localPreviewSource(ctx, local, asset, p)
+			if err != nil {
+				return nil, err
+			}
+			if source == nil {
+				return nil, errors.New("restore a verified local original and retry downsampling")
+			}
+			defer func() { _ = source.Close() }()
+			err = c.withPreviewSource(ctx, asset, source, p, func(img image.Image, decodeErr error) error {
+				original = img
+				return decodeErr
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		// Repeat the square fit to avoid rounding the shorter edge twice.
+		limit := max(w, h)
+		scaled := imaging.Fit(original, limit, limit, imaging.Linear)
+		if scaled.Bounds() != image.Rect(0, 0, w, h) {
+			return nil, errors.New("rebuilt preview dimensions differ")
+		}
+		return scaled, nil
+	}
 	for _, width := range []string{"320", "1280"} {
 		entry, ok := thumbs.Value[width].(*dt.AttributeValueMemberM)
 		if !ok || attrText(entry.Value, "status") != "ready" || entry.Value["compression"] != nil {
@@ -98,7 +128,7 @@ func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *pre
 		}
 		p.step("Checking %s px WebP", width)
 		key := previewKey(asset, width)
-		reduction, err := c.compressPreview(ctx, key, width, entry.Value)
+		reduction, err := c.compressPreview(ctx, key, width, entry.Value, rebuild)
 		if err != nil {
 			previewErr = fmt.Errorf("%s px: %w", width, err)
 			break
@@ -116,7 +146,7 @@ func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *pre
 
 const previewCompression = "lossy-webp-v1"
 
-func (c *AWSCloud) compressPreview(ctx context.Context, key, width string, entry record) (int64, error) {
+func (c *AWSCloud) compressPreview(ctx context.Context, key, width string, entry record, rebuild func(int, int) (image.Image, error)) (int64, error) {
 	out, err := c.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key)})
 	if err != nil {
 		return 0, err
@@ -156,8 +186,14 @@ func (c *AWSCloud) compressPreview(ctx context.Context, key, width string, entry
 	if aws.ToString(out.ETag) == "" {
 		return 0, errors.New("missing preview ETag")
 	}
-	img, err := webp.Decode(bytes.NewReader(data))
-	if err != nil {
+	img, decodeErr := webp.Decode(bytes.NewReader(data))
+	if decodeErr != nil {
+		img, err = rebuild(cfg.Width, cfg.Height)
+		if err != nil {
+			return 0, fmt.Errorf("%v · repair failed: %w", decodeErr, err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	quality := 75
@@ -169,6 +205,9 @@ func (c *AWSCloud) compressPreview(ctx context.Context, key, width string, entry
 		return 0, err
 	}
 	if buf.Len() >= len(data) {
+		if decodeErr != nil {
+			return 0, fmt.Errorf("%w · rebuilt preview would not reduce storage", decodeErr)
+		}
 		return 0, nil
 	}
 	check, err := webp.Decode(bytes.NewReader(buf.Bytes()))
