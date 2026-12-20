@@ -1035,6 +1035,7 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal(settings.bucket, awsState.creates[0]);
     assert.equal($("gallery-setup").hidden, !gallery);
     assert.equal($("backfill").hidden, !gallery);
+    assert.equal($("downsample").hidden, !gallery);
     if (gallery) {
       const fetchBefore = window.fetch;
       const confirmBefore = window.confirm;
@@ -1050,6 +1051,22 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
       $("reload").click();
       await until(() => $("install-ffmpeg").dataset.installer === "Homebrew", "Mac installer offer");
       assert(!$("poster-tools").hidden && !$("install-ffmpeg").hidden);
+      window.confirm = () => false;
+      assert($("downsample").disabled);
+      window.eval(`installSnapshot({ token: "all-previews", undoLimit: 1280,
+        rows: Array.from({length: 1000}, (_, i) => ({id: i.toString(16).padStart(64, "0")})) });
+        selected.delete("0".repeat(64)); selectionState()`);
+      assert(!$("downsample").disabled);
+      await $("downsample").onclick();
+      assert.deepEqual(actions, []);
+      window.confirm = text => text.includes("billable") && text.includes("999");
+      await $("downsample").onclick();
+      const [route, payload] = actions.pop();
+      assert.equal(route, "/api/previews/downsample");
+      assert.equal(payload.token, "all-previews");
+      assert.equal(payload.confirmed, true);
+      assert.equal(Buffer.from(payload.excluded, "base64")[0], 1);
+      $("clear-selection").click();
       window.confirm = () => false;
       $("install-ffmpeg").click();
       $("backfill").click();

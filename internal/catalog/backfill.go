@@ -222,13 +222,21 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 	if reflect.DeepEqual(before, row["thumbnails"]) {
 		return previewErr
 	}
+	if err = a.savePreviewChanges(ctx, c, asset, row, local, progress); err != nil {
+		return err
+	}
+	return previewErr
+}
+
+func (a *App) savePreviewChanges(ctx context.Context, c *AWSCloud, asset Asset, row record, local Item, progress *previewProgress) error {
 	// Change only the revision inside the portable JSON. Keep unknown fields,
 	// numeric precision, cloud Trash, memberships and all facet rows intact.
 	var fields map[string]json.RawMessage
-	if err = json.Unmarshal([]byte(attrText(row, "data")), &fields); err != nil {
+	if err := json.Unmarshal([]byte(attrText(row, "data")), &fields); err != nil {
 		return err
 	}
 	next := revision()
+	var err error
 	fields["revision"], err = json.Marshal(next)
 	if err != nil {
 		return err
@@ -253,5 +261,5 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 			return err
 		}
 	}
-	return previewErr
+	return nil
 }

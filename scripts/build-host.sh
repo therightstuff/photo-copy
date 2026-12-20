@@ -148,5 +148,5 @@ with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as out
     finally:
         temporary.unlink(missing_ok=True)
 PY
-CGO_ENABLED=0 GOOS="$host_os" GOARCH="$host_arch" go build -trimpath -o "$output" ./cmd/photo-copy
+CGO_ENABLED=0 GOOS="$host_os" GOARCH="$host_arch" go build -tags nodynamic -trimpath -o "$output" ./cmd/photo-copy
 printf 'Host executable: %s\nRemembered target: %s/%s. Use --configure to change it.\n' "$output" "$host_os" "$host_arch"

@@ -309,6 +309,7 @@ function selectionState() {
   duplicates.textContent = linked && selection.length > 2
     ? "Remove duplicate links" : changeLabels[duplicates.dataset.action];
   $("labels").disabled = busy || !selected.size;
+  $("downsample").disabled = busy || selecting || !selected.size;
   $("migrate").disabled = busy || !selected.size || !$("refresh").dataset.cloud || restore;
   const selectable = selectableItems();
   $("select-page").disabled = !selectable.length;
@@ -1443,6 +1444,7 @@ async function status() {
   const showGallery = s.cloud && s.catalogVersion === 2;
   if (showGallery && $("gallery-setup").hidden && $("storage-disclosure").open) loadGalleryConfig();
   $("gallery-setup").hidden = !showGallery;
+  $("downsample").hidden = !showGallery;
   $("backfill").hidden = !showGallery;
   $("backfill").disabled = busy;
   const installer = s.posterInstaller?.name;
@@ -1743,6 +1745,14 @@ $("install-ffmpeg").onclick = () =>
     const installer = $("install-ffmpeg").dataset.installer;
     if (!installer || !window.confirm(`Install FFmpeg and its dependencies on this computer using ${installer}? You may need to approve a system prompt. After installation, run Backfill gallery previews for existing videos.`)) return;
     await api("previews/install", { installer });
+    await status();
+  });
+$("downsample").onclick = () =>
+  action(async () => {
+    const ids = [...selected.keys()];
+    if (!window.confirm("Downsample thumbnails for " + ids.length.toLocaleString() +
+      " selected items? This replaces ready gallery previews with smaller, lossy WebP files at the same dimensions. Originals are untouched. Already optimized previews are skipped. This clears undo and redo history and cannot be undone here. Cloud charges apply. Versioned buckets retain billable old versions until removed or expired.")) return;
+    await api("previews/downsample", { ...selectionPayload(ids), confirmed: true });
     await status();
   });
 $("backfill").onclick = () =>

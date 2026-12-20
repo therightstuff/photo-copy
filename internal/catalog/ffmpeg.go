@@ -92,6 +92,20 @@ func (p posterInstaller) install(ctx context.Context) error {
 }
 
 func (a *App) previewRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/previews/downsample", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			IDs []string `json:"ids"`
+			selectionRef
+		}
+		if !decode(w, r, &body) || !a.resolveSelection(w, &body.IDs, body.selectionRef, true) {
+			return
+		}
+		if !body.Confirmed {
+			http.Error(w, "Confirm thumbnail replacement and possible cloud charges", http.StatusBadRequest)
+			return
+		}
+		accepted(w, a.downsamplePreviews(body.IDs))
+	})
 	mux.HandleFunc("POST /api/previews/backfill", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Confirm bool `json:"confirm"`

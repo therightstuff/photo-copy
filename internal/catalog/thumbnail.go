@@ -67,6 +67,10 @@ func videoPoster(ctx context.Context, f *os.File) (image.Image, error) {
 	return nil, errors.New("FFmpeg could not decode a video poster")
 }
 
+func previewKey(a Asset, width string) string {
+	return strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
+}
+
 func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string, progress *previewProgress) (record, error) {
 	limit, err := strconv.Atoi(width)
 	if err != nil {
@@ -85,7 +89,7 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	if err != nil || cfg.Width != scaled.Bounds().Dx() || cfg.Height != scaled.Bounds().Dy() {
 		return nil, errors.New("invalid encoded WebP dimensions")
 	}
-	key := strings.TrimSuffix(a.Key, "/media/"+a.ID) + "/thumbnails/v1/" + a.ID + "/" + width + ".webp"
+	key := previewKey(a, width)
 	digest := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
 	progress.step("Uploading %s px WebP to S3 (%d × %d, %d bytes)", width, cfg.Width, cfg.Height, buf.Len())
 	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{

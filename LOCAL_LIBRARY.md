@@ -372,6 +372,24 @@ and the active credentials once connected. The check verifies sign-in only.
 Configure the **S3 bucket** first, then the **DynamoDB table**. Connected
 workspaces display their saved destination in these sections.
 
+**Reduce existing thumbnail sizes after migration**
+
+In **Browse & organize**, select migrated items or use **Select all matching items**.
+Choose **Downsample thumbnails** and confirm. This clears undo and redo history.
+The job downloads ready previews from S3 and recompresses them as lossy WebP
+at quality 75 for 320 px and 80 for 1280 px. Dimensions stay the same. It skips
+unmigrated items, missing previews, previously optimized files and replacements
+that would not shrink. It never downloads or changes originals. New migrations
+still create lossless previews.
+
+Check **Activity** for the reduction in current preview bytes. If interrupted,
+repeat the selection and run the action again to reconcile any uploaded previews.
+S3 requests, downloads, storage and DynamoDB operations can incur charges.
+Versioned buckets retain billable previous versions. To reclaim that space,
+review noncurrent version expiration specifically for the library's
+`<prefix>/<library>/thumbnails/v1/` prefix. The job never deletes versions or
+changes bucket lifecycle settings.
+
 ### Configure s3-photo-gallery
 
 In a connected v2 workspace, open **Storage setup**. Under **DynamoDB table**,

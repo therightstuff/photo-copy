@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,9 +27,10 @@ import (
 func TestMigrateAndBackfillPreviews(t *testing.T) {
 	var original bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 480, 960))
+	noise := rand.New(rand.NewPCG(1, 2))
 	for y := 0; y < 960; y++ {
 		for x := 0; x < 480; x++ {
-			img.SetRGBA(x, y, color.RGBA{100, 220, 40, 255})
+			img.SetRGBA(x, y, color.RGBA{uint8(noise.Uint32()), uint8(noise.Uint32()), uint8(noise.Uint32()), 255})
 		}
 	}
 	if err := png.Encode(&original, img); err != nil {
@@ -44,6 +46,9 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	var puts, reads, writes int
 	corrupt := false
 	var onOriginalRead func()
+	metadata := map[string]http.Header{}
+	downsampling := false
+	failVerification := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -56,6 +61,20 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			return
 		case "GET":
 			reads++
+			if downsampling && key == mediaKey {
+				t.Error("read original during downsampling")
+			}
+			w.Header().Set("ETag", `"current"`)
+			for name, values := range metadata[key] {
+				if strings.HasPrefix(name, "X-Amz-Meta-") {
+					w.Header().Set(name, values[0])
+				}
+			}
+			if failVerification && metadata[key] != nil {
+				failVerification = false
+				_, _ = w.Write([]byte("broken"))
+				return
+			}
 			if key == mediaKey && onOriginalRead != nil {
 				onOriginalRead()
 			}
@@ -71,11 +90,19 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			_, _ = w.Write(objects[key])
 			return
 		case "PUT":
-			if !strings.HasPrefix(key, thumbKey) || r.Header.Get("If-None-Match") != "*" || r.Header.Get("Content-Type") != "image/webp" {
+			if downsampling {
+				if r.Header.Get("If-Match") != `"current"` || len(objects[key]) == 0 {
+					t.Error("unprotected replacement")
+				}
+				metadata[key] = r.Header.Clone()
+			} else if r.Header.Get("If-None-Match") != "*" {
+				t.Error("unprotected creation")
+			}
+			if !strings.HasPrefix(key, thumbKey) || r.Header.Get("Content-Type") != "image/webp" {
 				t.Errorf("unsafe preview upload %s %v", key, r.Header)
 			}
 			puts++
-			if objects[key] != nil {
+			if !downsampling && objects[key] != nil {
 				w.WriteHeader(412)
 				_, _ = io.WriteString(w, "<Error><Code>PreconditionFailed</Code></Error>")
 				return
@@ -96,9 +123,14 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				t.Error(err)
 			}
-			if in.Key["SK"]["S"] == "CONTROL" {
+			switch {
+			case in.Key["SK"]["S"] == "CONTROL":
 				_, _ = fmt.Fprintf(w, `{"Item":{"PK":{"S":"LIBRARY#test"},"SK":{"S":"CONTROL"},"schemaVersion":{"N":"2"},"generation":{"N":"1"},"state":{"S":"ready"},"catalogId":{"S":"original"},"sequence":{"N":"%d"}}}`, writes)
-			} else {
+			case downsampling && in.Key["SK"]["S"] == "MEDIA#"+id:
+				if err := json.NewEncoder(w).Encode(map[string]any{"Item": row}); err != nil {
+					t.Error(err)
+				}
+			default:
 				_, _ = io.WriteString(w, "{}")
 			}
 		case "DynamoDB_20120810.Query":
@@ -263,6 +295,49 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	}
 	if writes != 3 || reads != 7 || puts != 5 {
 		t.Fatal("repeated ready work")
+	}
+	downsampling = true
+	sizes := map[string]int{}
+	for _, width := range []string{"320", "1280"} {
+		sizes[width] = len(objects[thumbKey+width+".webp"])
+	}
+	run := func(body string, code int) {
+		t.Helper()
+		mu.Unlock()
+		defer mu.Lock()
+		resp := request(handler, "POST", "/api/previews/downsample", host, "http://"+host, "", body)
+		if resp.Code != code {
+			t.Fatalf("downsample %d: %s", resp.Code, resp.Body.String())
+		}
+		if code == 202 {
+			waitJob(t, app)
+		}
+	}
+	run(fmt.Sprintf(`{"ids":[%q]}`, id), 400)
+	snapshot := app.selections.capture([]Item{local, {Asset: Asset{ID: strings.Repeat("a", 64)}}})
+	body := fmt.Sprintf(`{"token":%q,"excluded":"Ag==","confirmed":true}`, snapshot.Token)
+	failVerification = true
+	run(body, 202)
+	if app.jobState().Error == "" || writes != 3 || puts != 6 {
+		t.Fatalf("unverified replacement: %+v %d %d", app.jobState(), writes, puts)
+	}
+	run(body, 202)
+	if app.jobState().Error != "" || writes != 4 || puts != 7 {
+		t.Fatalf("retry: %+v %d %d", app.jobState(), writes, puts)
+	}
+	for width, size := range sizes {
+		data := objects[thumbKey+width+".webp"]
+		if len(data) >= size || !bytes.Contains(row["thumbnails"], []byte(fmt.Sprintf("%x", sha256.Sum256(data)))) {
+			t.Fatalf("invalid %s replacement: %d -> %d", width, size, len(data))
+		}
+	}
+	if item := onlyItem(t, app); item.Revision != draft.Revision || !item.Dirty || !bytes.Contains(row["revision"], []byte(item.CloudRevision)) {
+		t.Fatal("changed draft or stale cloud revision")
+	}
+	before := reads
+	run(fmt.Sprintf(`{"ids":[%q],"confirmed":true}`, id), 202)
+	if app.jobState().Error != "" || reads != before || puts != 7 || writes != 4 {
+		t.Fatal("recompressed optimized thumbnails")
 	}
 }
 
