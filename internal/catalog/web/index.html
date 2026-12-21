@@ -21,6 +21,7 @@
           <button id="show-activity" type="button" class="secondary" hidden>Show activity</button>
           <button id="activity-history" type="button" class="secondary">Activity history</button>
           <button id="restart-app" type="button" class="secondary">Restart app</button>
+          <button id="cleanup" type="button" class="secondary" disabled>Workspace cleanup</button>
           <p id="restart-feedback" role="status"></p>
         </div>
       </header>
@@ -38,6 +39,7 @@
             </label>
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
+          <p id="cleanup-hint" hidden>Finished all batches? Choose <strong>Workspace cleanup</strong> above to disconnect before removing local files.</p>
           <div id="job-counts" class="muted" hidden></div>
           <div id="job-file" class="muted" hidden>
             <span id="job-name" class="current-file"></span>
@@ -626,6 +628,33 @@
         <button type="button" class="secondary" id="resume-later">Not now</button>
       </div>
     </dialog>
+    <dialog id="cleanup-confirm" aria-labelledby="cleanup-title">
+      <div class="section-head">
+        <h2 id="cleanup-title">Disconnect this workspace?</h2>
+        <button type="button" class="secondary dialog-close" aria-label="Close" title="Close">×</button>
+      </div>
+      <p id="cleanup-path"></p>
+      <p>Photo Copy will close and forget this workspace and its storage destination.
+        The next launch opens web setup. You can reopen this folder if you keep it.</p>
+      <p>Disconnecting leaves all files and AWS resources in place. Before deleting the
+        folder yourself, check every migration batch and back up any local-only media,
+        labels and progress you want to keep.</p>
+      <p id="cleanup-error" class="error" role="alert"></p>
+      <div class="inline dialog-actions">
+        <button type="button" class="secondary" id="cancel-cleanup" autofocus>Cancel</button>
+        <button type="button" id="confirm-cleanup">Disconnect and quit</button>
+      </div>
+    </dialog>
+    <template id="cleanup-complete">
+      <main>
+        <h1 tabindex="-1">Workspace disconnected</h1>
+        <p>Photo Copy has released this folder. No files or AWS resources were deleted.</p>
+        <p id="released-path"></p>
+        <p>To free up space, verify your uploads and backups, then move only the folder
+          shown above to the Trash or Recycle Bin. Keep your original Takeout ZIPs.</p>
+        <p>You can close this tab. Launch Photo Copy again to choose a workspace in web setup.</p>
+      </main>
+    </template>
     <dialog id="restart-confirm" aria-labelledby="restart-title">
       <div class="section-head">
         <h2 id="restart-title">Restart Photo Copy?</h2>

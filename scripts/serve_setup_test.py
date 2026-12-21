@@ -144,6 +144,36 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.settings()["workspace"], changed_workspace)
         self.assertEqual(self.settings()["library"], "renamed")
 
+    def test_disconnect_then_remove_workspace_and_launch_again(self):
+        mock = self.enterContext(MockAWS(self.root / "gallery", gallery=True))
+        self.env.update(mock.env)
+        workspace = self.root / "workspace"
+        process = self.terminal([BINARY, "serve", "--workspace", str(workspace), "--port", "0",
+                                 "--bucket", "alpha-bucket", "--table", "alpha-table", "--region", "us-east-1"])
+        process.until("Choices are remembered.")
+        self.assertEqual(self.settings()["bucket"], "alpha-bucket")
+        origin = re.search(rb"http://127\.0\.0\.1:[0-9]+", process.output).group().decode()
+        local = workspace / "media" / "keep.jpg"
+        local.write_bytes(b"local only")
+        with urllib.request.urlopen(origin + "/api/status", timeout=5) as response:
+            path = json.load(response)["workspace"]
+        self.assertEqual(path, str(workspace))
+        request = urllib.request.Request(origin + "/api/disconnect",
+            data=json.dumps({"confirmed": True, "workspace": path}).encode(),
+            headers={"Origin": origin, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertTrue(json.load(response)["ok"])
+        self.assertEqual(process.process.wait(timeout=5), 0)
+        self.assertEqual(local.read_bytes(), b"local only")
+        self.assertTrue((workspace / "catalog.db").is_file())
+        for key in ("workspace", "bucket", "table", "region"):
+            self.assertEqual(self.settings()[key], "")
+        workspace.rename(self.root / "removed")
+        again = self.terminal([BINARY])
+        again.until("Choices are remembered.")
+        self.assertIn(b"/setup.html", again.output)
+        self.assertFalse(workspace.exists())
+
     def test_browser_restart_releases_workspace_and_relaunches_same_port(self):
         process = self.terminal([BINARY, "serve", "--workspace", str(self.root / "workspace"), "--port", "0"])
         # Complete startup output provides the listening address without sleeps.

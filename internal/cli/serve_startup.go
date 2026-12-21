@@ -87,7 +87,8 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 		return err
 	}
 	restart := make(chan struct{}, 1)
-	var restarting bool
+	var restarting, disconnected bool
+	closed := make(chan error, 1)
 	var mu sync.Mutex
 	var app *catalog.App
 	requestRestart := func() bool {
@@ -104,6 +105,9 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 	defer func() {
 		mu.Lock()
 		running := app
+		if disconnected {
+			running = nil
+		}
 		mu.Unlock()
 		if running != nil {
 			result = errors.Join(result, running.Close())
@@ -165,6 +169,29 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 		})
 		app = opened
 		handler = catalog.RestartHandler(host, app.Handler(host), requestRestart)
+		handler = app.DisconnectHandler(host, handler, func() error {
+			mu.Lock()
+			defer mu.Unlock()
+			if restarting {
+				return fmt.Errorf("restart already requested")
+			}
+			saved, err := config.LoadLibraryConfig(config.DefaultDir())
+			if err != nil {
+				return fmt.Errorf("reading startup settings: %w", err)
+			}
+			// Another running instance may now own the startup preferences.
+			if saved.Workspace != path {
+				return fmt.Errorf("saved workspace changed; check other running instances")
+			}
+			reset := config.DefaultLibraryConfig()
+			reset.Port, reset.SetupMode = next.Port, "web"
+			return config.SaveLibraryConfig(config.DefaultDir(), &reset)
+		}, func(err error) {
+			mu.Lock()
+			disconnected = true
+			mu.Unlock()
+			closed <- err
+		})
 		return nil
 	}
 	path := "/"
@@ -209,20 +236,19 @@ func serveLibrary(cmd *cobra.Command, cfg config.LibraryConfig, webSetup bool) (
 		return err
 	case <-restart:
 		restartRequested = true
+	case result = <-closed:
 	case <-cmd.Context().Done():
 	}
-	if restartRequested || cmd.Context().Err() != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if e := server.Shutdown(shutdownCtx); e != nil {
-			_ = server.Close()
-		}
-		err = <-serveErr
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if e := server.Shutdown(shutdownCtx); e != nil {
+		_ = server.Close()
 	}
+	err = <-serveErr
 	if errors.Is(err, http.ErrServerClosed) {
-		return nil
+		return result
 	}
-	return err
+	return errors.Join(result, err)
 }
 
 func relaunchLibrary(port string) error {

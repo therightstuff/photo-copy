@@ -78,7 +78,9 @@ Startup and the web UI can create a private S3 bucket using the default AWS
 profile, or explain/check the required properties of a bucket you provide.
 Web Storage setup can also create an on-demand DynamoDB table, and lists AWS
 regions by ID and name. Use **Restart app** in the browser to relaunch the app
-and reconnect on the same port.
+and reconnect on the same port. After verifying all migration batches, choose
+[**Workspace cleanup**](LOCAL_LIBRARY.md#disconnect-and-remove-a-workspace-after-migration)
+to disconnect before removing the local folder. The next launch opens web setup.
 
 In **Storage setup → Migration format**, new destinations default to **v2**,
 designed specifically for [s3-photo-gallery](https://github.com/industrial-curiosity/s3-photo-gallery).

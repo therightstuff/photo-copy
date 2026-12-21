@@ -53,7 +53,7 @@ func (a *App) Handler(host string) http.Handler {
 			job.Remaining = len(job.MigratingIDs)
 			job.MigratingIDs = nil
 		}
-		writeJSON(w, map[string]any{"workspaceId": hex.EncodeToString(workspaceID[:]), "posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": job, "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
+		writeJSON(w, map[string]any{"workspace": opts.Workspace, "workspaceId": hex.EncodeToString(workspaceID[:]), "posterInstaller": posterStatus(opts, cloud), "takeoutDirectory": takeoutDir, "job": job, "cloud": cloud != nil, "library": opts.Library, "bucket": opts.Bucket, "region": opts.Region, "prefix": opts.Prefix, "catalogVersion": opts.CatalogVersion, "table": opts.Table})
 	})
 	mux.HandleFunc("GET /api/import/plan", func(w http.ResponseWriter, _ *http.Request) {
 		source, err := a.selectedSource()

@@ -956,3 +956,22 @@ reloads automatically. Completed checkpoints and labels are retained. Choose **R
 for unfinished uploads after restart. Keep the launching terminal open.
 If relaunch fails, the browser reports that it could not reconnect; check the
 terminal and start the executable again.
+
+### Disconnect and remove a workspace after migration
+
+Finishing a batch only covers the selected items. Check the other batches,
+review failures and verify your uploads. Back up any local-only files, labels
+and migration history you need. Keep the original Takeout ZIPs separately.
+
+1. Wait for active work to finish. Choose **Workspace cleanup** beside
+   **Restart app** and check the displayed folder.
+2. Choose **Disconnect and quit**. Photo Copy closes the catalog, clears the
+   remembered workspace and destination, and exits. It leaves local files,
+   AWS credentials, S3 objects and DynamoDB records untouched.
+3. Once **Workspace disconnected** appears, move the displayed workspace folder
+   to the Trash or Recycle Bin to reclaim space. If you keep it, you can reopen
+   it with its saved settings and progress.
+
+Launch Photo Copy without flags to open web setup. If you already removed the
+workspace before disconnecting, run `photo-copy serve --web` to choose a new
+folder and check whether to reuse the previous storage destination.

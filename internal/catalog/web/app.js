@@ -7,6 +7,7 @@ let editingSelection = false;
 let lastFinishedJob = "";
 let timer;
 let busy = false;
+let disconnecting = false;
 let migratingIds = new Set();
 let sourceSignature = "";
 let loadSequence = 0;
@@ -102,6 +103,7 @@ async function replay(direction) {
 for (const direction of ["undo", "redo"])
   $(direction).onclick = () => action(() => replay(direction));
 document.addEventListener("keydown", (event) => {
+  if (disconnecting) return;
   if (event.defaultPrevented || event.isComposing || event.altKey ||
       !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" ||
       document.querySelector("dialog[open]") || event.target.isContentEditable ||
@@ -744,12 +746,14 @@ function videoPreview(item, controls) {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (disconnecting) return;
   if (event.key !== "Escape" || !document.fullscreenElement?.matches(".media-frame")) return;
   event.preventDefault();
   document.fullscreenElement.querySelector(".fullscreen-toggle").click();
 });
 
 document.addEventListener("keydown", (event) => {
+  if (disconnecting) return;
   if (![" ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
   if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
       event.metaKey || event.shiftKey || event.target.isContentEditable ||
@@ -1286,6 +1290,8 @@ function renderActivity(job) {
   if ($("job-name").textContent !== file) $("job-name").textContent = file;
   if ($("job-step").textContent !== step) $("job-step").textContent = step;
   $("job-file").hidden = !file && !step;
+  $("cleanup-hint").hidden = job.kind !== "Migrate selection" || job.running ||
+    !!(job.interruption || job.cancelled || job.error || job.warnings);
   $("job").classList.toggle("error", !!job.error);
   $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");
   $("job-error").hidden = !$("job-error").textContent;
@@ -1558,6 +1564,8 @@ async function status() {
   const s = await api("status");
   if (request !== statusRequest) return;
   busy = s.job.running === true;
+  $("cleanup").disabled = !s.workspace;
+  $("cleanup").dataset.workspace = s.workspace;
   if (busy && resumeDialog.open) resumeDialog.close();
   if (busy && s.job.remaining) {
     // Fetch queue membership once per job, then release completed items by position.
@@ -1652,6 +1660,7 @@ async function status() {
 function schedule() {
   clearTimeout(timer);
   timer = null;
+  if (disconnecting) return;
   const needsUpdates = busy && ["Import Takeout", "Migrate selection"].includes(currentJob.kind);
   const delay = Number($("poll").value) || (needsUpdates ? 2000 : 0);
   if (delay)
@@ -1981,7 +1990,7 @@ for (const suffix of ["", "-top"]) {
   };
 }
 window.addEventListener("resize", () => {
-  if (viewKey && page.limit !== pageSize(scale)) action(() => load());
+  if (!disconnecting && viewKey && page.limit !== pageSize(scale)) action(() => load());
 });
 $("select-page").onchange = (e) => {
   e.target.blur();
@@ -2934,6 +2943,38 @@ $("apply-storage").onclick = async () => {
   } finally {
     $("apply-storage").disabled = false;
   }
+};
+
+const cleanup = $("cleanup-confirm");
+function cancelCleanup() {
+  if (!disconnecting) cleanup.close();
+}
+bindDismissal(cleanup, cancelCleanup);
+$("cancel-cleanup").onclick = cancelCleanup;
+$("cleanup").onclick = () => {
+  cleanup.dataset.workspace = $("cleanup").dataset.workspace;
+  $("cleanup-path").replaceChildren(copyValue("workspace path", cleanup.dataset.workspace));
+  $("cleanup-error").textContent = busy ? "Wait for active work to finish before disconnecting." : "";
+  cleanup.showModal();
+};
+$("confirm-cleanup").onclick = async () => {
+  disconnecting = true;
+  clearTimeout(timer);
+  for (const button of cleanup.querySelectorAll("button")) button.disabled = true;
+  try {
+    await api("disconnect", { confirmed: true, workspace: cleanup.dataset.workspace });
+  } catch (error) {
+    disconnecting = false;
+    for (const button of cleanup.querySelectorAll("button")) button.disabled = false;
+    $("cleanup-error").textContent = error.message;
+    schedule();
+    return;
+  }
+  ++statusRequest;
+  cleanup.close();
+  document.body.replaceChildren($("cleanup-complete").content);
+  $("released-path").append(copyValue("workspace path", cleanup.dataset.workspace));
+  document.querySelector("h1").focus();
 };
 
 $("restart-app").onclick = () => $("restart-confirm").showModal();
