@@ -63,6 +63,12 @@ p {
   padding: 24px;
   margin-bottom: 24px;
 }
+details.panel > summary {
+  cursor: pointer;
+}
+details.panel > summary h2 {
+  display: inline;
+}
 .intake {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

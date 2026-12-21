@@ -1037,6 +1037,17 @@ with zipfile.ZipFile(target/'takeout.zip','w') as z:
     assert.equal($("downsample").hidden, !gallery);
     assert.equal($("preview-panel").hidden, !gallery);
     if (gallery) {
+      const intake = $("source-form").closest("details");
+      const previews = $("preview-panel");
+      for (const panel of [intake, previews]) {
+        assert.equal(panel.open, true);
+        const summary = panel.querySelector("summary");
+        summary.click();
+        assert.equal(panel.open, false);
+        assert.equal(panel === intake ? previews.open : intake.open, true);
+        summary.click();
+        assert.equal(panel.open, true);
+      }
       const fetchBefore = window.fetch;
       const confirmBefore = window.confirm;
       const actions = [];
