@@ -963,8 +963,8 @@ Finishing a batch only covers the selected items. Check the other batches,
 review failures and verify your uploads. Back up any local-only files, labels
 and migration history you need. Keep the original Takeout ZIPs separately.
 
-1. Wait for active work to finish. Choose **Workspace cleanup** beside
-   **Restart app** and check the displayed folder.
+1. Wait for active work to finish. In **Bring in your media**, choose
+   **Workspace cleanup** beside **Import** and check the displayed folder.
 2. Choose **Disconnect and quit**. Photo Copy closes the catalog, clears the
    remembered workspace and destination, and exits. It leaves local files,
    AWS credentials, S3 objects and DynamoDB records untouched.

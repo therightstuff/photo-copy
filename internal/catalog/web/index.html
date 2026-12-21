@@ -21,7 +21,6 @@
           <button id="show-activity" type="button" class="secondary" hidden>Show activity</button>
           <button id="activity-history" type="button" class="secondary">Activity history</button>
           <button id="restart-app" type="button" class="secondary">Restart app</button>
-          <button id="cleanup" type="button" class="secondary" disabled>Workspace cleanup</button>
           <p id="restart-feedback" role="status"></p>
         </div>
       </header>
@@ -39,7 +38,7 @@
             </label>
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
-          <p id="cleanup-hint" hidden>Finished all batches? Choose <strong>Workspace cleanup</strong> above to disconnect before removing local files.</p>
+          <p id="cleanup-hint" hidden>Finished all batches? Choose <strong>Workspace cleanup</strong> in <strong>Bring in your media</strong> to disconnect before removing local files.</p>
           <div id="job-counts" class="muted" hidden></div>
           <div id="job-file" class="muted" hidden>
             <span id="job-name" class="current-file"></span>
@@ -404,6 +403,7 @@
             </select>
             <p id="source-path" class="path"></p>
             <button id="import-selected" disabled>Import</button>
+            <button id="cleanup" type="button" class="secondary" disabled>Workspace cleanup</button>
             <p class="note">Import uses Google Photos dates before camera dates and skips likely upload times when better dates are available.</p>
           </div>
           <form id="source-form">
