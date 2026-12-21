@@ -38,6 +38,8 @@
             </label>
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
+          <div id="job-counts" class="muted" hidden></div>
+          <div id="job-file" class="current-file muted" hidden></div>
           <button type="button" id="review-warning" hidden>Review migration warning</button>
           <button type="button" id="resume-paused" hidden>Review paused migration</button>
           <div class="inline" id="migration-controls" hidden>
@@ -525,7 +527,7 @@
           <button type="button" class="secondary" id="stop-scan">Stop scan</button>
           <strong id="scan-label" role="status">Checking local media</strong>
           <progress id="scan-progress" aria-labelledby="scan-label"></progress>
-          <div id="scan-detail" class="muted"></div>
+          <div id="scan-detail" class="current-file muted"></div>
         </div>
         <div class="batch">
           <label class="check"

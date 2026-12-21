@@ -906,8 +906,11 @@ again. Use `serve --web` or `serve --configure` to switch interfaces.
 
 **Activity** shows the current phase below the header. Choose **Dismiss for now** to
 temporarily hide a running job and **Show activity** to bring it back. The
-result returns automatically when work finishes. During migration you can
-see which file is in progress and what has finished so far. For example,
+result returns automatically when work finishes. Once a phase has a known
+total, the banner gives a rough time remaining and refines it as items finish.
+Batch counts appear on a separate row below the summary, followed by the
+current filename on its own row. The activity
+log keeps the name with the full entry. For example,
 
     [catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0
 

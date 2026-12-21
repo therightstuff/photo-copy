@@ -31,11 +31,16 @@ func (p *previewProgress) step(format string, args ...any) {
 		return
 	}
 	message := fmt.Sprintf(format, args...)
-	if p.item > 0 {
-		message = fmt.Sprintf("Item %d %q · %s", p.item, p.name, message)
-	}
+	step := message
 	p.app.jobMu.Lock()
-	p.app.job.Phase = message
+	if p.item > 0 {
+		p.app.job.CurrentFile = p.name
+		p.app.job.FileStep = fmt.Sprintf("Item %d · %s", p.item, step)
+		message = fmt.Sprintf("Item %d %q · %s", p.item, p.name, step)
+	} else {
+		p.app.job.Phase = step
+		p.app.job.CurrentFile, p.app.job.FileStep = "", ""
+	}
 	p.app.job.LastProgress = time.Now().Unix()
 	p.app.jobMu.Unlock()
 	p.app.activityLogger().Info("[catalog] %s", message)

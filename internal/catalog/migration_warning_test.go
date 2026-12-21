@@ -128,7 +128,7 @@ func TestHTTPMigrationWarning(t *testing.T) {
 			}
 			want := append(slices.Clone(ids[:done+1]), ids[done])
 			want = append(want, ids[done:]...)
-			if !slices.Equal(c.attempts, want) || len(c.records) != 3 || !strings.Contains(final.Detail, "successes=3 failures=0") {
+			if !slices.Equal(c.attempts, want) || len(c.records) != 3 || !strings.Contains(final.BatchCounts, "successes=3 failures=0") {
 				t.Fatalf("retry: %v %+v", c.attempts, final)
 			}
 		})

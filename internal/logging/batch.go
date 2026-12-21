@@ -83,11 +83,12 @@ func (b *Batch) report(index int, action string) {
 	if b.Total > 0 {
 		total = strconv.Itoa(b.Total)
 	}
-	line := fmt.Sprintf("%s [%d/%s] %s %q · %s", b.operation, index, total, action, b.file, b.Counts())
+	status := fmt.Sprintf("%s [%d/%s]", b.operation, index, total)
+	counts := b.Counts()
 	if b.log.OnProgress != nil {
-		b.log.OnProgress(line, b.Done(), b.Total)
+		b.log.OnProgress(status+" "+action, b.file, counts, b.Done(), b.Total)
 	}
-	b.log.Info("%s", line)
+	b.log.Info("%s %s %q · %s", status, action, b.file, counts)
 }
 
 // Run tracks one file through a synchronous operation.

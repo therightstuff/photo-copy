@@ -503,7 +503,18 @@ button.dialog-close {
 .activity-summary p {
   margin: 0;
 }
+#job-counts {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.current-file {
+  white-space: nowrap;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
 .activity-summary #job {
+  font-variant-numeric: tabular-nums;
   flex: 1 1 240px;
   font-size: 0.85rem;
   overflow-wrap: anywhere;

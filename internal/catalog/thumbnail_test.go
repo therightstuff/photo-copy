@@ -293,7 +293,7 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	var live string
 	onOriginalRead = func() {
 		live = activity()
-		if job := app.jobState(); !job.Running || !strings.Contains(job.Phase, "Downloading and verifying original from S3") {
+		if job := app.jobState(); !job.Running || job.CurrentFile != "photo.png" || !strings.HasPrefix(job.FileStep, "Item 1 · Downloading and verifying original from S3") {
 			t.Errorf("wrong live phase: %+v", job)
 		}
 	}
@@ -468,13 +468,13 @@ func TestPreviewDownloadProgress(t *testing.T) {
 	app := openTest(t, nil)
 	const interval = 64 << 20
 	r := previewReader{Reader: strings.NewReader("abc"), read: interval - 2, total: interval + 1, progress: &previewProgress{app: app, item: 2, name: "video.mov"}}
-	for i, want := range []string{"", `Item 2 "video.mov" · Downloading from S3 · 64 of 65 MiB`, `Item 2 "video.mov" · Downloading from S3 · 64 of 65 MiB`} {
+	for i, want := range []string{"", `Item 2 · Downloading from S3 · 64 of 65 MiB`, `Item 2 · Downloading from S3 · 64 of 65 MiB`} {
 		var b [1]byte
 		if n, err := r.Read(b[:]); err != nil || n != 1 || b[0] != "abc"[i] {
 			t.Fatalf("read %d: %v %d %q", i, err, n, b)
 		}
-		if got := app.jobState().Phase; got != want {
-			t.Errorf("read %d: phase %q, want %q", i, got, want)
+		if got := app.jobState(); got.FileStep != want || (i > 0 && got.CurrentFile != "video.mov") {
+			t.Errorf("read %d: file %q, step %q, want %q", i, got.CurrentFile, got.FileStep, want)
 		}
 	}
 }

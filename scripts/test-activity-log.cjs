@@ -8,7 +8,7 @@ async function test() {
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 820 } });
     const job = { id: "live", kind: "Test", running: true, total: 10, done: 0, pages: 0 };
-    const saved = { id: "saved", kind: "Saved", started: "2026-01-01", pages: 12 };
+    const saved = { id: "saved", kind: "Saved", batchCounts: "warnings=1 errors=0 successes=10 failures=0 skipped=0", started: "2026-01-01", pages: 12 };
     let filtered = 3;
     let revision = 0;
     let hold;
@@ -36,6 +36,24 @@ async function test() {
     });
     await page.goto("http://localhost/");
     await page.selectOption("#poll", "0");
+    const poll = () => page.evaluate(() => window.status());
+    for (const width of [360, 720, 1080]) {
+      await page.setViewportSize({ width, height: 820 });
+      let previous;
+      for (const name of ["a.jpg", "really-long-".repeat(24) + ".mov"]) {
+        job.currentFile = name;
+        job.batchCounts = "warnings=" + (previous ? 1024 : 0) + " errors=0 successes=0 failures=0 skipped=0";
+        await poll();
+        const summary = await page.locator("#job").boundingBox();
+        const file = await page.locator("#job-file").boundingBox();
+        const counts = await page.locator("#job-counts").boundingBox();
+        assert(counts.y >= summary.y + summary.height);
+        assert(file.y >= counts.y + counts.height);
+        assert(file.x >= 0 && file.x + file.width <= width);
+        if (previous) assert.deepEqual(summary, previous);
+        previous = summary;
+      }
+    }
     await page.click("#job-details summary");
     const viewer = page.locator("#job-log");
     const log = viewer.locator("pre");
@@ -46,7 +64,6 @@ async function test() {
       await log.filter({ hasText: "live-" + number + "-" + revision }).waitFor();
       assert.equal(await log.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1), bottom);
     };
-    const poll = () => page.evaluate(() => window.status());
     await log.filter({ hasText: "Waiting" }).waitFor();
     job.pages = 11;
     await poll();
@@ -103,6 +120,7 @@ async function test() {
     await visible(7);
     await page.click("#activity-history");
     const history = page.locator("#history-list");
+    assert.equal(await history.locator("summary .muted").textContent(), saved.batchCounts);
     await history.locator("summary").click();
     await history.locator("pre").filter({ hasText: "saved-12" }).waitFor();
     const savedPositions = await positions(history);

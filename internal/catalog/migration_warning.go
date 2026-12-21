@@ -71,6 +71,7 @@ func (a *App) pauseForCloud(ctx context.Context, err error, batch *logging.Batch
 	a.migrationAnswer = answer
 	a.job.Warnings++
 	batch.Warnings++
+	a.job.BatchCounts = batch.Counts()
 	a.jobMu.Unlock()
 	a.activityLogger().Warn("[catalog] Migration paused (%s). Check AWS access and choose Retry and continue or Stop in the browser.", reason)
 	if a.onMigrationWarning != nil {

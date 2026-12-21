@@ -523,7 +523,10 @@ func (a *App) migrate(ids []string, resume string) error {
 			}
 			if validate {
 				a.jobMu.Unlock()
-				a.setPhase(fmt.Sprintf("Validating cloud catalog before migration [0/%d] · %s", len(ids), batch.Counts()))
+				a.setPhase("Validating cloud catalog before migration")
+				a.jobMu.Lock()
+				a.job.BatchCounts = batch.Counts()
+				a.jobMu.Unlock()
 				a.progress(0, len(ids))
 				var err error
 				if cloud.version == 2 {
@@ -671,6 +674,7 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, 
 				a.jobMu.Lock()
 				a.job.Warnings++
 				batch.Warnings++
+				a.job.BatchCounts = batch.Counts()
 				a.jobMu.Unlock()
 				a.activityLogger().Warn("[catalog] Gallery previews incomplete for %q: %v. Run Backfill gallery previews to retry.", item.Name, previewErr)
 			}

@@ -28,6 +28,9 @@ type Job struct {
 	// MigratingIDs includes the active file and all files still queued.
 	MigratingIDs []string         `json:"migratingIds,omitempty"`
 	MigratingID  string           `json:"migratingId,omitempty"`
+	FileStep     string           `json:"fileStep,omitempty"`
+	CurrentFile  string           `json:"currentFile,omitempty"`
+	BatchCounts  string           `json:"batchCounts,omitempty"`
 	FileProgress string           `json:"fileProgress,omitempty"`
 	LastProgress int64            `json:"lastProgress,omitempty"`
 	Phase        string           `json:"phase,omitempty"`
@@ -114,9 +117,10 @@ func (a *App) flushLog() {
 
 func (a *App) activityLogger() *logging.Logger {
 	log := logging.New(false, io.MultiWriter(activityWriter{a}, os.Stderr))
-	log.OnProgress = func(line string, done, total int) {
+	log.OnProgress = func(status, file, counts string, done, total int) {
 		a.jobMu.Lock()
-		a.job.FileProgress = line
+		a.job.FileProgress, a.job.CurrentFile, a.job.BatchCounts = status, file, counts
+		a.job.FileStep = ""
 		a.job.Done, a.job.Total = done, total
 		a.job.LastProgress = time.Now().Unix()
 		a.jobMu.Unlock()
@@ -126,13 +130,24 @@ func (a *App) activityLogger() *logging.Logger {
 
 func (a *App) batchSummary(batch *logging.Batch) {
 	a.jobMu.Lock()
-	a.job.Detail = fmt.Sprintf("%d/%d processed · %s", batch.Done(), batch.Total, batch.Counts())
+	a.job.clearFileProgress()
+	a.job.Detail = fmt.Sprintf("%d/%d processed", batch.Done(), batch.Total)
+	a.job.BatchCounts = batch.Counts()
 	a.jobMu.Unlock()
+}
+
+func (j *Job) clearFileProgress() {
+	// Only a whole-job batch summary survives completion.
+	if j.FileProgress != "" {
+		j.BatchCounts = ""
+	}
+	j.FileProgress, j.CurrentFile, j.FileStep = "", "", ""
 }
 
 func (a *App) setPhase(phase string) {
 	a.jobMu.Lock()
-	a.job.FileProgress = ""
+	a.job.clearFileProgress()
+	a.job.BatchCounts = ""
 	a.job.Phase = phase
 	a.job.Done, a.job.Total = 0, 0
 	a.job.LastProgress = time.Now().Unix()
@@ -186,7 +201,7 @@ func (a *App) startLocked(kind string, migratingIDs []string, migrationBytes int
 		a.job.Request = ""
 		a.job.MigratingID = ""
 		a.job.MigratingIDs = nil
-		a.job.FileProgress = ""
+		a.job.clearFileProgress()
 		a.job.Phase = ""
 		a.job.Cancelled = cancelled
 		if err != nil {

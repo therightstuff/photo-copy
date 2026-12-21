@@ -295,17 +295,34 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert.match($("job").textContent, /running · Applying capture dates.*17\/42 matches checked.*No progress reported/);
       assert.equal($("progress").value, 17);
       assert.equal($("progress").max, 42);
-      const fileProgress = '[catalog] Applying capture dates [18/42] processing "photo.png" · warnings=2 errors=1 successes=15 failures=1 skipped=1';
+      const fileProgress = '[catalog] Applying capture dates [18/42] processing';
+      simulatedJob.lastProgress = 0;
       simulatedJob.fileProgress = fileProgress;
+      simulatedJob.batchCounts = "warnings=2 errors=1 successes=15 failures=1 skipped=1";
       await window.eval("status()");
       assert($("job").textContent.includes(fileProgress));
+      assert.equal($("job-counts").textContent, simulatedJob.batchCounts);
+      assert(!$("job-counts").hidden);
+      const stable = $("job").textContent;
+      assert.doesNotMatch(stable, /warnings=|errors=|successes=|failures=|skipped=/);
+      assert.match(stable, /About 25s left.*processing/);
+      for (const name of ["photo.png", "long".repeat(60) + ' "take".mov']) {
+        simulatedJob.currentFile = name;
+        await window.eval("status()");
+        assert.equal($("job").textContent, stable);
+        assert.equal($("job-file").textContent, name);
+        assert(!$("job-file").hidden);
+        assert(!$("job-file").closest(".activity-summary"));
+      }
       assert.equal($("progress").value, 17, "current item is still pending");
       $("activity-dismiss").click();
       assert($("activity").hidden);
-      simulatedJob = {...simulatedJob, running:false, phase:"", detail:"12 dates corrected"};
+      simulatedJob = {...simulatedJob, running:false, phase:"", batchCounts:"", detail:"12 dates corrected"};
       await window.eval("status()");
       assert(!$("activity").hidden);
       assert.match($("job").textContent, /finished · 12 dates corrected/);
+      assert($("job-file").hidden);
+      assert($("job-counts").hidden);
     } finally {
       window.fetch = originalFetch;
     }
@@ -329,7 +346,8 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       "imported card",
     );
     assert.equal($("total").textContent, "1");
-    assert.match($("job").textContent, /finished with warnings.*1 extracted.*Unverified dates: 1.*2 warnings/);
+    assert.match($("job").textContent, /finished with warnings.*1 extracted.*Unverified dates: 1/);
+    assert.equal($("job-counts").textContent, "2 warnings");
     assert(!$("job").textContent.includes("0/0"));
     assert($("cards").textContent.includes("Import warnings"));
     const approval = () => $("cards").querySelector('[aria-label="Ready for migration"]');
