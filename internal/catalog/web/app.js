@@ -368,7 +368,31 @@ $("stop-scan").onclick = () => {
   refreshFilters();
 };
 
+// Give the initial guess the weight of one item. Only sample when the
+// completed count advances, so polling a slow file doesn't count it twice.
+function progressEstimate(initialSeconds) {
+  let start, first, last, seconds;
+  return (done, total) => {
+    if (!total || done >= total) return "";
+    if (start === undefined || done < last) {
+      start = performance.now();
+      first = done;
+      seconds = initialSeconds;
+    } else if (done > last) {
+      const elapsed = (performance.now() - start) / 1000;
+      seconds = (initialSeconds + elapsed) / (1 + done - first);
+    }
+    last = done;
+    const remaining = Math.ceil(seconds * (total - done));
+    if (remaining < 60) return "About " + remaining + "s left";
+    const minutes = Math.round(remaining / 60);
+    if (minutes < 60) return "About " + minutes + "m left";
+    return "About " + Math.floor(minutes / 60) + "h " + minutes % 60 + "m left";
+  };
+}
+
 async function scanDuplicates(query, signal) {
+  const estimate = progressEstimate(0.1);
   const started = Date.now();
   const bar = $("scan-progress");
   bar.removeAttribute("value");
@@ -405,6 +429,8 @@ async function scanDuplicates(query, signal) {
         bar.value = checked;
         label = `Checked ${checked} of ${total} · ${cached} cached · ${groups} duplicate groups · ${skipped} skipped`;
         detail = file ? "Checking content of " + file : checked < total ? "Grouping cached matches" : "Sorting matching media";
+        const eta = estimate(checked, total);
+        if (eta) label += " · " + eta;
         if (!$("duplicate-scan").hidden) render();
       }
       if (done) throw new Error("Duplicate scan ended before results arrived. Please retry.");
@@ -1093,7 +1119,7 @@ function edit(ids, fromSelection = false, summary) {
   if (!editor.open) editor.showModal();
   editor.scrollTop = 0;
 }
-function jobSummary(job) {
+function jobSummary(job, eta = "") {
   let outcome = "finished";
   if (job.running && job.migrationWarning) outcome = "paused · waiting for AWS access";
   else if (job.running && job.request) outcome = job.request === "pause" ? "pausing after current item" : "stopping after current item";
@@ -1109,6 +1135,7 @@ function jobSummary(job) {
     const unit = job.phase === "Applying capture dates" ? " matches checked" : "";
     parts.push(job.done + "/" + job.total + unit);
   }
+  if (eta) parts.push(eta);
   if (job.running && job.lastProgress && !job.duplicate && !job.migrationWarning) {
     const seconds = Math.floor(Date.now() / 1000) - job.lastProgress;
     if (seconds >= 10) parts.push("No progress reported for " + seconds + "s");
@@ -1219,11 +1246,19 @@ function logViewer(container) {
 
 let hiddenRunningJob;
 let currentJob;
+let estimateActivity;
 let updateLog;
 function renderActivity(job) {
   if (currentJob?.dismissed && currentJob.id === job.id) return;
   const changed = currentJob?.id !== job.id;
   const wasRunning = currentJob?.running;
+  if (!job.running || !job.total || job.done >= job.total || job.request || job.duplicate || job.migrationWarning) {
+    estimateActivity = null;
+  } else if (!estimateActivity || changed || currentJob.phase !== job.phase || currentJob.total !== job.total) {
+    // Start with one second per item plus transfer time at 5 MiB/s for migrations.
+    const bytesPerItem = (job.migrationBytes || 0) / job.total;
+    estimateActivity = progressEstimate(1 + bytesPerItem / (5 * 1024 * 1024));
+  }
   currentJob = job;
   const temporarilyHidden = job.running && hiddenRunningJob === job.id && !job.duplicate;
   $("show-activity").hidden = !temporarilyHidden;
@@ -1235,7 +1270,7 @@ function renderActivity(job) {
     updateLog = null;
   }
   if (!job.id || job.dismissed) return;
-  const summary = jobSummary(job);
+  const summary = jobSummary(job, estimateActivity?.(job.done, job.total));
   if ($("job").textContent !== summary) $("job").textContent = summary;
   $("job").classList.toggle("error", !!job.error);
   $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");

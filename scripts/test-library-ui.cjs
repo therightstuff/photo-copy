@@ -266,6 +266,29 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert.equal($("job-error").textContent, "Synthetic import failure");
       assert.equal($("message").textContent, "Labels saved locally.");
       window.eval('message("")');
+      let now = 0;
+      window.performance.now = () => now;
+      try {
+        simulatedJob = {id:"eta", kind:"Migrate selection", running:true, done:0, total:10, migrationBytes:50*1024*1024};
+        await window.eval("status()");
+        assert.match($("job").textContent, /About 20s left/);
+        now = 10000;
+        simulatedJob.done = 2;
+        await window.eval("status()");
+        assert.match($("job").textContent, /About 32s left/);
+        now = 20000;
+        await window.eval("status()");
+        assert.match($("job").textContent, /About 32s left/, "polling alone does not change the pace");
+        simulatedJob.request = "pause";
+        await window.eval("status()");
+        assert.doesNotMatch($("job").textContent, /left/);
+        simulatedJob.request = "";
+        simulatedJob.total = 0;
+        await window.eval("status()");
+        assert.doesNotMatch($("job").textContent, /left/);
+      } finally {
+        delete window.performance.now;
+      }
       simulatedJob = {id:"dates", kind:"Update photo dates", running:true, phase:"Applying capture dates",
         detail:"45743 extracted", done:17, total:42, lastProgress:Math.floor(Date.now()/1000)-60};
       await window.eval("status()");
