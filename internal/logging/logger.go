@@ -7,8 +7,8 @@ import (
 )
 
 type Logger struct {
-	// OnProgress reports status, filename and outcome counts separately.
-	OnProgress func(status, file, counts string, done, total int)
+	// OnProgress reports status, filename, action and outcome counts separately.
+	OnProgress func(status, file, action, counts string, done, total int)
 	debug      bool
 	writer     io.Writer
 }

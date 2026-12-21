@@ -39,7 +39,10 @@
             <button class="secondary" id="activity-dismiss" type="button">Dismiss</button>
           </div>
           <div id="job-counts" class="muted" hidden></div>
-          <div id="job-file" class="current-file muted" hidden></div>
+          <div id="job-file" class="muted" hidden>
+            <span id="job-name" class="current-file"></span>
+            <span id="job-step" class="current-file"></span>
+          </div>
           <button type="button" id="review-warning" hidden>Review migration warning</button>
           <button type="button" id="resume-paused" hidden>Review paused migration</button>
           <div class="inline" id="migration-controls" hidden>

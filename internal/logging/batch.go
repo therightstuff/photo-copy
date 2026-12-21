@@ -86,7 +86,7 @@ func (b *Batch) report(index int, action string) {
 	status := fmt.Sprintf("%s [%d/%s]", b.operation, index, total)
 	counts := b.Counts()
 	if b.log.OnProgress != nil {
-		b.log.OnProgress(status+" "+action, b.file, counts, b.Done(), b.Total)
+		b.log.OnProgress(status, b.file, action, counts, b.Done(), b.Total)
 	}
 	b.log.Info("%s %s %q · %s", status, action, b.file, counts)
 }

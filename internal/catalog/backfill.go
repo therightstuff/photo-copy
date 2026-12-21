@@ -35,7 +35,7 @@ func (p *previewProgress) step(format string, args ...any) {
 	p.app.jobMu.Lock()
 	if p.item > 0 {
 		p.app.job.CurrentFile = p.name
-		p.app.job.FileStep = fmt.Sprintf("Item %d · %s", p.item, step)
+		p.app.job.FileStep = step
 		message = fmt.Sprintf("Item %d %q · %s", p.item, p.name, step)
 	} else {
 		p.app.job.Phase = step

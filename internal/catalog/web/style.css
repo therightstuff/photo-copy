@@ -508,6 +508,14 @@ button.dialog-close {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
+#job-file:not([hidden]) {
+  display: flex;
+  gap: 0.5em;
+}
+#job-step {
+  flex-shrink: 0;
+  max-width: 70%;
+}
 .current-file {
   white-space: nowrap;
   overflow-x: auto;

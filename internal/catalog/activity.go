@@ -117,10 +117,10 @@ func (a *App) flushLog() {
 
 func (a *App) activityLogger() *logging.Logger {
 	log := logging.New(false, io.MultiWriter(activityWriter{a}, os.Stderr))
-	log.OnProgress = func(status, file, counts string, done, total int) {
+	log.OnProgress = func(status, file, action, counts string, done, total int) {
 		a.jobMu.Lock()
 		a.job.FileProgress, a.job.CurrentFile, a.job.BatchCounts = status, file, counts
-		a.job.FileStep = ""
+		a.job.FileStep = action
 		a.job.Done, a.job.Total = done, total
 		a.job.LastProgress = time.Now().Unix()
 		a.jobMu.Unlock()

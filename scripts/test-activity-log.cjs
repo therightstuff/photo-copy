@@ -37,23 +37,44 @@ async function test() {
     await page.goto("http://localhost/");
     await page.selectOption("#poll", "0");
     const poll = () => page.evaluate(() => window.status());
+    Object.assign(job, {
+      kind: "Migrate selection", phase: "Migrating selected files",
+      fileProgress: "[catalog] Migration [91/2910]", done: 90, total: 2910,
+    });
     for (const width of [360, 720, 1080]) {
       await page.setViewportSize({ width, height: 820 });
       let previous;
-      for (const name of ["a.jpg", "really-long-".repeat(24) + ".mov"]) {
+      for (const [name, step, warnings] of [
+        ["a.jpg", "generating previews", 0],
+        ["a.jpg", "ensuring and verifying cloud object", 0],
+        ["really-long-".repeat(24) + ".mov", "generating previews", 1024],
+      ]) {
         job.currentFile = name;
-        job.batchCounts = "warnings=" + (previous ? 1024 : 0) + " errors=0 successes=0 failures=0 skipped=0";
+        job.fileStep = step;
+        job.batchCounts = "warnings=" + warnings + " errors=0 successes=90 failures=0 skipped=0";
         await poll();
+        assert.match(await page.locator("#job").textContent(),
+          /^Migrate selection running · Migrating selected files · About .* left · \[catalog\] Migration \[91\/2910\]$/);
         const summary = await page.locator("#job").boundingBox();
         const file = await page.locator("#job-file").boundingBox();
         const counts = await page.locator("#job-counts").boundingBox();
+        assert.equal(await page.locator("#job-file #job-name").textContent(), name);
+        assert.equal(await page.locator("#job-file #job-step").textContent(), job.fileStep);
+        const action = await page.locator("#job-step").boundingBox();
+        assert(action.y === file.y && action.x + action.width <= width);
         assert(counts.y >= summary.y + summary.height);
         assert(file.y >= counts.y + counts.height);
         assert(file.x >= 0 && file.x + file.width <= width);
-        if (previous) assert.deepEqual(summary, previous);
-        previous = summary;
+        if (previous) {
+          assert.deepEqual(summary, previous.summary);
+          assert.equal(counts.y, previous.counts.y);
+          if (!warnings) assert.deepEqual(counts, previous.counts);
+        }
+        previous = { summary, counts };
       }
     }
+    Object.assign(job, { kind: "Test", phase: "", fileProgress: "", fileStep: "", currentFile: "", batchCounts: "", done: 0, total: 10 });
+    await poll();
     await page.click("#job-details summary");
     const viewer = page.locator("#job-log");
     const log = viewer.locator("pre");

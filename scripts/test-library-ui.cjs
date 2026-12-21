@@ -295,9 +295,10 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert.match($("job").textContent, /running · Applying capture dates.*17\/42 matches checked.*No progress reported/);
       assert.equal($("progress").value, 17);
       assert.equal($("progress").max, 42);
-      const fileProgress = '[catalog] Applying capture dates [18/42] processing';
+      const fileProgress = '[catalog] Applying capture dates [18/42]';
       simulatedJob.lastProgress = 0;
       simulatedJob.fileProgress = fileProgress;
+      simulatedJob.fileStep = "processing";
       simulatedJob.batchCounts = "warnings=2 errors=1 successes=15 failures=1 skipped=1";
       await window.eval("status()");
       assert($("job").textContent.includes(fileProgress));
@@ -305,12 +306,14 @@ with zipfile.ZipFile(takeout/'takeout.zip','w') as z:
       assert(!$("job-counts").hidden);
       const stable = $("job").textContent;
       assert.doesNotMatch(stable, /warnings=|errors=|successes=|failures=|skipped=/);
-      assert.match(stable, /About 25s left.*processing/);
+      assert.match(stable, /About 25s left/);
+      assert.doesNotMatch(stable, /processing/);
       for (const name of ["photo.png", "long".repeat(60) + ' "take".mov']) {
         simulatedJob.currentFile = name;
         await window.eval("status()");
         assert.equal($("job").textContent, stable);
-        assert.equal($("job-file").textContent, name);
+        assert.equal($("job-name").textContent, name);
+        assert.equal($("job-step").textContent, "processing");
         assert(!$("job-file").hidden);
         assert(!$("job-file").closest(".activity-summary"));
       }

@@ -401,9 +401,9 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 		t.Fatalf("completed and failed items must leave the queue: %+v", status.Job)
 	}
 	const live = `[catalog] Migration [3/3] ensuring and verifying cloud object "last.png" · warnings=0 errors=1 successes=1 failures=1 skipped=0`
-	const summary = "[catalog] Migration [3/3] ensuring and verifying cloud object"
+	const summary = "[catalog] Migration [3/3]"
 	const counts = "warnings=0 errors=1 successes=1 failures=1 skipped=0"
-	if !status.Job.Running || status.Job.MigratingID != ids[2] || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.CurrentFile != "last.png" || status.Job.FileProgress != summary || status.Job.BatchCounts != counts {
+	if !status.Job.Running || status.Job.MigratingID != ids[2] || status.Job.Done != 2 || status.Job.Total != 3 || status.Job.CurrentFile != "last.png" || status.Job.FileProgress != summary || status.Job.FileStep != "ensuring and verifying cloud object" || status.Job.BatchCounts != counts {
 		t.Fatalf("live job: %+v", status.Job)
 	}
 	var text string
@@ -418,7 +418,7 @@ func TestHTTPMigrationProgressBeforeAndAfterCheckpoint(t *testing.T) {
 	status.Job = Job{}
 	read("/api/status", &status)
 	const totals = "warnings=0 errors=1 successes=2 failures=1 skipped=0"
-	if len(status.Job.MigratingIDs) != 0 || status.Job.MigratingID != "" || status.Job.FileProgress != "" || status.Job.CurrentFile != "" || status.Job.Error == "" || status.Job.Cancelled || status.Job.Detail != "3/3 processed" || status.Job.BatchCounts != totals || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
+	if len(status.Job.MigratingIDs) != 0 || status.Job.MigratingID != "" || status.Job.FileProgress != "" || status.Job.CurrentFile != "" || status.Job.FileStep != "" || status.Job.Error == "" || status.Job.Cancelled || status.Job.Detail != "3/3 processed" || status.Job.BatchCounts != totals || !strings.Contains(text, `[3/3] succeeded "last.png" · `+totals) {
 		t.Fatalf("final: %+v\n%s", status.Job, text)
 	}
 }

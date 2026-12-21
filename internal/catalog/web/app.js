@@ -1123,7 +1123,7 @@ function jobSummary(job, eta = "") {
   let outcome = "finished";
   if (job.running && job.migrationWarning) outcome = "paused · waiting for AWS access";
   else if (job.running && job.request) outcome = job.request === "pause" ? "pausing after current item" : "stopping after current item";
-  else if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase && !job.fileStep ? "running · " + job.phase : "running";
+  else if (job.running) outcome = job.duplicate ? "waiting for duplicate choice" : job.phase ? "running · " + job.phase : "running";
   else if (job.interruption) outcome = job.interruption === "pause" ? "paused" : "stopped";
   else if (job.cancelled) outcome = "cancelled";
   else if (job.error) outcome = "failed";
@@ -1136,7 +1136,6 @@ function jobSummary(job, eta = "") {
     const unit = job.phase === "Applying capture dates" ? " matches checked" : "";
     parts.push(job.done + "/" + job.total + unit);
   }
-  if (job.running && job.fileStep) parts.push(job.fileStep);
   if (job.running && job.lastProgress && !job.duplicate && !job.migrationWarning) {
     const seconds = Math.floor(Date.now() / 1000) - job.lastProgress;
     if (seconds >= 10) parts.push("No progress reported for " + seconds + "s");
@@ -1283,8 +1282,10 @@ function renderActivity(job) {
   if ($("job-counts").textContent !== counts) $("job-counts").textContent = counts;
   $("job-counts").hidden = !counts;
   const file = job.running ? job.currentFile || "" : "";
-  if ($("job-file").textContent !== file) $("job-file").textContent = file;
-  $("job-file").hidden = !file;
+  const step = job.running ? job.fileStep || "" : "";
+  if ($("job-name").textContent !== file) $("job-name").textContent = file;
+  if ($("job-step").textContent !== step) $("job-step").textContent = step;
+  $("job-file").hidden = !file && !step;
   $("job").classList.toggle("error", !!job.error);
   $("job-error").textContent = [job.error, job.historyError].filter(Boolean).join(" ");
   $("job-error").hidden = !$("job-error").textContent;
