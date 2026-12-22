@@ -166,6 +166,7 @@ func (s *StorageManager) Apply(id string) error {
 		s.app.opts.galleryIdentity = opts.galleryIdentity
 		s.app.cloud = cloud
 		s.app.stateMu.Unlock()
+		s.app.recoverWrites(ctx, cloud)
 		return nil
 	})
 	if err == nil {

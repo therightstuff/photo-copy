@@ -170,12 +170,15 @@ func (a *App) BackfillPreviews() error {
 			progress.step("Preparing %s px", strings.Join(widths, " and "))
 			err := a.backfillOne(ctx, c, asset, row, progress, settings)
 			if err != nil {
-				if ctx.Err() != nil {
+				if ctx.Err() != nil && !errors.Is(err, errUnsafeWrite) {
 					batch.End(ctx.Err())
 					return ctx.Err()
 				}
 				batch.Fail()
 				log.Error("[catalog] Item %d %q · Preview failed: %s", progress.item, asset.Name, strings.ReplaceAll(err.Error(), "\n", " | "))
+				if ctx.Err() != nil {
+					return errors.Join(err, ctx.Err())
+				}
 			} else {
 				batch.End(nil)
 				progress.step("Previews ready · %d completed, %d skipped, %d incomplete", batch.Succeeded, batch.Skipped, batch.Failed)
@@ -221,7 +224,34 @@ func (a *App) localPreviewSource(ctx context.Context, local Item, asset Asset, p
 	return nil, ctx.Err()
 }
 
-func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress, settings previewSettings) error {
+// A listing or local checkpoint identifies a candidate only. Base every repair
+// on the current MEDIA record read under the producer claim.
+func (a *App) previewTarget(ctx context.Context, c *AWSCloud, id string) (Asset, record, error) {
+	row, err := c.checkWrite(ctx, id)
+	if err != nil {
+		return Asset{}, nil, err
+	}
+	var asset Asset
+	if json.Unmarshal([]byte(attrText(row, "data")), &asset) != nil || asset.ID != id ||
+		!a.validAsset(asset) || asset.Size == 0 || asset.Revision != attrText(row, "revision") {
+		return Asset{}, nil, errors.New("invalid gallery asset")
+	}
+	return asset, row, nil
+}
+
+func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row record, progress *previewProgress, settings previewSettings) (err error) {
+	if asset.Revision == "" || asset.Revision != attrText(row, "revision") {
+		return errors.New("invalid gallery revision")
+	}
+	ctx, err = c.beginWrite(ctx, a.store, asset.ID, asset.Revision, "backfill")
+	if err != nil {
+		return err
+	}
+	defer func() { err = c.finishWrite(ctx, err) }()
+	asset, row, err = a.previewTarget(ctx, c, asset.ID)
+	if err != nil || len(outstanding(row)) == 0 {
+		return err
+	}
 	local, err := a.store.Get(asset.ID)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -238,8 +268,8 @@ func (a *App) backfillOne(ctx context.Context, c *AWSCloud, asset Asset, row rec
 		before = &dt.AttributeValueMemberM{Value: maps.Clone(m.Value)}
 	}
 	previewErr := c.generatePreviews(ctx, row, asset, source, progress, settings)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if errors.Is(previewErr, errUnsafeWrite) || ctx.Err() != nil {
+		return errors.Join(previewErr, ctx.Err())
 	}
 	if reflect.DeepEqual(before, row["thumbnails"]) {
 		return previewErr

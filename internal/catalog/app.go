@@ -127,6 +127,7 @@ func Open(ctx context.Context, opts Options, cloud Cloud) (*App, error) {
 	if len(jobs) > 0 {
 		app.job = jobs[0]
 	}
+	app.recoverWrites(ctx, cloud)
 	return app, nil
 }
 
@@ -558,14 +559,14 @@ func (a *App) migrate(ids []string, resume string) error {
 				batch.End(err)
 				return err
 			}
-			err = a.migrateOne(ctx, &item, batch, settings)
-			if err != nil && a.pauseForCloud(ctx, err, batch) {
+			err = a.migrateOne(ctx, &item, batch, settings, resume != "")
+			if err != nil && !errors.Is(err, errUnsafeWrite) && a.pauseForCloud(ctx, err, batch) {
 				continue
 			}
 			item.Error = ""
 			if err != nil {
 				item.Error = err.Error()
-				if ctx.Err() == nil {
+				if ctx.Err() == nil || errors.Is(err, errUnsafeWrite) {
 					log.Error("[catalog] Migration failed for %q: %v", item.Name, err)
 				}
 			}
@@ -603,7 +604,7 @@ func (a *App) checkpointFile(ctx context.Context, item Item, fileErr error, batc
 	return nil
 }
 
-func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, settings previewSettings) error {
+func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, settings previewSettings, resuming bool) (err error) {
 	if item.Size <= 0 {
 		return fmt.Errorf("empty media cannot be migrated")
 	}
@@ -643,6 +644,27 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, 
 		_ = candidate.Close()
 	}
 
+	if v2 {
+		kind := migrationWrite
+		if resuming {
+			kind = resumeWrite
+		}
+		ctx, err = gallery.beginWrite(ctx, a.store, item.ID, item.CloudRevision, kind)
+		if err != nil {
+			return err
+		}
+		defer func() { err = gallery.finishWrite(ctx, err) }()
+		fresh, prepareErr := gallery.prepareWrite(ctx, *item, f != nil)
+		if prepareErr != nil {
+			return prepareErr
+		}
+		if fresh {
+			item.Revision = activeWrite(ctx).Revision
+			if err = a.store.putMany([]Item{*item}, true); err != nil {
+				return err
+			}
+		}
+	}
 	batch.Step("ensuring and verifying cloud object")
 	if err := a.cloudClient().Ensure(ctx, item.Asset, f); err != nil {
 		item.Migrated = false
@@ -650,7 +672,6 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, 
 	}
 	batch.Step("saving catalog metadata")
 	// This is intentionally after S3 verification. A failed catalog write is retryable.
-	var err error
 	if v2 {
 		payload := ""
 		if f != nil {
@@ -668,7 +689,7 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, 
 			}
 			batch.Step("generating previews")
 			if previewErr := gallery.generatePreviews(ctx, row, item.Asset, f, nil, settings); previewErr != nil {
-				if migrationBlocker(previewErr) != "" {
+				if errors.Is(previewErr, errUnsafeWrite) || migrationBlocker(previewErr) != "" {
 					return previewErr
 				}
 				a.jobMu.Lock()
@@ -686,6 +707,9 @@ func (a *App) migrateOne(ctx context.Context, item *Item, batch *logging.Batch, 
 	if err != nil {
 		item.Migrated = false
 		return fmt.Errorf("S3 verified, DynamoDB save failed (refresh cloud to check for conflicts): %w", err)
+	}
+	if v2 && activeWrite(ctx).Phase == committed {
+		item.committedOwner = activeWrite(ctx).Owner
 	}
 	item.CloudRevision = item.Revision
 	item.Migrated = true
@@ -731,6 +755,21 @@ func (a *App) Refresh() error {
 			}
 			reconcile.Begin(item.Name)
 			if _, ok := remote[item.ID]; !ok {
+				if c, ok := a.cloudClient().(*AWSCloud); ok && c.version == 2 {
+					row, err := c.readRecord(ctx, "MEDIA#"+item.ID)
+					if err != nil {
+						reconcile.End(err)
+						return err
+					}
+					if err = c.checkFormat(ctx); err != nil {
+						reconcile.End(err)
+						return err
+					}
+					if len(row) > 0 {
+						reconcile.End(nil)
+						continue
+					}
+				}
 				item.Migrated = false
 				item.CloudRevision = ""
 				item.Dirty = true

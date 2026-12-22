@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -218,7 +219,7 @@ func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, 
 		return err
 	}
 	i.Tags = tags
-	row, err := c.readRecord(ctx, "MEDIA#"+i.ID)
+	row, err := c.checkWrite(ctx, i.ID)
 	if err != nil {
 		return err
 	}
@@ -309,34 +310,30 @@ func (c *AWSCloud) saveGallery(ctx context.Context, item *Item, paths []string, 
 func (c *AWSCloud) commitGallery(ctx context.Context, i Item, old Asset, row record) error {
 	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
+	w := activeWrite(ctx)
+	if w == nil || w.Phase != held || w.ID != i.ID || w.Expected != i.CloudRevision {
+		return errUnsafeWrite
+	}
+	w.Revision = i.Revision
 	for attempt := 0; attempt < 6; attempt++ {
-		control, n, err := c.control(ctx)
+		control, n, err := c.writeControl(ctx, w)
 		if err != nil {
 			return err
 		}
 		row["sequence"] = numAttr(n + 1)
-		change := fmt.Sprintf("CHANGE#%020d", n+1)
-		writes := c.galleryWrites(i, old, row, control, n, change)
-		_, err = c.ddb.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes, ClientRequestToken: aws.String(revision())})
+		w.Change = fmt.Sprintf("CHANGE#%020d", n+1)
+		w.Request = revision()
+		writes := append(c.galleryWrites(i, old, row, control, n, w.Change), c.releaseAction(w))
+		if err = w.persist(committing); err != nil {
+			return err
+		}
+		err = c.transact(ctx, w, writes)
 		if err == nil {
-			return nil
+			return w.persist(committed)
 		}
-		log, readErr := c.readRecord(ctx, change)
-		if readErr != nil {
-			return err
-		}
-		if attrText(log, "id") == i.ID && attrText(log, "revision") == i.Revision {
-			return nil
-		}
-		if len(log) == 0 {
-			return err
-		}
-		current, readErr := c.readRecord(ctx, "MEDIA#"+i.ID)
-		if readErr != nil {
-			return readErr
-		}
-		if attrText(current, "revision") != i.CloudRevision {
-			return fmt.Errorf("gallery revision conflict; refresh cloud")
+		retry, reason := c.reconcileCommit(ctx, w, err)
+		if !retry {
+			return reason
 		}
 		select {
 		case <-ctx.Done():
@@ -392,4 +389,56 @@ func (c *AWSCloud) galleryWrites(i Item, old Asset, row, control record, n uint6
 		facet(fmt.Sprintf("T%02d", index), "TAG", value)
 	}
 	return writes
+}
+
+// A removal duplicates the old revision. Only an immutable non-deletion at
+// this sequence and consumption of our exact claim can prove publication.
+func (c *AWSCloud) reconcileCommit(ctx context.Context, w *galleryWrite, cause error) (bool, error) {
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), metadataTimeout)
+	defer cancel()
+	if _, _, err := c.writeControl(read, w); err != nil {
+		return false, errors.Join(cause, err)
+	}
+	log, err := c.readRecord(read, w.Change)
+	if err != nil {
+		return false, errors.Join(cause, err)
+	}
+	lock, err := c.readRecord(read, writePrefix+w.ID)
+	if err != nil {
+		return false, errors.Join(cause, err)
+	}
+	current, err := c.readRecord(read, "MEDIA#"+w.ID)
+	if err != nil {
+		return false, errors.Join(cause, err)
+	}
+	owner := attrText(lock, "owner")
+	if len(lock) > 0 && !validOwner(owner, producerPrefix) && !validOwner(owner, "PURGE#") {
+		return false, errors.New("invalid gallery lock during reconciliation")
+	}
+	if owner != w.Owner {
+		if !w.matchesChange(log) {
+			return false, cause
+		}
+		if err = w.persist(committed); err != nil {
+			return false, err
+		}
+		if attrText(current, "revision") != w.Revision {
+			return false, errors.New("gallery changed after publication; refresh cloud")
+		}
+		return false, nil
+	}
+	var canceled *dt.TransactionCanceledException
+	if len(log) == 0 && !errors.As(cause, &canceled) && !rejectedWrite(cause) {
+		return false, cause
+	}
+	if err = w.persist(held); err != nil {
+		return false, err
+	}
+	if len(log) == 0 {
+		return false, cause
+	}
+	if attrText(log, "id") == w.ID || attrText(current, "revision") != w.Expected {
+		return false, errors.New("gallery revision conflict; refresh cloud")
+	}
+	return true, nil
 }

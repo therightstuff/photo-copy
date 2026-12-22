@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -43,7 +44,9 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	objects := map[string][]byte{mediaKey: original.Bytes()}
 	configKey := prefix + "configuration/thumbnails.json"
 	objects[configKey] = []byte(`{"thumbnailSize":320,"thumbnailQuality":100,"previewSize":1280,"previewQuality":100}`)
-	var row map[string]json.RawMessage
+	g := newGalleryTable(0)
+	versions := map[string][][]byte{}
+	var row galleryRow
 	var mu sync.Mutex
 	var puts, reads, writes int
 	corrupt := false
@@ -51,6 +54,18 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	metadata := map[string]http.Header{}
 	downsampling := false
 	failVerification := false
+	g.published = func(actions []galleryTransactionItem) {
+		if len(actions) != 4 {
+			t.Error("unexpected facet writes")
+			return
+		}
+		put := actions[1].Put
+		if writes > 0 && (put.ConditionExpression != "#rev = :rev" || !bytes.Equal(put.ExpressionAttributeValues[":rev"], row["revision"]) || bytes.Equal(put.Item["revision"], row["revision"])) {
+			t.Error("unprotected backfill")
+		}
+		row = put.Item
+		writes++
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -71,6 +86,9 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 			w.Header().Set("ETag", `"current"`)
 			_, _ = w.Write(objects[key])
 			return
+		}
+		if r.Method != "POST" && !strings.HasPrefix(g.owner(id), "PRODUCER#") {
+			t.Errorf("unclaimed %s %s", r.Method, key)
 		}
 		switch r.Method {
 		case "HEAD":
@@ -131,59 +149,10 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 				t.Error(err)
 			}
 			objects[key] = data
+			versions[key] = append(versions[key], bytes.Clone(data))
 			return
 		}
-		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-		switch r.Header.Get("X-Amz-Target") {
-		case "DynamoDB_20120810.DescribeTable":
-			_, _ = io.WriteString(w, browseDescription)
-		case "DynamoDB_20120810.GetItem":
-			var in struct{ Key map[string]map[string]string }
-			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-				t.Error(err)
-			}
-			switch {
-			case in.Key["SK"]["S"] == "CONTROL":
-				_, _ = fmt.Fprintf(w, `{"Item":{"PK":{"S":"LIBRARY#test"},"SK":{"S":"CONTROL"},"schemaVersion":{"N":"2"},"generation":{"N":"1"},"state":{"S":"ready"},"catalogId":{"S":"original"},"sequence":{"N":"%d"}}}`, writes)
-			case downsampling && in.Key["SK"]["S"] == "MEDIA#"+id:
-				if err := json.NewEncoder(w).Encode(map[string]any{"Item": row}); err != nil {
-					t.Error(err)
-				}
-			default:
-				_, _ = io.WriteString(w, "{}")
-			}
-		case "DynamoDB_20120810.Query":
-			if err := json.NewEncoder(w).Encode(map[string]any{"Items": []any{row}}); err != nil {
-				t.Error(err)
-			}
-		case "DynamoDB_20120810.TransactWriteItems":
-			var in struct {
-				TransactItems []struct {
-					Put struct {
-						Item                      map[string]json.RawMessage
-						ConditionExpression       string
-						ExpressionAttributeValues map[string]json.RawMessage
-					}
-				}
-			}
-			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-				t.Error(err)
-				return
-			}
-			if len(in.TransactItems) != 3 {
-				t.Errorf("unexpected facet writes")
-				return
-			}
-			put := in.TransactItems[1].Put
-			if writes > 0 && (put.ConditionExpression != "#rev = :rev" || !bytes.Equal(put.ExpressionAttributeValues[":rev"], row["revision"]) || bytes.Equal(put.Item["revision"], row["revision"])) {
-				t.Error("unprotected backfill")
-			}
-			row = put.Item
-			writes++
-			_, _ = io.WriteString(w, "{}")
-		default:
-			t.Errorf("unexpected operation %s", r.Header.Get("X-Amz-Target"))
-		}
+		g.serve(t, w, r)
 	}))
 	defer server.Close()
 	cfg := aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}
@@ -264,6 +233,42 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	row["future"] = json.RawMessage(`{"S":"keep"}`)
 	delete(objects, thumbKey+"320.webp")
 	delete(objects, thumbKey+"1280.webp")
+	assertBlocked := func(job func()) {
+		t.Helper()
+		for _, race := range []string{"purging", "absent", "restored"} {
+			beforeReads, beforePuts, beforeWrites := reads, puts, writes
+			wantOwner := ""
+			// Change the candidate after listing or selection, immediately before acquisition.
+			g.before = func(actions []galleryTransactionItem) {
+				g.before = nil
+				if len(actions) != 2 || actions[1].Put == nil {
+					t.Error("expected writer acquisition")
+				}
+				switch race {
+				case "purging":
+					wantOwner = "PURGE#pending"
+					if !g.claim(id, wantOwner) {
+						t.Error("stranded lock")
+					}
+					delete(g.rows, "MEDIA#"+id)
+				case "absent":
+					delete(g.rows, "MEDIA#"+id)
+				case "restored":
+					restored := maps.Clone(row)
+					restored["revision"] = wireString("restored")
+					restored["data"] = wireString(strings.Replace(wireText(row, "data"), wireText(row, "revision"), "restored", 1))
+					g.rows["MEDIA#"+id] = restored
+				}
+			}
+			job()
+			if g.before != nil || reads != beforeReads || puts != beforePuts || writes != beforeWrites || g.owner(id) != wantOwner {
+				t.Fatalf("repair crossed %s: %+v", race, app.jobState())
+			}
+			delete(g.rows, "WRITE#"+id)
+			g.rows["MEDIA#"+id] = row
+		}
+	}
+	assertBlocked(backfill)
 	corrupt = true
 	backfill()
 	partial := activity()
@@ -378,6 +383,7 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 	run(fmt.Sprintf(`{"ids":[%q]}`, id), 400)
 	snapshot := app.selections.capture([]Item{local, {Asset: Asset{ID: strings.Repeat("a", 64)}}})
 	body := fmt.Sprintf(`{"token":%q,"excluded":"Ag==","confirmed":true}`, snapshot.Token)
+	assertBlocked(func() { run(body, 202) })
 	failVerification = true
 	run(body, 202)
 	if app.jobState().Error == "" || writes != 3 || puts != 6 {
@@ -391,6 +397,12 @@ func TestMigrateAndBackfillPreviews(t *testing.T) {
 		data := objects[thumbKey+width+".webp"]
 		if len(data) >= size || !bytes.Contains(row["thumbnails"], []byte(fmt.Sprintf("%x", sha256.Sum256(data)))) {
 			t.Fatalf("invalid %s replacement: %d -> %d", width, size, len(data))
+		}
+	}
+	for _, width := range []string{"320", "1280"} {
+		key := thumbKey + width + ".webp"
+		if len(versions[key]) != 3 || !bytes.Equal(versions[key][2], objects[key]) || bytes.Equal(versions[key][1], objects[key]) {
+			t.Fatalf("wrong versions for %s", key)
 		}
 	}
 	if item := onlyItem(t, app); item.Revision != draft.Revision || !item.Dirty || !bytes.Contains(row["revision"], []byte(item.CloudRevision)) {

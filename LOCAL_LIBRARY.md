@@ -701,9 +701,11 @@ Runtime permissions, restricted to your table and dedicated object prefix:
 The setup preset uses SSE-S3; its checker does not accept a customer-managed
 KMS encryption configuration.
 
-V2 additionally requires `dynamodb:DescribeTable` for migration checks and
-`dynamodb:UpdateItem` and `dynamodb:DeleteItem` for transactions that advance
-CONTROL and remove obsolete facets. The producer queries the base table only.
+V2 additionally requires `dynamodb:DescribeTable` for migration checks,
+`dynamodb:ConditionCheckItem` to validate the catalog when claiming or releasing
+a file, and `dynamodb:UpdateItem` and `dynamodb:DeleteItem` to advance CONTROL,
+remove obsolete facets and release locks. Add the condition-check permission
+to existing producer policies under the same library restriction. The producer queries the base table only.
 Use the [v2 producer IAM example](infra/catalog-v2-policy.example.json) together
 with setup permissions when creating a table. It grants write access within
 the library, including deletion of rows, so restrict it to trusted writers.
@@ -783,9 +785,32 @@ interactive querying becomes a requirement.
 S3 and DynamoDB writes are not a transaction. Per-item checkpoints, content keys,
 conditional writes and explicit reconciliation handle partial completion. A
 crash after an upload but before indexing can leave an unindexed S3 object;
-retrying from the original workspace adopts it after verification. Refresh reads
+once the operation is settled, a retry can adopt it after verification. Refresh reads
 DynamoDB rather than listing S3, so it cannot discover orphaned objects without
 local source records. Preserve your workspace and original exports.
+
+### Coordinate v2 writes with gallery deletion
+
+Photo Copy claims `WRITE#<sha256>` in the selected library before checking or
+uploading an original, publishing previews or changing a media record. The final
+catalog transaction releases the claim. These extra DynamoDB reads and writes
+can increase AWS charges. A busy file can be retried separately. Browsing and
+work on other files can continue. For interrupted writes see
+[gallery recovery](TROUBLESHOOTING.md#recover-an-interrupted-gallery-write).
+
+After permanent deletion finishes, use **Refresh & verify cloud**, then explicitly
+select the local file and choose **Migrate selection** to import it again. The
+same bytes get a new cloud revision. Prior removal history remains intact.
+Resuming an old queue or repairing previews cannot recreate removed media.
+Local files, edits, approval and local Trash survive gallery deletion.
+
+Stop older writers before permanent deletion and keep them stopped through
+retries and verified cleanup, including during rollback. No extra CONTROL flag
+or gallery connector configuration is needed. For the owner’s acceptance
+check in the chosen library, first delete one file permanently, then two
+selected files, then empty the remaining Trash. Verify cleanup after each step.
+**Empty Trash includes hidden results.** Only the owner should perform these
+irreversible steps.
 
 ### Pause, stop or resume a migration
 

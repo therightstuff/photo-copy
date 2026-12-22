@@ -54,3 +54,31 @@ app's existing local address. `GET /api/status` identifies the current job and
 read `GET /api/activity/{id}/{page}` using its ID and page numbers from 1 through
 its `pages` count. Each unfiltered page is a JSON string. Use the relevant
 excerpt with the job ID. Redact credentials, signed URLs and personal information. These reads use the existing process and workspace.
+
+## Recover an interrupted gallery write
+
+On the host, check **Activity** and the launching terminal for the library,
+file ID and operation phase. A busy file can be retried after its current
+writer finishes. If you see an access denial during acquisition, check the
+[producer policy](LOCAL_LIBRARY.md#setup-permissions-versus-transfer-permissions)
+for the selected table and library.
+
+Keep the original workspace. Reopen it with the same cloud destination.
+Photo Copy compares its local operation journal with the bound catalog and
+current owner. It can release its own settled claim or reconcile a committed
+revision. Stopping a queue does not discard this evidence.
+
+If the message says **needs operator recovery**, leave the affected claim
+in place. A trusted operator must establish that the previous process and
+all remote writes have stopped, including multipart completion or abort.
+Check the exact library, catalog ID and generation against the workspace.
+Compare the owner of `WRITE#<id>` with the recorded producer operation,
+then inspect the original and both preview sizes, MEDIA, REMOVED and the
+candidate CHANGE. A deletion can repeat the prior revision. It cannot
+confirm a successful save.
+
+Only release a stranded producer claim after proving the result, with a
+transaction checking the ready catalog identity and generation and deleting
+the lock conditionally on its exact owner. If evidence is missing, leave it
+locked. Recover a `PURGE#` claim in the gallery even if its attempt has expired.
+Never clear a lock by age or delete S3 versions to unblock a producer.

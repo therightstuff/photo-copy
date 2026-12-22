@@ -32,6 +32,7 @@ type Asset struct {
 
 // Item adds device-local paths and migration bookkeeping to an asset.
 type Item struct {
+	committedOwner  string
 	ApprovalRevoked bool `json:"approvalRevoked,omitempty"`
 	Ready           bool `json:"ready"`
 	Trashed         bool `json:"trashed"`
@@ -84,7 +85,7 @@ func openStore(dir, destination string, defaultProfile bool, identity string) (*
 		if e = saveDestination(meta, destination, defaultProfile, identity); e != nil {
 			return e
 		}
-		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary", migrationBucket, payloadBucket} {
+		for _, name := range []string{"activity", "activity-log", "pending-warnings", "vocabulary", migrationBucket, payloadBucket, writerBucket} {
 			if _, e = tx.CreateBucketIfNotExists([]byte(name)); e != nil {
 				return e
 			}
@@ -186,6 +187,11 @@ func (s *Store) putMany(items []Item, retry bool) error {
 			}
 			if item.Category != "" {
 				if err = vocab.Put([]byte("category:"+item.Category), []byte{1}); err != nil {
+					return err
+				}
+			}
+			if item.committedOwner != "" {
+				if err = tx.Bucket([]byte(writerBucket)).Delete([]byte(item.committedOwner)); err != nil {
 					return err
 				}
 			}

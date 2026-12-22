@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -46,14 +45,16 @@ func (a *App) downsamplePreviews(ids []string) error {
 			progress.item = index + 1
 			progress.name = local.Name
 			reduction, err := a.downsampleOne(ctx, c, local, progress, settings)
+			if err != nil && (ctx.Err() == nil || errors.Is(err, errUnsafeWrite)) {
+				a.activityLogger().Error("[catalog] Downsampling %q failed: %v", local.Name, err)
+			}
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return errors.Join(err, ctx.Err())
 			}
 			saved += reduction
 			switch {
 			case err != nil:
 				failed++
-				a.activityLogger().Error("[catalog] Downsampling %q failed: %v", local.Name, err)
 			case reduction > 0:
 				changed++
 			default:
@@ -74,23 +75,26 @@ func (a *App) downsamplePreviews(ids []string) error {
 	})
 }
 
-func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *previewProgress, settings previewSettings) (int64, error) {
+func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *previewProgress, settings previewSettings) (saved int64, err error) {
 	if !local.Migrated {
 		return 0, nil
 	}
-	row, err := c.readRecord(ctx, "MEDIA#"+local.ID)
+	if local.CloudRevision == "" {
+		return 0, errors.New("missing cloud revision, refresh cloud")
+	}
+	ctx, err = c.beginWrite(ctx, a.store, local.ID, local.CloudRevision, "downsample")
 	if err != nil {
 		return 0, err
 	}
-	var asset Asset
-	if json.Unmarshal([]byte(attrText(row, "data")), &asset) != nil || asset.ID != local.ID || !a.validAsset(asset) || asset.Revision != attrText(row, "revision") {
-		return 0, errors.New("invalid gallery asset")
+	defer func() { err = c.finishWrite(ctx, err) }()
+	asset, row, err := a.previewTarget(ctx, c, local.ID)
+	if err != nil {
+		return 0, err
 	}
 	thumbs, ok := row["thumbnails"].(*dt.AttributeValueMemberM)
 	if !ok {
 		return 0, nil
 	}
-	var saved int64
 	var previewErr error
 	var original image.Image
 	rebuild := func() (image.Image, error) {
@@ -122,16 +126,15 @@ func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *pre
 			continue
 		}
 		p.step("Checking %s px WebP for %d px at quality %d", width, target.size, target.quality)
-		key := previewKey(asset, width)
-		reduction, err := c.compressPreview(ctx, key, target, entry.Value, rebuild)
+		reduction, err := c.compressPreview(ctx, asset, width, target, entry.Value, rebuild)
 		if err != nil {
 			previewErr = fmt.Errorf("%s px: %w", width, err)
 			break
 		}
 		saved += reduction
 	}
-	if saved == 0 || ctx.Err() != nil {
-		return 0, previewErr
+	if saved == 0 || errors.Is(previewErr, errUnsafeWrite) || ctx.Err() != nil {
+		return 0, errors.Join(previewErr, ctx.Err())
 	}
 	if err := a.savePreviewChanges(ctx, c, asset, row, local, p); err != nil {
 		return 0, errors.Join(previewErr, err)
@@ -141,7 +144,8 @@ func (a *App) downsampleOne(ctx context.Context, c *AWSCloud, local Item, p *pre
 
 const previewCompression = "lossy-webp-v1"
 
-func (c *AWSCloud) compressPreview(ctx context.Context, key string, target rendition, entry record, rebuild func() (image.Image, error)) (int64, error) {
+func (c *AWSCloud) compressPreview(ctx context.Context, asset Asset, width string, target rendition, entry record, rebuild func() (image.Image, error)) (int64, error) {
+	key := previewKey(asset, width)
 	out, err := c.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key)})
 	if err != nil {
 		return 0, err
@@ -208,7 +212,7 @@ func (c *AWSCloud) compressPreview(ctx context.Context, key string, target rendi
 		return 0, nil
 	}
 	digest = fmt.Sprintf("%x", sha256.Sum256(encoded))
-	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
+	err = c.putPreview(ctx, asset.ID, &s3.PutObjectInput{
 		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(encoded), IfMatch: out.ETag, ContentType: aws.String("image/webp"),
 		Metadata: map[string]string{"compression": target.marker(), "source": source, "sha256": digest, "source-size": strconv.Itoa(len(data))},
 	})

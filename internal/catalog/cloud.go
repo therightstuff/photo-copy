@@ -71,6 +71,11 @@ type AWSCloud struct {
 	bucket, table, library string
 }
 
+func uploadSettings(o *transfermanager.Options) {
+	o.Concurrency = 3
+	o.PartSizeBytes = 16 << 20
+}
+
 // NewAWSCloud configures clients without accessing or creating cloud resources.
 func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile string) (*AWSCloud, error) {
 	cfg, err := loadAWSConfig(ctx, region, profile)
@@ -84,7 +89,7 @@ func NewAWSCloud(ctx context.Context, region, bucket, table, library, profile st
 		identityClient: sts.NewFromConfig(cfg),
 		roles:          iam.NewFromConfig(cfg),
 		backups:        backup.NewFromConfig(cfg),
-		s3:             sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, func(o *transfermanager.Options) { o.Concurrency = 3; o.PartSizeBytes = 16 << 20 }), bucket: bucket, table: table, library: library}, nil
+		s3:             sc, ddb: dynamodb.NewFromConfig(cfg), upload: transfermanager.New(sc, uploadSettings), bucket: bucket, table: table, library: library}, nil
 }
 
 func (c *AWSCloud) key(id string) map[string]dt.AttributeValue {
@@ -97,8 +102,22 @@ func isMissing(err error) bool {
 }
 
 // Ensure reuses an existing matching object or uploads and verifies one new object.
-func (c *AWSCloud) Ensure(ctx context.Context, a Asset, f *os.File) error {
-	_, err := c.s3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(a.Key)})
+func (c *AWSCloud) Ensure(ctx context.Context, a Asset, f *os.File) (err error) {
+	if c.version == 2 {
+		if activeWrite(ctx) == nil {
+			ctx, err = c.beginWrite(ctx, nil, a.ID, "", "ensure")
+			if err != nil {
+				return err
+			}
+			defer func() { err = c.finishWrite(ctx, err) }()
+			if _, err = c.prepareWrite(ctx, Item{Asset: a}, f != nil); err != nil {
+				return err
+			}
+		} else if w := activeWrite(ctx); w.ID != a.ID || w.Phase != held {
+			return errUnsafeWrite
+		}
+	}
+	_, err = c.s3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(a.Key)})
 	if err == nil {
 		return c.Verify(ctx, a)
 	}
@@ -111,7 +130,23 @@ func (c *AWSCloud) Ensure(ctx context.Context, a Asset, f *os.File) error {
 		}
 		return fmt.Errorf("object missing and no local media is available")
 	}
-	_, err = c.upload.UploadObject(ctx, &transfermanager.UploadObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(a.Key), Body: f, ContentType: aws.String(mediaType(a.Name)), Metadata: map[string]string{"sha256": a.ID}, IfNoneMatch: aws.String("*"), StorageClass: st.StorageClassStandard, ChecksumAlgorithm: st.ChecksumAlgorithmSha256})
+	uploader := c.upload
+	if c.version == 2 {
+		if _, err = c.checkWrite(ctx, a.ID); err != nil {
+			return err
+		}
+		if err = c.startObjectWrite(ctx); err != nil {
+			return err
+		}
+		uploader = transfermanager.New(s3.New(c.s3.Options(), noWriteRetry), uploadSettings)
+	}
+	_, err = uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(a.Key), Body: f, ContentType: aws.String(mediaType(a.Name)), Metadata: map[string]string{"sha256": a.ID}, IfNoneMatch: aws.String("*"), StorageClass: st.StorageClassStandard, ChecksumAlgorithm: st.ChecksumAlgorithmSha256})
+	if c.version == 2 {
+		err = c.endObjectWrite(ctx, err)
+		if errors.Is(err, errUnsafeWrite) {
+			return err
+		}
+	}
 	if err != nil {
 		var api smithy.APIError
 		if !errors.As(err, &api) || (api.ErrorCode() != "PreconditionFailed" && api.ErrorCode() != "ConditionalRequestConflict") {
@@ -142,11 +177,20 @@ func (c *AWSCloud) Verify(ctx context.Context, a Asset) error {
 }
 
 // Save uses optimistic concurrency so a stale device cannot overwrite remote tags.
-func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) error {
+func (c *AWSCloud) Save(ctx context.Context, a Asset, expected string) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 	if c.version == 2 {
-		return c.saveGallery(ctx, &Item{Asset: a, CloudRevision: expected}, nil, "", nil)
+		ctx, err = c.beginWrite(ctx, nil, a.ID, expected, "save")
+		if err != nil {
+			return err
+		}
+		defer func() { err = c.finishWrite(ctx, err) }()
+		item := Item{Asset: a, CloudRevision: expected}
+		if _, err = c.prepareWrite(ctx, item, false); err != nil {
+			return err
+		}
+		return c.saveGallery(ctx, &item, nil, "", nil)
 	}
 	data, err := json.Marshal(a)
 	if err != nil {

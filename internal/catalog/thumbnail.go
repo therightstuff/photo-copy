@@ -116,6 +116,18 @@ func (r rendition) encode(ctx context.Context, img image.Image) ([]byte, image.R
 	return buf.Bytes(), scaled.Bounds(), ctx.Err()
 }
 
+func (c *AWSCloud) putPreview(ctx context.Context, id string, in *s3.PutObjectInput) error {
+	// Encoding can take long enough for a gallery edit to change the revision.
+	if _, err := c.checkWrite(ctx, id); err != nil {
+		return err
+	}
+	if err := c.startObjectWrite(ctx); err != nil {
+		return err
+	}
+	_, err := c.s3.PutObject(ctx, in, noWriteRetry)
+	return c.endObjectWrite(ctx, err)
+}
+
 func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image, width string, progress *previewProgress, target rendition) (record, error) {
 	progress.step("Encoding %d px WebP", target.size)
 	data, bounds, err := target.encode(ctx, img)
@@ -125,14 +137,14 @@ func (c *AWSCloud) publishPreview(ctx context.Context, a Asset, img image.Image,
 	key := previewKey(a, width)
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	progress.step("Uploading %d px WebP to S3 (%d × %d, %d bytes)", target.size, bounds.Dx(), bounds.Dy(), len(data))
-	_, err = c.s3.PutObject(ctx, &s3.PutObjectInput{
+	err = c.putPreview(ctx, a.ID, &s3.PutObjectInput{
 		Bucket: aws.String(c.bucket), Key: aws.String(key), Body: bytes.NewReader(data),
 		ContentType: aws.String("image/webp"), IfNoneMatch: aws.String("*"),
 		Metadata: map[string]string{"sha256": digest},
 	})
 	if err != nil {
 		var api smithy.APIError
-		if !errors.As(err, &api) || (api.ErrorCode() != "PreconditionFailed" && api.ErrorCode() != "ConditionalRequestConflict") {
+		if errors.Is(err, errUnsafeWrite) || !errors.As(err, &api) || (api.ErrorCode() != "PreconditionFailed" && api.ErrorCode() != "ConditionalRequestConflict") {
 			return nil, err
 		}
 	}
@@ -202,6 +214,9 @@ func (c *AWSCloud) renderPreviews(ctx context.Context, row record, asset Asset, 
 		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%spx: %w", width, err))
+			if errors.Is(err, errUnsafeWrite) || ctx.Err() != nil {
+				return errors.Join(failures...)
+			}
 			result = record{"recipe": numAttr(1), "status": strAttr("error"), "code": strAttr(code), "retryable": &dt.AttributeValueMemberBOOL{Value: true}}
 		}
 		thumbs.Value[width] = &dt.AttributeValueMemberM{Value: result}
